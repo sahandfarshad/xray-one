@@ -13,7 +13,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version = "0.19.0"
+var version = "0.19.1"
 
 func main() {
 	dir := os.Getenv("XRAY_ONE_DIR")
@@ -53,11 +53,16 @@ func main() {
 	case "agent":
 		agentMain(os.Args[2:])
 	case "uninstall":
+		// a middle server has no panel: remove the tunnel side instead
+		if _, err := os.Stat(filepath.Join(dir, "panel.json")); err != nil && (len(agentInsts()) > 0 || agentLeftovers()) {
+			agentPurge(len(os.Args) > 2 && (os.Args[2] == "-y" || os.Args[2] == "--yes"))
+			return
+		}
 		uninstall(dir)
 	case "version", "-v", "--version":
 		fmt.Println("XRay One", version)
 	default:
-		fmt.Println("usage: xray-one [menu|serve|update|install-xray|uninstall|detect|version]")
+		fmt.Println("usage: xray-one [menu|serve|update|install-xray|uninstall|detect|version]\n       on a middle server: xray-one [menu|uninstall [-y]|agent status]")
 	}
 }
 

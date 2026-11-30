@@ -311,6 +311,52 @@ func agentRemove() {
 	}
 }
 
+// agentPurge: `xray-one uninstall` on a middle server. Everything XRay One
+// put here goes: every main server's services and folder, FRP / Backhaul
+// services, GRE links and their firewall rules, the shared Xray, leftovers of
+// half-finished installs, and (asked) this program. Nothing else is touched.
+func agentPurge(force bool) {
+	if !force {
+		fmt.Println("This removes XRay One from this middle server: every main server's tunnel,")
+		fmt.Println("FRP / Backhaul services, GRE links, its Xray and all its data.")
+		if strings.ToLower(ask("Uninstall everything? (y/N): ")) != "y" {
+			fmt.Println("Nothing changed.")
+			return
+		}
+	}
+	for _, n := range agentInsts() {
+		setAgentInst(n)
+		agentCarriersRemove()
+	}
+	var units []string
+	for _, pre := range []string{"xray-one-agent", "xray-one-relay", "xo-frps", "xo-bhs"} {
+		units = append(units, unitsWith(pre)...)
+	}
+	for _, u := range units {
+		_, _ = run(20*time.Second, "systemctl", "disable", "--now", u)
+		_ = os.Remove("/etc/systemd/system/" + u + ".service")
+	}
+	for _, l := range greLinks("xo-gre") {
+		greDrop(l)
+	}
+	_ = os.Remove("/etc/sysctl.d/90-xray-one-gre.conf")
+	dirs, _ := filepath.Glob(agentBaseDir + "-*")
+	for _, d := range append(dirs, agentBaseDir, agentXrayDir) {
+		_ = os.RemoveAll(d)
+	}
+	_, _ = run(20*time.Second, "systemctl", "daemon-reload")
+	_, _ = run(20*time.Second, "systemctl", "reset-failed")
+	fmt.Printf("Removed %d services and all tunnel data.\n", len(units))
+	if force || strings.ToLower(ask("Also delete the xray-one program itself? (y/N): ")) == "y" {
+		if exe, err := os.Executable(); err == nil {
+			_ = os.Remove(exe)
+		}
+		fmt.Println("XRay One removed from this middle server.")
+		return
+	}
+	fmt.Println("Done. Run a main server's install command here to start fresh.")
+}
+
 // ---------- the middle server's SSH menu ----------
 
 // agentMenu: `xray-one` on a middle server.
@@ -354,6 +400,7 @@ func agentMenu() {
 		fmt.Println("   3) Ports in use on this server")
 		fmt.Println("   4) Restart services")
 		fmt.Println("   5) Recent log")
+		fmt.Println("   9) Uninstall everything (start fresh)")
 		fmt.Println("   0) Exit")
 		switch ask("  › Choose: ") {
 		case "1":
@@ -399,6 +446,11 @@ func agentMenu() {
 				setAgentInst(n)
 				out, _ := run(10*time.Second, "journalctl", "-u", agentUnit, "-n", "15", "--no-pager")
 				fmt.Printf("--- %s ---\n%s\n", instLabel(n), out)
+			}
+		case "9":
+			agentPurge(false)
+			if len(agentInsts()) == 0 {
+				return
 			}
 		case "0", "q", "":
 			return
@@ -457,4 +509,19 @@ func orInt(v, d int) int {
 		return d
 	}
 	return v
+}
+
+// agentLeftovers: anything of a middle server here, even a half-finished
+// install with no agent.json.
+func agentLeftovers() bool {
+	if _, err := os.Stat(agentBaseDir); err == nil {
+		return true
+	}
+	if _, err := os.Stat(agentXrayDir); err == nil {
+		return true
+	}
+	if d, _ := filepath.Glob(agentBaseDir + "-*"); len(d) > 0 {
+		return true
+	}
+	return len(unitsWith("xray-one-relay")) > 0
 }

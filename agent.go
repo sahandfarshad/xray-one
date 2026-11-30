@@ -124,6 +124,8 @@ func agentMain(args []string) {
 		agentMenu()
 	case "remove":
 		agentRemove()
+	case "uninstall", "purge":
+		agentPurge(len(args) > 1 && (args[1] == "-y" || args[1] == "--yes"))
 	default:
 		err = errors.New("unknown agent command")
 	}
@@ -179,6 +181,9 @@ func agentInstall(code string) error {
 		return err
 	}
 	_ = os.Remove(filepath.Join(agentDir, "carriers.json")) // the join code decides again
+	// installing again (often on another starting method): what the earlier
+	// method left (GRE link, FRP / Backhaul service) goes first
+	agentCarriersRemove()
 	if j.SSHKey != "" {
 		// starting on SSH: the main server already knows this host key
 		if err := os.WriteFile(filepath.Join(agentKeyDir, "ssh_host_ed25519"), []byte(j.SSHKey), 0o600); err != nil {

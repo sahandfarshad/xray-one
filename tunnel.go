@@ -942,7 +942,7 @@ func (a *App) handleTunnels(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		v.Remove = "xray-one agent remove"
+		v.Remove = "xray-one uninstall -y"
 		sort.Strings(v.Inbound)
 		v.Token, v.Join, v.UUID, v.RevKey, v.RevUUID = "", "", "", "", ""
 		for _, m := range allMethods {
@@ -1774,6 +1774,7 @@ func (a *App) handleTunnelMethod(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var b struct {
 		Method string `json:"method"`
+		IP     string `json:"ip"` // starting over on GRE/FRP/Backhaul/SSH: the middle server's address
 	}
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		fail(w, 400, err)
@@ -1781,6 +1782,17 @@ func (a *App) handleTunnelMethod(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validMethod(b.Method) {
 		fail(w, 400, errors.New("this method is not available yet"))
+		return
+	}
+	if cur, _, _ := a.store.TunnelsCopy(); func() bool {
+		for _, x := range cur {
+			if x.ID == id {
+				return x.LastSeen == 0
+			}
+		}
+		return false
+	}() {
+		a.restartTunnel(w, id, b.Method, b.IP)
 		return
 	}
 	var old TunnelServer
@@ -2037,4 +2049,105 @@ func holdFor(agentVer string) time.Duration {
 		return 25 * time.Second
 	}
 	return 55 * time.Second
+}
+
+// restartTunnel: a middle server that never reached this server starts over
+// on another method, in place. Same card, same ID and inbounds; a fresh
+// install command carries the new method (running it on the middle server
+// reinstalls there in place). No need to delete and add the server again.
+func (a *App) restartTunnel(w http.ResponseWriter, id, method, ip string) {
+	if !isStartMethod(method) {
+		fail(w, 400, errors.New("unsupported starting method"))
+		return
+	}
+	ip = strings.TrimSpace(ip)
+	var old TunnelServer
+	err := a.store.EditTunnels(func() error {
+		s := a.store.tunnelByID(id)
+		if s == nil {
+			return errors.New("middle server not found")
+		}
+		if s.LastSeen != 0 {
+			return errors.New("this middle server has connected: switch its method from its cards")
+		}
+		old = *s
+		addr := ""
+		for _, c := range []string{ip, s.PublicIP, s.Host} {
+			if x := net.ParseIP(c); x != nil && x.To4() != nil {
+				addr = x.String()
+				break
+			}
+		}
+		host := s.Host
+		if host == "" {
+			host = orDefault(ip, addr)
+		}
+		switch method {
+		case tunnelMethodGRE:
+			if addr == "" {
+				return errors.New("starting on GRE needs the middle server's public IPv4 address")
+			}
+		case tunnelMethodFRP, tunnelMethodBH, tunnelMethodSSH:
+			if host == "" {
+				return errors.New("starting on FRP, Backhaul or SSH needs the middle server's address (this server dials it)")
+			}
+		}
+		if addr != "" {
+			s.PublicIP = addr
+		}
+		s.Host = host
+		if method == tunnelMethodSSH && s.SSHKeyStart == "" {
+			k, p, err := newSSHHostKey()
+			if err != nil {
+				return err
+			}
+			s.SSHKeyStart, s.SSHHost = k, p
+		}
+		var off []string
+		for _, x := range s.Off {
+			if x != method {
+				off = append(off, x)
+			}
+		}
+		s.Off = off
+		s.Method, s.PrevMethod, s.MethodErr = method, "", ""
+		s.Join, s.JoinExp = randHex(16), time.Now().Add(joinTTL).Unix()
+		return nil
+	})
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	back := func() {
+		_ = a.store.EditTunnels(func() error {
+			if s := a.store.tunnelByID(id); s != nil {
+				*s = old
+			}
+			return nil
+		})
+		_ = a.cfg.Mutate(a.applyTunnelConfig)
+	}
+	if err := a.cfg.Mutate(func(root *OMap) error {
+		if err := a.ensureTunnelSettings(root); err != nil {
+			return err
+		}
+		return a.applyTunnelConfig(root)
+	}); err != nil {
+		back()
+		fail(w, 400, err)
+		return
+	}
+	if method != tunnelMethodWS {
+		cur, _, _ := a.store.TunnelsCopy()
+		for _, x := range cur {
+			if x.ID == id && orDefault(a.joinFor(x).Method, tunnelMethodWS) != method {
+				back()
+				fail(w, 400, errors.New(startNotReady(method)))
+				return
+			}
+		}
+	}
+	speeds.forget(id)
+	pokeCarriers()
+	writeJSONResp(w, 200, map[string]any{"ok": true, "restart": true})
 }
