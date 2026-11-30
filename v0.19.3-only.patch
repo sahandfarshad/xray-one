@@ -1,0 +1,1046 @@
+diff --git a/README.md b/README.md
+index 8926206..4eb9d53 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,19 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.19.3
++- After installing or updating Xray from the menu or the panel, the Xray service that really runs is restarted (not always `xray`), and only the standard `xray` unit (or a disabled detected one) is enabled. The panel's Xray update now replaces the binary that service runs (its `ExecStart`), and the new binary is tested in a folder the service's own user (for example `nobody`) can run it from.
++- The panel's own test runs (`xray run -test`) and the middle-server relays (`xray-one*` services) are never mistaken for the main Xray; a user session is never taken for its service.
++- `xray-one uninstall` on a main server also removes its FRP / Backhaul client services, its GRE links with their firewall rules, and the GRE address on `lo` (kept while Xray's config still listens on it). A GRE link that is moved to a new address also loses its old firewall rules, duplicates included.
++- Port checks match the protocol: WS, XHTTP, REALITY and Direct need the TCP port free, WireGuard and mKCP the UDP port. WS, XHTTP and REALITY can swap ports in one save.
++- A failed config change on a server that had no config removes the file again instead of leaving an empty one. Restoring a backup puts the current tunnels back on top of it.
++- Fixes: a middle server's card no longer shows a raw label for an unknown method; the middle server's install text names the menu's current options.
++- بعد از نصب یا به‌روزرسانی Xray از منو یا پنل، همان سرویس Xray که واقعاً اجرا می‌شود ری‌استارت می‌شود (نه همیشه `xray`) و فقط سرویس استاندارد `xray` (یا سرویس پیداشده‌ای که غیرفعال است) فعال می‌شود. به‌روزرسانی Xray در پنل حالا همان فایل اجرایی سرویس را عوض می‌کند و فایل جدید در پوشه‌ای تست می‌شود که کاربر خود سرویس (مثلاً `nobody`) بتواند اجرایش کند.
++- اجرای آزمایشی پنل (`xray run -test`) و رله‌های سرور میانی (سرویس‌های `xray-one*`) دیگر با Xray اصلی اشتباه گرفته نمی‌شوند.
++- دستور `xray-one uninstall` روی سرور اصلی سرویس‌های FRP / Backhaul، لینک‌های GRE و قوانین فایروالشان و آدرس GRE روی `lo` را هم پاک می‌کند (اگر کانفیگ Xray هنوز روی آن آدرس گوش می‌دهد، آدرس می‌ماند).
++- بررسی پورت با پروتکل جور است: WS و XHTTP و REALITY و Direct پورت TCP آزاد می‌خواهند، WireGuard و mKCP پورت UDP. پورت‌های WS و XHTTP و REALITY را حالا می‌شود در یک ذخیره با هم جابه‌جا کرد.
++- تغییر ناموفق کانفیگ روی سروری که کانفیگ نداشت، فایل را پاک می‌کند و فایل خالی به‌جا نمی‌گذارد. بازگردانی بکاپ، تانل‌های فعلی را دوباره روی آن اعمال می‌کند.
++
+ ## v0.19.2
+ - Fix: on a main server that runs more than one Xray service (for example `xray` and a second one like `xray-samsung`), the panel edited one Xray's config but restarted the other, so the tunnel inbounds never went live and every middle server failed its first connection (FRP: "connect to local service 127.0.0.1:… connection refused"; also the "port 8888/9999 is busy" errors). The panel now edits the Xray that runs under `xray.service`, and if Xray runs only under another service, it restarts that one.
+ - رفع خطا: روی سرور اصلی‌ای که بیش از یک سرویس Xray دارد (مثلاً `xray` و `xray-samsung`)، پنل کانفیگ یکی را ویرایش و دیگری را ری‌استارت می‌کرد؛ برای همین ورودی‌های تانل هیچ‌وقت بالا نمی‌آمدند و هیچ سرور میانی‌ای اولین اتصال را نمی‌گرفت (و خطای «پورت 8888/9999 مشغول است» هم از همین بود). حالا پنل همان Xray زیر `xray.service` را ویرایش می‌کند و اگر Xray فقط زیر سرویس دیگری اجرا شود، همان را ری‌استارت می‌کند.
+diff --git a/agent.go b/agent.go
+index c184cd4..05c737d 100644
+--- a/agent.go
++++ b/agent.go
+@@ -255,7 +255,7 @@ func agentInstall(code string) error {
+ 				fmt.Println()
+ 			}
+ 			step(5, "connected. The tunnel shows green in the panel.")
+-			fmt.Println("      Menu on this server (add another main server, ports in use): xray-one")
++			fmt.Println("      Menu on this server (switch main server, ports in use, uninstall): xray-one")
+ 			return nil
+ 		}
+ 		if tty {
+diff --git a/carriers.go b/carriers.go
+index c7a9ef4..d84563b 100644
+--- a/carriers.go
++++ b/carriers.go
+@@ -317,6 +317,46 @@ func greHostPrep() {
+ 	}
+ }
+ 
++// mainCarriersRemove: on uninstall of a main server's panel, its FRP and
++// Backhaul clients, its GRE links (and their firewall rules) and the GRE
++// address on lo go too. The address and its sysctl stay while Xray's config
++// still listens on it, or Xray would not start after the next reboot.
++func mainCarriersRemove(dataDir string) {
++	dir := filepath.Join(dataDir, "carriers")
++	for _, p := range []string{"xo-frpc-", "xo-bhc-"} {
++		for _, u := range unitsWith(p) {
++			dropUnit(u, filepath.Join(dir, u+".toml"))
++		}
++	}
++	agent := map[string]bool{} // a middle server's own links, if this is one too
++	for _, n := range agentInsts() {
++		agent[greLinkName(n)] = true
++	}
++	for _, dev := range greLinks("xo-gre") {
++		if !agent[dev] {
++			greDrop(dev)
++		}
++	}
++	if root, _, err := (&ConfigStore{}).Load(); err == nil && listensOn(root, greMain) {
++		fmt.Println("Xray's config still listens on " + greMain + ": its address on lo is kept.")
++		return
++	}
++	if out, _ := run(5*time.Second, "ip", "-4", "addr", "show", "dev", "lo"); strings.Contains(out, greMain+"/32") {
++		_, _ = run(5*time.Second, "ip", "addr", "del", greMain+"/32", "dev", "lo")
++	}
++	_ = os.Remove("/etc/sysctl.d/90-xray-one-gre.conf")
++}
++
++// listensOn: some inbound of root listens on address ip.
++func listensOn(root *OMap, ip string) bool {
++	for _, v := range asArr(root.Get("inbounds")) {
++		if x := asMap(v); x != nil && asStr(x.Get("listen")) == ip {
++			return true
++		}
++	}
++	return false
++}
++
+ // ---------- links and programs (both sides) ----------
+ 
+ // greLink makes sure GRE interface dev goes to remote, with addr ours and
+@@ -325,7 +365,7 @@ func greLink(dev, remote, addr, peer string) error {
+ 	out, _ := run(5*time.Second, "ip", "-d", "link", "show", "dev", dev)
+ 	if out == "" || !strings.Contains(out, "remote "+remote+" ") {
+ 		if out != "" {
+-			_, _ = run(5*time.Second, "ip", "link", "del", dev)
++			greDrop(dev) // and the firewall rules of its old remote
+ 		}
+ 		_, _ = run(5*time.Second, "modprobe", "ip_gre")
+ 		if o, err := run(5*time.Second, "ip", "tunnel", "add", dev, "mode", "gre", "remote", remote, "ttl", "255"); err != nil {
+@@ -359,11 +399,21 @@ func greDrop(dev string) {
+ 	if out == "" {
+ 		return
+ 	}
++	var rules [][]string
+ 	if i := strings.Index(out, "remote "); i >= 0 {
+-		remote := strings.Fields(out[i+7:])[0]
+-		_, _ = run(5*time.Second, "iptables", "-D", "INPUT", "-p", "gre", "-s", remote, "-j", "ACCEPT")
++		if f := strings.Fields(out[i+7:]); len(f) > 0 {
++			rules = append(rules, []string{"-p", "gre", "-s", f[0], "-j", "ACCEPT"})
++		}
++	}
++	rules = append(rules, []string{"-i", dev, "-j", "ACCEPT"})
++	// a rule added twice (older versions, a race) is deleted twice
++	for _, r := range rules {
++		for i := 0; i < 20; i++ {
++			if _, err := run(5*time.Second, "iptables", append([]string{"-D", "INPUT"}, r...)...); err != nil {
++				break
++			}
++		}
+ 	}
+-	_, _ = run(5*time.Second, "iptables", "-D", "INPUT", "-i", dev, "-j", "ACCEPT")
+ 	_, _ = run(5*time.Second, "ip", "link", "del", dev)
+ }
+ 
+diff --git a/certs.go b/certs.go
+index b94f1a7..ef83460 100644
+--- a/certs.go
++++ b/certs.go
+@@ -130,12 +130,23 @@ func (r *certReloader) Get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+ 	return r.cert, nil
+ }
+ 
++// portFree: nothing listens on port, TCP or UDP.
+ func portFree(port int) bool {
++	return portFreeTCP(port) && portFreeUDP(port)
++}
++
++// portFreeTCP: no TCP listener on port (WS, XHTTP, REALITY, direct).
++func portFreeTCP(port int) bool {
+ 	l, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+ 	if err != nil {
+ 		return false
+ 	}
+ 	l.Close()
++	return true
++}
++
++// portFreeUDP: no UDP socket on port (WireGuard, mKCP).
++func portFreeUDP(port int) bool {
+ 	u, err := net.ListenPacket("udp", fmt.Sprintf(":%d", port))
+ 	if err != nil {
+ 		return false
+diff --git a/detect_test.go b/detect_test.go
+index 2340f6f..d1da914 100644
+--- a/detect_test.go
++++ b/detect_test.go
+@@ -1,12 +1,17 @@
+ package main
+ 
+-import "testing"
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
+ 
+ func TestUnitOfCgroup(t *testing.T) {
+ 	cases := map[string]string{
+ 		"0::/system.slice/xray-samsung.service\n":                                     "xray-samsung",
+ 		"0::/system.slice/xray.service":                                               "xray",
+ 		"0::/user.slice/user-0.slice/session-3.scope":                                 "",
++		"0::/user.slice/user-0.slice/user@0.service/app.slice/xray.service":           "",
+ 		"12:pids:/system.slice/xray@main.service\n0::/system.slice/xray@main.service": "xray@main",
+ 	}
+ 	for in, want := range cases {
+@@ -15,3 +20,75 @@ func TestUnitOfCgroup(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestParseXrayProc(t *testing.T) {
++	cases := []struct {
++		args []string
++		unit string
++		ok   bool
++		cfg  string
++	}{
++		{[]string{"/usr/local/bin/xray", "run", "-config", "/etc/x.json"}, "xray", true, "/etc/x.json"},
++		{[]string{"xray", "run", "-c=/etc/x.json"}, "", false, ""},
++		{[]string{"xray", "run", "-config=/etc/x.json"}, "", true, "/etc/x.json"},
++		{[]string{"/usr/local/bin/xray", "run", "-test", "-config", "/etc/x.json"}, "", false, ""},
++		{[]string{"/usr/local/bin/xray", "run", "-config", "/etc/x.json", "-test=true"}, "xray", false, ""},
++		{[]string{"/usr/local/bin/xray", "run", "-config", "/etc/x.json"}, "xray-one", false, ""},
++		{[]string{"/usr/local/bin/xray", "run", "-config", "/r.json"}, "xray-one-relay-2", false, ""},
++		{[]string{"/usr/bin/nginx", "-c", "/etc/nginx.conf"}, "", false, ""},
++		{[]string{"/usr/local/bin/xray", "run"}, "xray", false, ""},
++	}
++	for _, c := range cases {
++		f, ok := parseXrayProc(c.args, c.unit)
++		if ok != c.ok || (ok && f.cfg != c.cfg) {
++			t.Errorf("parseXrayProc(%v, %q) = %+v %v, want ok=%v cfg=%q", c.args, c.unit, f, ok, c.ok, c.cfg)
++		}
++	}
++}
++
++func TestRestartableUnit(t *testing.T) {
++	for u, want := range map[string]bool{"xray": true, "xray@main": true, "": false, "user@0": false, "session-3": false} {
++		if restartableUnit(u) != want {
++			t.Errorf("restartableUnit(%q) != %v", u, want)
++		}
++	}
++}
++
++func TestUnitBin(t *testing.T) {
++	cases := map[string]string{
++		"{ path=/opt/xray/xray ; argv[]=/opt/xray/xray run -config /etc/x.json ; ignore_errors=no }": "/opt/xray/xray",
++		"{ argv[]=/usr/local/bin/xray run -c /x.json ; }":                                            "/usr/local/bin/xray",
++		"{ path=/bin/sh ; argv[]=/bin/sh -c xray run ; }":                                            "",
++		"{ path=/usr/local/bin/xray-one ; argv[]=/usr/local/bin/xray-one serve ; }":                  "",
++		"": "",
++	}
++	for in, want := range cases {
++		if got := unitBin(in); got != want {
++			t.Errorf("unitBin(%q) = %q, want %q", in, got, want)
++		}
++	}
++}
++
++// A failed change to a config that did not exist removes the file again,
++// never leaving a 0-byte config behind.
++func TestRestoreConfig(t *testing.T) {
++	p := filepath.Join(t.TempDir(), "config.json")
++	if err := os.WriteFile(p, []byte(`{"new":1}`), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	if err := restoreConfig(p, nil); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := os.Stat(p); !os.IsNotExist(err) {
++		t.Fatalf("config not removed: %v", err)
++	}
++	if err := restoreConfig(p, nil); err != nil {
++		t.Fatalf("removing a missing file: %v", err)
++	}
++	if err := restoreConfig(p, []byte(`{"old":1}`)); err != nil {
++		t.Fatal(err)
++	}
++	if b, _ := os.ReadFile(p); string(b) != `{"old":1}` {
++		t.Fatalf("config not restored: %q", b)
++	}
++}
+diff --git a/main.go b/main.go
+index 73610e8..0182fe3 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.19.2"
++var version = "0.19.3"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/menu.go b/menu.go
+index 5656cc3..69329e8 100644
+--- a/menu.go
++++ b/menu.go
+@@ -471,8 +471,11 @@ func coreInstallCLI(v string) {
+ 		fmt.Println("Xray install/update failed:", err)
+ 		return
+ 	}
+-	svc("enable", "xray")
+-	svc("restart", "xray")
++	if _, err := exec.LookPath("systemctl"); err == nil {
++		if _, err := enableRestartCore(); err != nil {
++			fmt.Println(err)
++		}
++	}
+ 	fmt.Println("Xray is ready:", DetectCore().Version)
+ }
+ 
+@@ -525,11 +528,13 @@ func selfUpdate() error {
+ }
+ 
+ func uninstall(dir string) {
+-	fmt.Println("This removes the XRay One panel only. Xray and its config stay exactly as they are.")
++	fmt.Println("This removes the XRay One panel and its tunnel helpers (FRP / Backhaul services, GRE links).")
++	fmt.Println("Xray and its config stay exactly as they are.")
+ 	if !yes("Uninstall XRay One?") {
+ 		return
+ 	}
+ 	svc("disable", "--now", "xray-one")
++	mainCarriersRemove(dir) // the panel is stopped, so it cannot bring them back
+ 	os.Remove("/etc/systemd/system/xray-one.service")
+ 	svc("daemon-reload")
+ 	if yes("Also delete panel data (" + dir + ": login, client limits, backups, certificates)?") {
+diff --git a/state.go b/state.go
+index c4792c0..f469183 100644
+--- a/state.go
++++ b/state.go
+@@ -6,6 +6,7 @@ package main
+ import (
+ 	"bytes"
+ 	"encoding/json"
++	"fmt"
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
+@@ -253,8 +254,9 @@ func (j *Job) StartCoreJob(action, version string) bool {
+ 		cmd.Stdout, cmd.Stderr = w, w
+ 		err := cmd.Run()
+ 		if err == nil {
+-			_, _ = run(20*time.Second, "systemctl", "enable", "xray")
+-			_, _ = run(20*time.Second, "systemctl", "restart", "xray")
++			if _, rerr := enableRestartCore(); rerr != nil {
++				fmt.Fprintln(w, rerr)
++			}
+ 		}
+ 		j.mu.Lock()
+ 		j.Running, j.OK, j.Done = false, err == nil, time.Now()
+diff --git a/tunnel.go b/tunnel.go
+index 53b6858..119239e 100644
+--- a/tunnel.go
++++ b/tunnel.go
+@@ -281,13 +281,15 @@ type TunnelSettings struct {
+ // method right now, so one busy pre-armed method never blocks other changes.
+ // Only a method a middle server uses at this moment stops with an error,
+ // naming the program that holds the port.
+-func (a *App) armPort(root *OMap, name, method string, servers []TunnelServer, p int, save func(int), tag string, skip ...int) (int, error) {
++func (a *App) armPort(root *OMap, name, method string, servers []TunnelServer, p int, save func(int), tag string, held map[int]bool, skip ...int) (int, error) {
+ 	ib, _ := findInbound(root, tag)
+ 	if p != 0 {
+ 		// a grace inbound (old port of a moved method) is ours too
+-		mine := (ib != nil && asStr(ib.Get("port")) == strconv.Itoa(p)) || graceHas(root, p)
++		// so is a port another tunnel method held before this change (two
++		// methods swapping ports in one save)
++		mine := (ib != nil && asStr(ib.Get("port")) == strconv.Itoa(p)) || graceHas(root, p) || (held[p] && !containsInt(skip, p))
+ 		inCfg := usedPorts(root)[strconv.Itoa(p)]
+-		if mine || (!inCfg && portFree(p)) {
++		if mine || (!inCfg && portFreeTCP(p)) {
+ 			return p, nil
+ 		}
+ 		why := "used by another inbound"
+@@ -314,6 +316,20 @@ func (a *App) armPort(root *OMap, name, method string, servers []TunnelServer, p
+ 	return p, nil
+ }
+ 
++// swapPorts: the ports the WS, XHTTP and REALITY inbounds listen on now,
++// before applyTunnelConfig moves any of them.
++func swapPorts(root *OMap) map[int]bool {
++	m := map[int]bool{}
++	for _, t := range []string{tunnelTag, tunnelTagXH, tunnelTagRT} {
++		if ib, _ := findInbound(root, t); ib != nil {
++			if p, err := strconv.Atoi(asStr(ib.Get("port"))); err == nil && p > 0 {
++				m[p] = true
++			}
++		}
++	}
++	return m
++}
++
+ // methodActive: some middle server is on method m right now.
+ func methodActive(servers []TunnelServer, m string) bool {
+ 	for _, s := range servers {
+@@ -349,7 +365,7 @@ func pickTunnelPort(root *OMap, skip ...int) int {
+ 		return used[strconv.Itoa(p)]
+ 	}
+ 	for _, p := range cfPorts {
+-		if !bad(p) && portFree(p) {
++		if !bad(p) && portFreeTCP(p) {
+ 			return p
+ 		}
+ 	}
+@@ -512,6 +528,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
+ 	for _, s := range servers {
+ 		clients = append(clients, om("id", s.UUID, "email", "tunnel-"+s.ID, "level", 0))
+ 	}
++	held := swapPorts(root)
+ 	ib, _ := findInbound(root, tunnelTag)
+ 	if ib == nil {
+ 		if usedPorts(root)[strconv.Itoa(set.Port)] {
+@@ -530,7 +547,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
+ 
+ 	// every ready method listens all the time (pre-armed), so a middle
+ 	// server can switch at once without touching this server
+-	xport, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, servers, set.XPort, func(p int) { a.store.TunnelCfg.XPort = p }, tunnelTagXH, set.Port, set.RPort)
++	xport, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, servers, set.XPort, func(p int) { a.store.TunnelCfg.XPort = p }, tunnelTagXH, held, set.Port, set.RPort)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -540,7 +557,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
+ 		"tlsSettings", om("serverName", dom, "alpn", []any{"h2", "http/1.1"}, "certificates", []any{om("certificateFile", rcf, "keyFile", rkf)}),
+ 		"xhttpSettings", om("path", set.XPath, "mode", "auto")))
+ 
+-	rport, err := a.armPort(root, "REALITY", tunnelMethodRT, servers, set.RPort, func(p int) { a.store.TunnelCfg.RPort = p }, tunnelTagRT, set.Port, xport)
++	rport, err := a.armPort(root, "REALITY", tunnelMethodRT, servers, set.RPort, func(p int) { a.store.TunnelCfg.RPort = p }, tunnelTagRT, held, set.Port, xport)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -1888,7 +1905,7 @@ func (a *App) handleTunnelMethod(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ // POST /api/tunnels/settings {port, xport}: choose each method's port on this
+-// server. Every new port is checked against the config and the system (TCP+UDP).
++// server. Every new port is checked against the config and the system (TCP).
+ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
+ 	var b struct {
+ 		Port    int    `json:"port"`
+@@ -1926,53 +1943,10 @@ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
+ 		return p
+ 	}
+ 	np, nx, nr := pick(b.Port, cur.Port), pick(b.XPort, cur.XPort), pick(b.RPort, cur.RPort)
+-	check := func(name string, p, old int) error {
+-		if p == 0 || p == old {
+-			return nil
+-		}
+-		if p < 1 || p > 65535 {
+-			return fmt.Errorf("%s port %d is not valid", name, p)
+-		}
+-		if p == dedReserved {
+-			return fmt.Errorf("%s port %d is reserved for another service", name, p)
+-		}
+-		if p == panel {
+-			return fmt.Errorf("%s port %d is the panel's port", name, p)
+-		}
+-		if others[strconv.Itoa(p)] {
+-			return fmt.Errorf("%s port %d is used by another inbound", name, p)
+-		}
+-		if cur.WGPort != 0 && p == cur.WGPort {
+-			return fmt.Errorf("%s port %d is used by the dedicated WireGuard tunnel", name, p)
+-		}
+-		if cur.KPort != 0 && p == cur.KPort {
+-			return fmt.Errorf("%s port %d is used by the dedicated mKCP tunnel", name, p)
+-		}
+-		if cur.DPort != 0 && p == cur.DPort {
+-			return fmt.Errorf("%s port %d is used by the direct method", name, p)
+-		}
+-		if p == cur.Port || p == cur.XPort || p == cur.RPort {
+-			return fmt.Errorf("%s port %d is used by another tunnel method", name, p)
+-		}
+-		if !grace[p] && !portFree(p) {
+-			_, who := portHolder(p)
+-			return fmt.Errorf("%s port %d is busy on this server (held by %s)", name, p, who)
+-		}
+-		return nil
+-	}
+-	if (np != 0 && (np == nx || np == nr)) || (nx != 0 && nx == nr) {
+-		fail(w, 400, errors.New("each tunnel method needs its own port"))
++	if err := tunnelPortsErr(cur, np, nx, nr, panel, others, grace); err != nil {
++		fail(w, 400, err)
+ 		return
+ 	}
+-	for _, c := range []struct {
+-		n      string
+-		p, old int
+-	}{{"WS", np, cur.Port}, {"XHTTP", nx, cur.XPort}, {"REALITY", nr, cur.RPort}} {
+-		if err := check(c.n, c.p, c.old); err != nil {
+-			fail(w, 400, err)
+-			return
+-		}
+-	}
+ 	nt := cur.RTarget
+ 	if t := strings.TrimSpace(b.RTarget); t != "" {
+ 		if !strings.Contains(t, ":") {
+@@ -2007,7 +1981,10 @@ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
+ 		old, new int
+ 	}{{tunnelTag, tunnelMethodWS, cur.Port, np}, {tunnelTagXH, tunnelMethodXHTTP, cur.XPort, nx}, {tunnelTagRT, tunnelMethodRT, cur.RPort, nr}} {
+ 		if c.old != 0 && c.old != c.new && len(servers) > 0 {
+-			ng = append(ng, tunnelGrace{Tag: c.tag, Port: c.old, Until: time.Now().Add(graceFor).Unix()})
++			// a port another method takes over (a swap) cannot stay as grace
++			if c.old != np && c.old != nx && c.old != nr {
++				ng = append(ng, tunnelGrace{Tag: c.tag, Port: c.old, Until: time.Now().Add(graceFor).Unix()})
++			}
+ 			if usesMethod(servers, c.m) {
+ 				moved = append(moved, c.m)
+ 			}
+@@ -2042,6 +2019,58 @@ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
+ 	writeJSONResp(w, 200, map[string]any{"ok": true, "moved": moved})
+ }
+ 
++// tunnelPortsErr checks the new WS, XHTTP and REALITY ports (np, nx, nr) of
++// one save against the panel, the other inbounds, the UDP and direct methods
++// and the system (TCP). The tunnel methods are compared by their NEW ports
++// only, so two of them may swap ports in one save.
++func tunnelPortsErr(cur TunnelSettings, np, nx, nr, panel int, others map[string]bool, grace map[int]bool) error {
++	if (np != 0 && (np == nx || np == nr)) || (nx != 0 && nx == nr) {
++		return errors.New("each tunnel method needs its own port")
++	}
++	check := func(name string, p, old int) error {
++		if p == 0 || p == old {
++			return nil
++		}
++		if p < 1 || p > 65535 {
++			return fmt.Errorf("%s port %d is not valid", name, p)
++		}
++		if p == dedReserved {
++			return fmt.Errorf("%s port %d is reserved for another service", name, p)
++		}
++		if p == panel {
++			return fmt.Errorf("%s port %d is the panel's port", name, p)
++		}
++		if others[strconv.Itoa(p)] {
++			return fmt.Errorf("%s port %d is used by another inbound", name, p)
++		}
++		if cur.WGPort != 0 && p == cur.WGPort {
++			return fmt.Errorf("%s port %d is used by the dedicated WireGuard tunnel", name, p)
++		}
++		if cur.KPort != 0 && p == cur.KPort {
++			return fmt.Errorf("%s port %d is used by the dedicated mKCP tunnel", name, p)
++		}
++		if cur.DPort != 0 && p == cur.DPort {
++			return fmt.Errorf("%s port %d is used by the direct method", name, p)
++		}
++		// a port another tunnel method holds now is ours (a swap), not busy
++		ours := p == cur.Port || p == cur.XPort || p == cur.RPort
++		if !grace[p] && !ours && !portFreeTCP(p) {
++			_, who := portHolder(p)
++			return fmt.Errorf("%s port %d is busy on this server (held by %s)", name, p, who)
++		}
++		return nil
++	}
++	for _, c := range []struct {
++		n      string
++		p, old int
++	}{{"WS", np, cur.Port}, {"XHTTP", nx, cur.XPort}, {"REALITY", nr, cur.RPort}} {
++		if err := check(c.n, c.p, c.old); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
+ // holdFor: how long a quiet heartbeat is held open. Agents from 0.6.3 wait up
+ // to 75 s, older ones only 45 s.
+ func holdFor(agentVer string) time.Duration {
+diff --git a/tunnel_test.go b/tunnel_test.go
+index d7a2ecc..37f311e 100644
+--- a/tunnel_test.go
++++ b/tunnel_test.go
+@@ -1,6 +1,7 @@
+ package main
+ 
+ import (
++	"fmt"
+ 	"net"
+ 	"strconv"
+ 	"testing"
+@@ -34,7 +35,7 @@ func TestArmPortMovesWhenUnused(t *testing.T) {
+ 	p := busyPort(t)
+ 	saved := 0
+ 	got, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, []TunnelServer{{Method: tunnelMethodKCP}}, p,
+-		func(n int) { saved = n }, tunnelTagXH)
++		func(n int) { saved = n }, tunnelTagXH, nil)
+ 	if err != nil {
+ 		t.Fatalf("unexpected error: %v", err)
+ 	}
+@@ -50,7 +51,7 @@ func TestArmPortErrorsWhenActive(t *testing.T) {
+ 	root.Set("inbounds", []any{})
+ 	p := busyPort(t)
+ 	_, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, []TunnelServer{{Method: tunnelMethodXHTTP}}, p,
+-		func(int) {}, tunnelTagXH)
++		func(int) {}, tunnelTagXH, nil)
+ 	if err == nil {
+ 		t.Fatal("expected an error for a busy port of a method in use")
+ 	}
+@@ -62,8 +63,92 @@ func TestArmPortKeepsOwn(t *testing.T) {
+ 	root := NewOMap()
+ 	p := busyPort(t)
+ 	root.Set("inbounds", []any{om("tag", tunnelTagXH, "port", strconv.Itoa(p))})
+-	got, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, nil, p, func(int) {}, tunnelTagXH)
++	got, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, nil, p, func(int) {}, tunnelTagXH, nil)
+ 	if err != nil || got != p {
+ 		t.Fatalf("own port not kept: got %d err %v", got, err)
+ 	}
+ }
++
++// WS and XHTTP swap ports in one save: both ports are busy (held by our own
++// inbounds), yet the swap is allowed; two methods on one port are not.
++func TestTunnelPortsSwap(t *testing.T) {
++	p1, p2 := busyPort(t), busyPort(t)
++	cur := TunnelSettings{Port: p1, XPort: p2}
++	if err := tunnelPortsErr(cur, p2, p1, 0, 0, map[string]bool{}, nil); err != nil {
++		t.Fatalf("swap refused: %v", err)
++	}
++	if err := tunnelPortsErr(cur, p2, p2, 0, 0, map[string]bool{}, nil); err == nil {
++		t.Fatal("two methods on one port accepted")
++	}
++	// WS onto XHTTP's port while XHTTP keeps it
++	if err := tunnelPortsErr(cur, p2, 0, 0, 0, map[string]bool{}, nil); err != nil {
++		t.Fatalf("unexpected error with nx=0: %v", err)
++	}
++	if err := tunnelPortsErr(cur, p2, p2, 0, 0, map[string]bool{}, nil); err == nil {
++		t.Fatal("WS on XHTTP's unchanged port accepted")
++	}
++	other := busyPort(t)
++	if err := tunnelPortsErr(cur, other, 0, 0, 0, map[string]bool{}, nil); err == nil {
++		t.Fatal("a port held by another program accepted")
++	}
++	if err := tunnelPortsErr(cur, 0, 0, 0, 0, map[string]bool{"443": true}, nil); err != nil {
++		t.Fatalf("no change: %v", err)
++	}
++	if err := tunnelPortsErr(TunnelSettings{}, 443, 0, 0, 0, map[string]bool{"443": true}, nil); err == nil {
++		t.Fatal("a port of another inbound accepted")
++	}
++}
++
++// In a swap the WS inbound already moved onto XHTTP's old port; XHTTP's new
++// port (WS's old one, still busy) is kept, not moved away.
++func TestArmPortSwap(t *testing.T) {
++	a := testApp(t)
++	p1, p2 := busyPort(t), busyPort(t)
++	root := NewOMap()
++	root.Set("inbounds", []any{om("tag", tunnelTag, "port", p1), om("tag", tunnelTagXH, "port", p2)})
++	held := swapPorts(root)
++	findIb := func(tag string) *OMap { ib, _ := findInbound(root, tag); return ib }
++	findIb(tunnelTag).Set("port", p2) // WS takes XHTTP's port
++	got, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, []TunnelServer{{Method: tunnelMethodXHTTP}}, p1,
++		func(int) {}, tunnelTagXH, held, p2)
++	if err != nil || got != p1 {
++		t.Fatalf("swapped port not kept: got %d err %v", got, err)
++	}
++	// a held port that is a skip (another method's new port) is not taken
++	findIb(tunnelTagXH).Set("port", p1)
++	_, err = a.armPort(root, "XHTTP", tunnelMethodXHTTP, []TunnelServer{{Method: tunnelMethodXHTTP}}, p2,
++		func(int) {}, tunnelTagXH, held, p2)
++	if err == nil {
++		t.Fatal("held port of another method taken")
++	}
++}
++
++func TestPortFreeTCPUDP(t *testing.T) {
++	tp := busyPort(t)
++	if portFreeTCP(tp) || portFree(tp) {
++		t.Fatalf("TCP port %d reported free", tp)
++	}
++	u, err := net.ListenPacket("udp", ":0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer u.Close()
++	up := u.LocalAddr().(*net.UDPAddr).Port
++	if portFreeUDP(up) || portFree(up) {
++		t.Fatalf("UDP port %d reported free", up)
++	}
++	// each check sees only its own protocol (the other side may happen to be
++	// taken by chance, so only check when it is really free)
++	if l, err := net.ListenPacket("udp", fmt.Sprintf(":%d", tp)); err == nil {
++		l.Close()
++		if !portFreeUDP(tp) {
++			t.Fatalf("UDP check saw the TCP listener on %d", tp)
++		}
++	}
++	if l, err := net.Listen("tcp", fmt.Sprintf(":%d", up)); err == nil {
++		l.Close()
++		if !portFreeTCP(up) {
++			t.Fatalf("TCP check saw the UDP socket on %d", up)
++		}
++	}
++}
+diff --git a/udpmethods.go b/udpmethods.go
+index 05b7e53..5793bed 100644
+--- a/udpmethods.go
++++ b/udpmethods.go
+@@ -176,7 +176,8 @@ func removeInboundTag(root *OMap, tag string) {
+ }
+ 
+ // dedPortBad: why port p cannot be the port of the UDP inbound tag
+-// (tunnelTagWG or tunnelTagKCP); "" when it can.
++// (tunnelTagWG or tunnelTagKCP) or of the direct method's TCP inbound
++// (tunnelTagDR); "" when it can.
+ func (a *App) dedPortBad(root *OMap, p int, set TunnelSettings, tag string) string {
+ 	if p < 1 || p > 65535 {
+ 		return fmt.Sprintf("port %d is not valid", p)
+@@ -209,8 +210,13 @@ func (a *App) dedPortBad(root *OMap, p int, set TunnelSettings, tag string) stri
+ 	if usedPorts(root)[strconv.Itoa(p)] {
+ 		return fmt.Sprintf("port %d is used by another inbound", p)
+ 	}
+-	if !portFree(p) {
+-		return fmt.Sprintf("port %d is busy on this server (TCP or UDP)", p)
++	// direct is plain TCP; WireGuard and mKCP listen on UDP
++	if tag == tunnelTagDR {
++		if !portFreeTCP(p) {
++			return fmt.Sprintf("port %d is busy on this server (TCP)", p)
++		}
++	} else if !portFreeUDP(p) {
++		return fmt.Sprintf("port %d is busy on this server (UDP)", p)
+ 	}
+ 	return ""
+ }
+diff --git a/web.go b/web.go
+index bfed545..f7bc0d2 100644
+--- a/web.go
++++ b/web.go
+@@ -617,6 +617,25 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
+ 		fail(w, 400, err)
+ 		return
+ 	}
++	// an older backup has older tunnel inbounds (ports, clients, keys): put
++	// the current tunnels back on top. A failure here keeps the restored
++	// config (Mutate rolls back to it) and is only reported.
++	if err := a.cfg.Mutate(func(r *OMap) error {
++		if err := a.ensureTunnelSettings(r); err != nil {
++			return err
++		}
++		return a.applyTunnelConfig(r)
++	}); err != nil {
++		writeJSONResp(w, 200, map[string]any{"ok": true, "warn": "backup restored, but the tunnels could not be applied to it: " + err.Error()})
++		return
++	}
++	if servers, _, _ := a.store.TunnelsCopy(); len(servers) > 0 {
++		ids := []string{}
++		for _, s := range servers {
++			ids = append(ids, s.ID)
++		}
++		hub.PokeAll(ids) // a port armPort moved reaches them at once
++	}
+ 	writeJSONResp(w, 200, map[string]bool{"ok": true})
+ }
+ 
+diff --git a/web/app.js b/web/app.js
+index 45706b2..d4c8d82 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -976,7 +976,7 @@ $("#liveOpt").addEventListener("change", guard(async (e) => {
+ $("#backupList").addEventListener("click", guard(async (e) => {
+   const b = e.target.closest("[data-restore]"); if (!b) return;
+   if (!confirm(t("confirmRestore"))) return;
+-  await api("POST", "api/backups/restore", { name: b.dataset.restore }); toast(t("done")); loadSettings(); refreshInbounds();
++  const res = await api("POST", "api/backups/restore", { name: b.dataset.restore }); toast(res && res.warn ? res.warn : t("done")); loadSettings(); refreshInbounds();
+ }));
+ $("#loadRaw").onclick = guard(async () => {
+   const pre = $("#rawConfig"); pre.textContent = await api("GET", "api/config"); pre.classList.remove("hidden");
+@@ -1077,7 +1077,7 @@ function renderTunnels() {
+     return `<div class="card">
+       <div class="ib-head">
+         <div class="ib-title"><span class="dot${s.online ? "" : " bad"}"></span><b>${esc(s.name)}</b>
+-          <span dir="auto" class="pill gray">${esc(t("m" + cap(s.method)) || s.method)}</span>
++          <span dir="auto" class="pill gray">${esc(s.method && T.en["m" + cap(s.method)] ? t("m" + cap(s.method)) : s.method || "?")}</span>
+           <span dir="auto" class="pill ${s.online ? "" : "warn"}">${s.online ? t("tnOnline") : t("tnOffline")} · ${esc(seen)}</span>
+           ${s.publicIP || s.host ? `<span dir="auto" class="pill gray mono">${esc(s.publicIP || s.host)}</span>` : ""}
+           ${s.agentVer ? `<span dir="auto" class="pill gray">v${esc(s.agentVer)}</span>` : ""}
+diff --git a/xray.go b/xray.go
+index 81a7272..d2e85e9 100644
+--- a/xray.go
++++ b/xray.go
+@@ -45,7 +45,10 @@ func run(timeout time.Duration, name string, args ...string) (string, error) {
+ 	return strings.TrimSpace(string(out)), err
+ }
+ 
+-var reArgv = regexp.MustCompile(`argv\[\]=([^;]+)`)
++var (
++	reArgv = regexp.MustCompile(`argv\[\]=([^;]+)`)
++	rePath = regexp.MustCompile(`(?:^|[{;\s])path=([^;]+)`)
++)
+ 
+ func DetectCore() Core {
+ 	c := Core{Service: "xray"}
+@@ -63,15 +66,9 @@ func DetectCore() Core {
+ 		return c
+ 	}
+ 	c.Installed = true
+-	if out, err := run(5*time.Second, c.Bin, "version"); err == nil {
+-		f := strings.Fields(strings.SplitN(out, "\n", 2)[0])
+-		if len(f) >= 2 {
+-			c.Version = f[1]
+-		}
+-	}
+ 	c.Active, _ = run(5*time.Second, "systemctl", "is-active", c.Service)
+ 	procCfg, procDir, procUnit := runningXrayArgs(c.Service)
+-	if procUnit != "" && procUnit != c.Service {
++	if restartableUnit(procUnit) && procUnit != c.Service {
+ 		// the xray we edit runs under another unit (xray-samsung, xray@x, ...):
+ 		// restart and check that one, or changes never go live
+ 		c.Service = procUnit
+@@ -79,6 +76,13 @@ func DetectCore() Core {
+ 	}
+ 	c.ConfigPath = defaultConfig
+ 	if exe, err := run(5*time.Second, "systemctl", "show", c.Service, "-p", "ExecStart", "--value"); err == nil {
++		if b := unitBin(exe); b != "" && b != c.Bin {
++			// the unit runs another binary (custom path): read its version
++			// and update that one, the one that really runs
++			if st, err := os.Stat(b); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
++				c.Bin = b
++			}
++		}
+ 		if m := reArgv.FindStringSubmatch(exe); m != nil {
+ 			args := strings.Fields(m[1])
+ 			for i := 0; i < len(args); i++ {
+@@ -102,6 +106,12 @@ func DetectCore() Core {
+ 			}
+ 		}
+ 	}
++	if out, err := run(5*time.Second, c.Bin, "version"); err == nil {
++		f := strings.Fields(strings.SplitN(out, "\n", 2)[0])
++		if len(f) >= 2 {
++			c.Version = f[1]
++		}
++	}
+ 	// a running xray process is the most reliable source (custom units, Muse99, screen…)
+ 	if procCfg != "" || procDir != "" {
+ 		c.ConfigPath, c.ConfDir = orDefault(procCfg, c.ConfigPath), procDir
+@@ -135,6 +145,47 @@ func DetectCore() Core {
+ 	return c
+ }
+ 
++// unitBin: the program a unit's ExecStart runs ("" unless it is an xray
++// binary given by an absolute path, so a wrapper like /bin/sh is never taken).
++func unitBin(execStart string) string {
++	b := ""
++	if m := rePath.FindStringSubmatch(execStart); m != nil {
++		b = strings.TrimSpace(m[1])
++	} else if m := reArgv.FindStringSubmatch(execStart); m != nil {
++		if f := strings.Fields(m[1]); len(f) > 0 {
++			b = f[0]
++		}
++	}
++	base := filepath.Base(b)
++	if !filepath.IsAbs(b) || !strings.HasPrefix(base, "xray") || strings.HasPrefix(base, "xray-one") {
++		return ""
++	}
++	return b
++}
++
++// restartableUnit: a system unit the panel may restart for Xray (not a user
++// manager or a login session).
++func restartableUnit(u string) bool {
++	return u != "" && !strings.HasPrefix(u, "user@") && !strings.HasPrefix(u, "session-")
++}
++
++// enableRestartCore runs after Xray was installed or updated: it restarts the
++// unit that really runs Xray, and enables only the standard "xray" unit or a
++// detected one that exists but is disabled.
++func enableRestartCore() (string, error) {
++	unit := orDefault(DetectCore().Service, "xray")
++	if unit == "xray" {
++		_, _ = run(20*time.Second, "systemctl", "enable", unit)
++	} else if st, _ := run(5*time.Second, "systemctl", "is-enabled", unit); st == "disabled" {
++		_, _ = run(20*time.Second, "systemctl", "enable", unit)
++	}
++	out, err := run(30*time.Second, "systemctl", "restart", unit)
++	if err != nil {
++		return unit, fmt.Errorf("restart %s: %s", unit, orDefault(out, err.Error()))
++	}
++	return unit, nil
++}
++
+ // ---------- config store ----------
+ 
+ type ConfigStore struct {
+@@ -193,7 +244,7 @@ func (s *ConfigStore) Mutate(fn func(root *OMap) error) error {
+ 		return err
+ 	}
+ 	if err := testConfig(core); err != nil {
+-		_ = writeAtomic(core.ConfigPath, orig)
++		_ = restoreConfig(core.ConfigPath, orig)
+ 		return fmt.Errorf("xray rejected the new config, nothing changed: %v", err)
+ 	}
+ 	return restartOrRollback(core, orig)
+@@ -214,7 +265,7 @@ func (s *ConfigStore) RestoreRaw(data []byte) error {
+ 		return err
+ 	}
+ 	if err := testConfig(core); err != nil {
+-		_ = writeAtomic(core.ConfigPath, orig)
++		_ = restoreConfig(core.ConfigPath, orig)
+ 		return fmt.Errorf("xray rejected this backup: %v", err)
+ 	}
+ 	return restartOrRollback(core, orig)
+@@ -250,6 +301,18 @@ func (s *ConfigStore) Backups() []string {
+ 	return out
+ }
+ 
++// restoreConfig puts back the config as it was before a change: a config
++// that was empty or did not exist is removed, never left as a 0-byte file.
++func restoreConfig(p string, orig []byte) error {
++	if len(orig) == 0 {
++		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
++			return err
++		}
++		return nil
++	}
++	return writeAtomic(p, orig)
++}
++
+ func writeAtomic(p string, data []byte) error {
+ 	mode := os.FileMode(0o644)
+ 	uid, gid := -1, -1
+@@ -342,7 +405,7 @@ func restartOrRollback(core Core, orig []byte) error {
+ 		return errors.New("config saved, but xray is not running (it was not running before either); check: journalctl -u " + core.Service)
+ 	}
+ 	logs, _ := run(5*time.Second, "journalctl", "-u", core.Service, "-n", "5", "--no-pager", "-o", "cat")
+-	_ = writeAtomic(core.ConfigPath, orig)
++	_ = restoreConfig(core.ConfigPath, orig)
+ 	_ = restartCore(core)
+ 	return fmt.Errorf("xray did not start with the new config, previous config restored: %s", strings.ReplaceAll(logs, "\n", " | "))
+ }
+@@ -1017,13 +1080,12 @@ func statsQuery(core Core, addr string) (map[string][2]int64, error) {
+ 	return m, nil
+ }
+ 
+-// runningXrayArgs reads -config / -confdir from a running xray process.
+ // runningXrayArgs: the config of a running xray, and the systemd unit it runs
+-// under. With several xray services, the one under want (normally "xray")
+-// wins; otherwise the first found, with its own unit.
++// under. The process of unit want wins; otherwise the first one found.
++// Test runs (`xray run -test`) and xray-one's own units (relays, tests) are
++// never taken for the core.
+ func runningXrayArgs(want string) (cfg, dir, unit string) {
+-	type found struct{ cfg, dir, unit string }
+-	var all []found
++	var all []xrayProc
+ 	procs, _ := filepath.Glob("/proc/[0-9]*/cmdline")
+ 	for _, p := range procs {
+ 		data, err := os.ReadFile(p)
+@@ -1031,28 +1093,12 @@ func runningXrayArgs(want string) (cfg, dir, unit string) {
+ 			continue
+ 		}
+ 		args := strings.Split(strings.TrimRight(string(data), "\x00"), "\x00")
+-		if filepath.Base(args[0]) != "xray" {
+-			continue
+-		}
+-		var f found
+-		for i := 1; i < len(args); i++ {
+-			a := args[i]
+-			next := ""
+-			if i+1 < len(args) {
+-				next = args[i+1]
+-			}
+-			switch {
+-			case a == "-config" || a == "-c" || a == "--config":
+-				f.cfg = next
+-			case strings.HasPrefix(a, "-config="):
+-				f.cfg = strings.TrimPrefix(a, "-config=")
+-			case a == "-confdir" || a == "--confdir":
+-				f.dir = next
+-			case strings.HasPrefix(a, "-confdir="):
+-				f.dir = strings.TrimPrefix(a, "-confdir=")
+-			}
++		unit := ""
++		if cg, err := os.ReadFile(filepath.Join(filepath.Dir(p), "cgroup")); err == nil {
++			unit = unitOfCgroup(string(cg))
+ 		}
+-		if f.cfg == "" && f.dir == "" {
++		f, ok := parseXrayProc(args, unit)
++		if !ok {
+ 			continue
+ 		}
+ 		if f.cfg != "" && !filepath.IsAbs(f.cfg) {
+@@ -1060,9 +1106,6 @@ func runningXrayArgs(want string) (cfg, dir, unit string) {
+ 				f.cfg = filepath.Join(cwd, f.cfg)
+ 			}
+ 		}
+-		if cg, err := os.ReadFile(filepath.Join(filepath.Dir(p), "cgroup")); err == nil {
+-			f.unit = unitOfCgroup(string(cg))
+-		}
+ 		if f.unit == want {
+ 			return f.cfg, f.dir, f.unit
+ 		}
+@@ -1074,10 +1117,45 @@ func runningXrayArgs(want string) (cfg, dir, unit string) {
+ 	return "", "", ""
+ }
+ 
++type xrayProc struct{ cfg, dir, unit string }
++
++// parseXrayProc reads one process (its argv and its systemd unit): ok is
++// false unless it is an xray core serving a config.
++func parseXrayProc(args []string, unit string) (f xrayProc, ok bool) {
++	if len(args) == 0 || filepath.Base(args[0]) != "xray" || strings.HasPrefix(unit, "xray-one") {
++		return f, false
++	}
++	f.unit = unit
++	for i := 1; i < len(args); i++ {
++		a := args[i]
++		next := ""
++		if i+1 < len(args) {
++			next = args[i+1]
++		}
++		switch {
++		case a == "-test" || a == "--test" || a == "-test=true" || a == "--test=true":
++			return f, false
++		case a == "-config" || a == "-c" || a == "--config":
++			f.cfg = next
++		case strings.HasPrefix(a, "-config="):
++			f.cfg = strings.TrimPrefix(a, "-config=")
++		case a == "-confdir" || a == "--confdir":
++			f.dir = next
++		case strings.HasPrefix(a, "-confdir="):
++			f.dir = strings.TrimPrefix(a, "-confdir=")
++		}
++	}
++	return f, f.cfg != "" || f.dir != ""
++}
++
+ // unitOfCgroup: "0::/system.slice/xray-samsung.service" -> "xray-samsung"
++// A process under a user manager ("user@0.service/...") has no system unit.
+ func unitOfCgroup(cg string) string {
+ 	for _, line := range strings.Split(cg, "\n") {
+ 		for _, part := range strings.Split(line, "/") {
++			if strings.HasPrefix(part, "user@") {
++				break
++			}
+ 			if strings.HasSuffix(part, ".service") {
+ 				return strings.TrimSuffix(part, ".service")
+ 			}
+diff --git a/xrayupdate.go b/xrayupdate.go
+index d94bfb5..06a276a 100644
+--- a/xrayupdate.go
++++ b/xrayupdate.go
+@@ -93,7 +93,7 @@ func (a *App) handleXrayUpdate(w http.ResponseWriter, r *http.Request) {
+ 		fail(w, 400, errors.New("xray binary not found"))
+ 		return
+ 	}
+-	dir, err := os.MkdirTemp("", "xo-xray-")
++	dir, err := xrayStageDir(core.Bin)
+ 	if err != nil {
+ 		fail(w, 500, err)
+ 		return
+@@ -104,6 +104,7 @@ func (a *App) handleXrayUpdate(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	nb := filepath.Join(dir, "xray")
++	_ = os.Chmod(nb, 0o755) // the test may run as the service's user
+ 	test := core
+ 	test.Bin = nb
+ 	if terr := testConfig(test); terr != nil && !b.Force {
+@@ -134,3 +135,22 @@ func (a *App) handleXrayUpdate(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	writeJSONResp(w, 200, map[string]any{"ok": true, "version": DetectCore().Version})
+ }
++
++// xrayStageDir: a fresh directory for the downloaded Xray that the service's
++// own user (User=nobody, tested through runuser) can enter and run from:
++// next to the current binary, else /usr/local/lib, else the temp dir.
++func xrayStageDir(bin string) (string, error) {
++	var err error
++	for _, base := range []string{filepath.Dir(bin), "/usr/local/lib", os.TempDir()} {
++		var dir string
++		if dir, err = os.MkdirTemp(base, ".xo-xray-"); err != nil {
++			continue
++		}
++		if err = os.Chmod(dir, 0o755); err != nil {
++			os.RemoveAll(dir)
++			continue
++		}
++		return dir, nil
++	}
++	return "", err
++}

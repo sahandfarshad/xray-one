@@ -93,7 +93,7 @@ func (a *App) handleXrayUpdate(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("xray binary not found"))
 		return
 	}
-	dir, err := os.MkdirTemp("", "xo-xray-")
+	dir, err := xrayStageDir(core.Bin)
 	if err != nil {
 		fail(w, 500, err)
 		return
@@ -104,6 +104,7 @@ func (a *App) handleXrayUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nb := filepath.Join(dir, "xray")
+	_ = os.Chmod(nb, 0o755) // the test may run as the service's user
 	test := core
 	test.Bin = nb
 	if terr := testConfig(test); terr != nil && !b.Force {
@@ -133,4 +134,23 @@ func (a *App) handleXrayUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSONResp(w, 200, map[string]any{"ok": true, "version": DetectCore().Version})
+}
+
+// xrayStageDir: a fresh directory for the downloaded Xray that the service's
+// own user (User=nobody, tested through runuser) can enter and run from:
+// next to the current binary, else /usr/local/lib, else the temp dir.
+func xrayStageDir(bin string) (string, error) {
+	var err error
+	for _, base := range []string{filepath.Dir(bin), "/usr/local/lib", os.TempDir()} {
+		var dir string
+		if dir, err = os.MkdirTemp(base, ".xo-xray-"); err != nil {
+			continue
+		}
+		if err = os.Chmod(dir, 0o755); err != nil {
+			os.RemoveAll(dir)
+			continue
+		}
+		return dir, nil
+	}
+	return "", err
 }

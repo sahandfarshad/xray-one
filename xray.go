@@ -45,7 +45,10 @@ func run(timeout time.Duration, name string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-var reArgv = regexp.MustCompile(`argv\[\]=([^;]+)`)
+var (
+	reArgv = regexp.MustCompile(`argv\[\]=([^;]+)`)
+	rePath = regexp.MustCompile(`(?:^|[{;\s])path=([^;]+)`)
+)
 
 func DetectCore() Core {
 	c := Core{Service: "xray"}
@@ -63,16 +66,23 @@ func DetectCore() Core {
 		return c
 	}
 	c.Installed = true
-	if out, err := run(5*time.Second, c.Bin, "version"); err == nil {
-		f := strings.Fields(strings.SplitN(out, "\n", 2)[0])
-		if len(f) >= 2 {
-			c.Version = f[1]
-		}
-	}
 	c.Active, _ = run(5*time.Second, "systemctl", "is-active", c.Service)
-	procCfg, procDir := runningXrayArgs()
+	procCfg, procDir, procUnit := runningXrayArgs(c.Service)
+	if restartableUnit(procUnit) && procUnit != c.Service {
+		// the xray we edit runs under another unit (xray-samsung, xray@x, ...):
+		// restart and check that one, or changes never go live
+		c.Service = procUnit
+		c.Active, _ = run(5*time.Second, "systemctl", "is-active", c.Service)
+	}
 	c.ConfigPath = defaultConfig
 	if exe, err := run(5*time.Second, "systemctl", "show", c.Service, "-p", "ExecStart", "--value"); err == nil {
+		if b := unitBin(exe); b != "" && b != c.Bin {
+			// the unit runs another binary (custom path): read its version
+			// and update that one, the one that really runs
+			if st, err := os.Stat(b); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+				c.Bin = b
+			}
+		}
 		if m := reArgv.FindStringSubmatch(exe); m != nil {
 			args := strings.Fields(m[1])
 			for i := 0; i < len(args); i++ {
@@ -94,6 +104,12 @@ func DetectCore() Core {
 					c.ConfDir = val()
 				}
 			}
+		}
+	}
+	if out, err := run(5*time.Second, c.Bin, "version"); err == nil {
+		f := strings.Fields(strings.SplitN(out, "\n", 2)[0])
+		if len(f) >= 2 {
+			c.Version = f[1]
 		}
 	}
 	// a running xray process is the most reliable source (custom units, Muse99, screen…)
@@ -127,6 +143,47 @@ func DetectCore() Core {
 		c.APIAddr = apiAddr(asMap(v))
 	}
 	return c
+}
+
+// unitBin: the program a unit's ExecStart runs ("" unless it is an xray
+// binary given by an absolute path, so a wrapper like /bin/sh is never taken).
+func unitBin(execStart string) string {
+	b := ""
+	if m := rePath.FindStringSubmatch(execStart); m != nil {
+		b = strings.TrimSpace(m[1])
+	} else if m := reArgv.FindStringSubmatch(execStart); m != nil {
+		if f := strings.Fields(m[1]); len(f) > 0 {
+			b = f[0]
+		}
+	}
+	base := filepath.Base(b)
+	if !filepath.IsAbs(b) || !strings.HasPrefix(base, "xray") || strings.HasPrefix(base, "xray-one") {
+		return ""
+	}
+	return b
+}
+
+// restartableUnit: a system unit the panel may restart for Xray (not a user
+// manager or a login session).
+func restartableUnit(u string) bool {
+	return u != "" && !strings.HasPrefix(u, "user@") && !strings.HasPrefix(u, "session-")
+}
+
+// enableRestartCore runs after Xray was installed or updated: it restarts the
+// unit that really runs Xray, and enables only the standard "xray" unit or a
+// detected one that exists but is disabled.
+func enableRestartCore() (string, error) {
+	unit := orDefault(DetectCore().Service, "xray")
+	if unit == "xray" {
+		_, _ = run(20*time.Second, "systemctl", "enable", unit)
+	} else if st, _ := run(5*time.Second, "systemctl", "is-enabled", unit); st == "disabled" {
+		_, _ = run(20*time.Second, "systemctl", "enable", unit)
+	}
+	out, err := run(30*time.Second, "systemctl", "restart", unit)
+	if err != nil {
+		return unit, fmt.Errorf("restart %s: %s", unit, orDefault(out, err.Error()))
+	}
+	return unit, nil
 }
 
 // ---------- config store ----------
@@ -187,7 +244,7 @@ func (s *ConfigStore) Mutate(fn func(root *OMap) error) error {
 		return err
 	}
 	if err := testConfig(core); err != nil {
-		_ = writeAtomic(core.ConfigPath, orig)
+		_ = restoreConfig(core.ConfigPath, orig)
 		return fmt.Errorf("xray rejected the new config, nothing changed: %v", err)
 	}
 	return restartOrRollback(core, orig)
@@ -208,7 +265,7 @@ func (s *ConfigStore) RestoreRaw(data []byte) error {
 		return err
 	}
 	if err := testConfig(core); err != nil {
-		_ = writeAtomic(core.ConfigPath, orig)
+		_ = restoreConfig(core.ConfigPath, orig)
 		return fmt.Errorf("xray rejected this backup: %v", err)
 	}
 	return restartOrRollback(core, orig)
@@ -242,6 +299,18 @@ func (s *ConfigStore) Backups() []string {
 		out = append(out, filepath.Base(f))
 	}
 	return out
+}
+
+// restoreConfig puts back the config as it was before a change: a config
+// that was empty or did not exist is removed, never left as a 0-byte file.
+func restoreConfig(p string, orig []byte) error {
+	if len(orig) == 0 {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return writeAtomic(p, orig)
 }
 
 func writeAtomic(p string, data []byte) error {
@@ -336,7 +405,7 @@ func restartOrRollback(core Core, orig []byte) error {
 		return errors.New("config saved, but xray is not running (it was not running before either); check: journalctl -u " + core.Service)
 	}
 	logs, _ := run(5*time.Second, "journalctl", "-u", core.Service, "-n", "5", "--no-pager", "-o", "cat")
-	_ = writeAtomic(core.ConfigPath, orig)
+	_ = restoreConfig(core.ConfigPath, orig)
 	_ = restartCore(core)
 	return fmt.Errorf("xray did not start with the new config, previous config restored: %s", strings.ReplaceAll(logs, "\n", " | "))
 }
@@ -1011,8 +1080,12 @@ func statsQuery(core Core, addr string) (map[string][2]int64, error) {
 	return m, nil
 }
 
-// runningXrayArgs reads -config / -confdir from a running xray process.
-func runningXrayArgs() (cfg, dir string) {
+// runningXrayArgs: the config of a running xray, and the systemd unit it runs
+// under. The process of unit want wins; otherwise the first one found.
+// Test runs (`xray run -test`) and xray-one's own units (relays, tests) are
+// never taken for the core.
+func runningXrayArgs(want string) (cfg, dir, unit string) {
+	var all []xrayProc
 	procs, _ := filepath.Glob("/proc/[0-9]*/cmdline")
 	for _, p := range procs {
 		data, err := os.ReadFile(p)
@@ -1020,34 +1093,73 @@ func runningXrayArgs() (cfg, dir string) {
 			continue
 		}
 		args := strings.Split(strings.TrimRight(string(data), "\x00"), "\x00")
-		if filepath.Base(args[0]) != "xray" {
+		unit := ""
+		if cg, err := os.ReadFile(filepath.Join(filepath.Dir(p), "cgroup")); err == nil {
+			unit = unitOfCgroup(string(cg))
+		}
+		f, ok := parseXrayProc(args, unit)
+		if !ok {
 			continue
 		}
-		for i := 1; i < len(args); i++ {
-			a := args[i]
-			next := ""
-			if i+1 < len(args) {
-				next = args[i+1]
-			}
-			switch {
-			case a == "-config" || a == "-c" || a == "--config":
-				cfg = next
-			case strings.HasPrefix(a, "-config="):
-				cfg = strings.TrimPrefix(a, "-config=")
-			case a == "-confdir" || a == "--confdir":
-				dir = next
-			case strings.HasPrefix(a, "-confdir="):
-				dir = strings.TrimPrefix(a, "-confdir=")
+		if f.cfg != "" && !filepath.IsAbs(f.cfg) {
+			if cwd, err := os.Readlink(filepath.Join(filepath.Dir(p), "cwd")); err == nil {
+				f.cfg = filepath.Join(cwd, f.cfg)
 			}
 		}
-		if cfg != "" || dir != "" {
-			if cfg != "" && !filepath.IsAbs(cfg) {
-				if cwd, err := os.Readlink(filepath.Join(filepath.Dir(p), "cwd")); err == nil {
-					cfg = filepath.Join(cwd, cfg)
-				}
-			}
-			return
+		if f.unit == want {
+			return f.cfg, f.dir, f.unit
+		}
+		all = append(all, f)
+	}
+	if len(all) > 0 {
+		return all[0].cfg, all[0].dir, all[0].unit
+	}
+	return "", "", ""
+}
+
+type xrayProc struct{ cfg, dir, unit string }
+
+// parseXrayProc reads one process (its argv and its systemd unit): ok is
+// false unless it is an xray core serving a config.
+func parseXrayProc(args []string, unit string) (f xrayProc, ok bool) {
+	if len(args) == 0 || filepath.Base(args[0]) != "xray" || strings.HasPrefix(unit, "xray-one") {
+		return f, false
+	}
+	f.unit = unit
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		next := ""
+		if i+1 < len(args) {
+			next = args[i+1]
+		}
+		switch {
+		case a == "-test" || a == "--test" || a == "-test=true" || a == "--test=true":
+			return f, false
+		case a == "-config" || a == "-c" || a == "--config":
+			f.cfg = next
+		case strings.HasPrefix(a, "-config="):
+			f.cfg = strings.TrimPrefix(a, "-config=")
+		case a == "-confdir" || a == "--confdir":
+			f.dir = next
+		case strings.HasPrefix(a, "-confdir="):
+			f.dir = strings.TrimPrefix(a, "-confdir=")
 		}
 	}
-	return "", ""
+	return f, f.cfg != "" || f.dir != ""
+}
+
+// unitOfCgroup: "0::/system.slice/xray-samsung.service" -> "xray-samsung"
+// A process under a user manager ("user@0.service/...") has no system unit.
+func unitOfCgroup(cg string) string {
+	for _, line := range strings.Split(cg, "\n") {
+		for _, part := range strings.Split(line, "/") {
+			if strings.HasPrefix(part, "user@") {
+				break
+			}
+			if strings.HasSuffix(part, ".service") {
+				return strings.TrimSuffix(part, ".service")
+			}
+		}
+	}
+	return ""
 }

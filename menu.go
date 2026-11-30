@@ -471,8 +471,11 @@ func coreInstallCLI(v string) {
 		fmt.Println("Xray install/update failed:", err)
 		return
 	}
-	svc("enable", "xray")
-	svc("restart", "xray")
+	if _, err := exec.LookPath("systemctl"); err == nil {
+		if _, err := enableRestartCore(); err != nil {
+			fmt.Println(err)
+		}
+	}
 	fmt.Println("Xray is ready:", DetectCore().Version)
 }
 
@@ -525,11 +528,13 @@ func selfUpdate() error {
 }
 
 func uninstall(dir string) {
-	fmt.Println("This removes the XRay One panel only. Xray and its config stay exactly as they are.")
+	fmt.Println("This removes the XRay One panel and its tunnel helpers (FRP / Backhaul services, GRE links).")
+	fmt.Println("Xray and its config stay exactly as they are.")
 	if !yes("Uninstall XRay One?") {
 		return
 	}
 	svc("disable", "--now", "xray-one")
+	mainCarriersRemove(dir) // the panel is stopped, so it cannot bring them back
 	os.Remove("/etc/systemd/system/xray-one.service")
 	svc("daemon-reload")
 	if yes("Also delete panel data (" + dir + ": login, client limits, backups, certificates)?") {

@@ -317,6 +317,46 @@ func greHostPrep() {
 	}
 }
 
+// mainCarriersRemove: on uninstall of a main server's panel, its FRP and
+// Backhaul clients, its GRE links (and their firewall rules) and the GRE
+// address on lo go too. The address and its sysctl stay while Xray's config
+// still listens on it, or Xray would not start after the next reboot.
+func mainCarriersRemove(dataDir string) {
+	dir := filepath.Join(dataDir, "carriers")
+	for _, p := range []string{"xo-frpc-", "xo-bhc-"} {
+		for _, u := range unitsWith(p) {
+			dropUnit(u, filepath.Join(dir, u+".toml"))
+		}
+	}
+	agent := map[string]bool{} // a middle server's own links, if this is one too
+	for _, n := range agentInsts() {
+		agent[greLinkName(n)] = true
+	}
+	for _, dev := range greLinks("xo-gre") {
+		if !agent[dev] {
+			greDrop(dev)
+		}
+	}
+	if root, _, err := (&ConfigStore{}).Load(); err == nil && listensOn(root, greMain) {
+		fmt.Println("Xray's config still listens on " + greMain + ": its address on lo is kept.")
+		return
+	}
+	if out, _ := run(5*time.Second, "ip", "-4", "addr", "show", "dev", "lo"); strings.Contains(out, greMain+"/32") {
+		_, _ = run(5*time.Second, "ip", "addr", "del", greMain+"/32", "dev", "lo")
+	}
+	_ = os.Remove("/etc/sysctl.d/90-xray-one-gre.conf")
+}
+
+// listensOn: some inbound of root listens on address ip.
+func listensOn(root *OMap, ip string) bool {
+	for _, v := range asArr(root.Get("inbounds")) {
+		if x := asMap(v); x != nil && asStr(x.Get("listen")) == ip {
+			return true
+		}
+	}
+	return false
+}
+
 // ---------- links and programs (both sides) ----------
 
 // greLink makes sure GRE interface dev goes to remote, with addr ours and
@@ -325,7 +365,7 @@ func greLink(dev, remote, addr, peer string) error {
 	out, _ := run(5*time.Second, "ip", "-d", "link", "show", "dev", dev)
 	if out == "" || !strings.Contains(out, "remote "+remote+" ") {
 		if out != "" {
-			_, _ = run(5*time.Second, "ip", "link", "del", dev)
+			greDrop(dev) // and the firewall rules of its old remote
 		}
 		_, _ = run(5*time.Second, "modprobe", "ip_gre")
 		if o, err := run(5*time.Second, "ip", "tunnel", "add", dev, "mode", "gre", "remote", remote, "ttl", "255"); err != nil {
@@ -359,11 +399,21 @@ func greDrop(dev string) {
 	if out == "" {
 		return
 	}
+	var rules [][]string
 	if i := strings.Index(out, "remote "); i >= 0 {
-		remote := strings.Fields(out[i+7:])[0]
-		_, _ = run(5*time.Second, "iptables", "-D", "INPUT", "-p", "gre", "-s", remote, "-j", "ACCEPT")
+		if f := strings.Fields(out[i+7:]); len(f) > 0 {
+			rules = append(rules, []string{"-p", "gre", "-s", f[0], "-j", "ACCEPT"})
+		}
 	}
-	_, _ = run(5*time.Second, "iptables", "-D", "INPUT", "-i", dev, "-j", "ACCEPT")
+	rules = append(rules, []string{"-i", dev, "-j", "ACCEPT"})
+	// a rule added twice (older versions, a race) is deleted twice
+	for _, r := range rules {
+		for i := 0; i < 20; i++ {
+			if _, err := run(5*time.Second, "iptables", append([]string{"-D", "INPUT"}, r...)...); err != nil {
+				break
+			}
+		}
+	}
 	_, _ = run(5*time.Second, "ip", "link", "del", dev)
 }
 

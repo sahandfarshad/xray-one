@@ -130,12 +130,23 @@ func (r *certReloader) Get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return r.cert, nil
 }
 
+// portFree: nothing listens on port, TCP or UDP.
 func portFree(port int) bool {
+	return portFreeTCP(port) && portFreeUDP(port)
+}
+
+// portFreeTCP: no TCP listener on port (WS, XHTTP, REALITY, direct).
+func portFreeTCP(port int) bool {
 	l, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return false
 	}
 	l.Close()
+	return true
+}
+
+// portFreeUDP: no UDP socket on port (WireGuard, mKCP).
+func portFreeUDP(port int) bool {
 	u, err := net.ListenPacket("udp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		return false

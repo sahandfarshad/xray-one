@@ -176,7 +176,8 @@ func removeInboundTag(root *OMap, tag string) {
 }
 
 // dedPortBad: why port p cannot be the port of the UDP inbound tag
-// (tunnelTagWG or tunnelTagKCP); "" when it can.
+// (tunnelTagWG or tunnelTagKCP) or of the direct method's TCP inbound
+// (tunnelTagDR); "" when it can.
 func (a *App) dedPortBad(root *OMap, p int, set TunnelSettings, tag string) string {
 	if p < 1 || p > 65535 {
 		return fmt.Sprintf("port %d is not valid", p)
@@ -209,8 +210,13 @@ func (a *App) dedPortBad(root *OMap, p int, set TunnelSettings, tag string) stri
 	if usedPorts(root)[strconv.Itoa(p)] {
 		return fmt.Sprintf("port %d is used by another inbound", p)
 	}
-	if !portFree(p) {
-		return fmt.Sprintf("port %d is busy on this server (TCP or UDP)", p)
+	// direct is plain TCP; WireGuard and mKCP listen on UDP
+	if tag == tunnelTagDR {
+		if !portFreeTCP(p) {
+			return fmt.Sprintf("port %d is busy on this server (TCP)", p)
+		}
+	} else if !portFreeUDP(p) {
+		return fmt.Sprintf("port %d is busy on this server (UDP)", p)
 	}
 	return ""
 }

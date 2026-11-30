@@ -976,7 +976,7 @@ $("#liveOpt").addEventListener("change", guard(async (e) => {
 $("#backupList").addEventListener("click", guard(async (e) => {
   const b = e.target.closest("[data-restore]"); if (!b) return;
   if (!confirm(t("confirmRestore"))) return;
-  await api("POST", "api/backups/restore", { name: b.dataset.restore }); toast(t("done")); loadSettings(); refreshInbounds();
+  const res = await api("POST", "api/backups/restore", { name: b.dataset.restore }); toast(res && res.warn ? res.warn : t("done")); loadSettings(); refreshInbounds();
 }));
 $("#loadRaw").onclick = guard(async () => {
   const pre = $("#rawConfig"); pre.textContent = await api("GET", "api/config"); pre.classList.remove("hidden");
@@ -1077,7 +1077,7 @@ function renderTunnels() {
     return `<div class="card">
       <div class="ib-head">
         <div class="ib-title"><span class="dot${s.online ? "" : " bad"}"></span><b>${esc(s.name)}</b>
-          <span dir="auto" class="pill gray">${esc(t("m" + cap(s.method)) || s.method)}</span>
+          <span dir="auto" class="pill gray">${esc(s.method && T.en["m" + cap(s.method)] ? t("m" + cap(s.method)) : s.method || "?")}</span>
           <span dir="auto" class="pill ${s.online ? "" : "warn"}">${s.online ? t("tnOnline") : t("tnOffline")} · ${esc(seen)}</span>
           ${s.publicIP || s.host ? `<span dir="auto" class="pill gray mono">${esc(s.publicIP || s.host)}</span>` : ""}
           ${s.agentVer ? `<span dir="auto" class="pill gray">v${esc(s.agentVer)}</span>` : ""}

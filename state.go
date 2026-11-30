@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -253,8 +254,9 @@ func (j *Job) StartCoreJob(action, version string) bool {
 		cmd.Stdout, cmd.Stderr = w, w
 		err := cmd.Run()
 		if err == nil {
-			_, _ = run(20*time.Second, "systemctl", "enable", "xray")
-			_, _ = run(20*time.Second, "systemctl", "restart", "xray")
+			if _, rerr := enableRestartCore(); rerr != nil {
+				fmt.Fprintln(w, rerr)
+			}
 		}
 		j.mu.Lock()
 		j.Running, j.OK, j.Done = false, err == nil, time.Now()

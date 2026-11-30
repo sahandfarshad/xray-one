@@ -617,6 +617,25 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	// an older backup has older tunnel inbounds (ports, clients, keys): put
+	// the current tunnels back on top. A failure here keeps the restored
+	// config (Mutate rolls back to it) and is only reported.
+	if err := a.cfg.Mutate(func(r *OMap) error {
+		if err := a.ensureTunnelSettings(r); err != nil {
+			return err
+		}
+		return a.applyTunnelConfig(r)
+	}); err != nil {
+		writeJSONResp(w, 200, map[string]any{"ok": true, "warn": "backup restored, but the tunnels could not be applied to it: " + err.Error()})
+		return
+	}
+	if servers, _, _ := a.store.TunnelsCopy(); len(servers) > 0 {
+		ids := []string{}
+		for _, s := range servers {
+			ids = append(ids, s.ID)
+		}
+		hub.PokeAll(ids) // a port armPort moved reaches them at once
+	}
 	writeJSONResp(w, 200, map[string]bool{"ok": true})
 }
 

@@ -255,7 +255,7 @@ func agentInstall(code string) error {
 				fmt.Println()
 			}
 			step(5, "connected. The tunnel shows green in the panel.")
-			fmt.Println("      Menu on this server (add another main server, ports in use): xray-one")
+			fmt.Println("      Menu on this server (switch main server, ports in use, uninstall): xray-one")
 			return nil
 		}
 		if tty {

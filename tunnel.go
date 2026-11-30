@@ -281,13 +281,15 @@ type TunnelSettings struct {
 // method right now, so one busy pre-armed method never blocks other changes.
 // Only a method a middle server uses at this moment stops with an error,
 // naming the program that holds the port.
-func (a *App) armPort(root *OMap, name, method string, servers []TunnelServer, p int, save func(int), tag string, skip ...int) (int, error) {
+func (a *App) armPort(root *OMap, name, method string, servers []TunnelServer, p int, save func(int), tag string, held map[int]bool, skip ...int) (int, error) {
 	ib, _ := findInbound(root, tag)
 	if p != 0 {
 		// a grace inbound (old port of a moved method) is ours too
-		mine := (ib != nil && asStr(ib.Get("port")) == strconv.Itoa(p)) || graceHas(root, p)
+		// so is a port another tunnel method held before this change (two
+		// methods swapping ports in one save)
+		mine := (ib != nil && asStr(ib.Get("port")) == strconv.Itoa(p)) || graceHas(root, p) || (held[p] && !containsInt(skip, p))
 		inCfg := usedPorts(root)[strconv.Itoa(p)]
-		if mine || (!inCfg && portFree(p)) {
+		if mine || (!inCfg && portFreeTCP(p)) {
 			return p, nil
 		}
 		why := "used by another inbound"
@@ -312,6 +314,20 @@ func (a *App) armPort(root *OMap, name, method string, servers []TunnelServer, p
 	}
 	_ = a.store.EditTunnels(func() error { save(p); return nil })
 	return p, nil
+}
+
+// swapPorts: the ports the WS, XHTTP and REALITY inbounds listen on now,
+// before applyTunnelConfig moves any of them.
+func swapPorts(root *OMap) map[int]bool {
+	m := map[int]bool{}
+	for _, t := range []string{tunnelTag, tunnelTagXH, tunnelTagRT} {
+		if ib, _ := findInbound(root, t); ib != nil {
+			if p, err := strconv.Atoi(asStr(ib.Get("port"))); err == nil && p > 0 {
+				m[p] = true
+			}
+		}
+	}
+	return m
 }
 
 // methodActive: some middle server is on method m right now.
@@ -349,7 +365,7 @@ func pickTunnelPort(root *OMap, skip ...int) int {
 		return used[strconv.Itoa(p)]
 	}
 	for _, p := range cfPorts {
-		if !bad(p) && portFree(p) {
+		if !bad(p) && portFreeTCP(p) {
 			return p
 		}
 	}
@@ -512,6 +528,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
 	for _, s := range servers {
 		clients = append(clients, om("id", s.UUID, "email", "tunnel-"+s.ID, "level", 0))
 	}
+	held := swapPorts(root)
 	ib, _ := findInbound(root, tunnelTag)
 	if ib == nil {
 		if usedPorts(root)[strconv.Itoa(set.Port)] {
@@ -530,7 +547,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
 
 	// every ready method listens all the time (pre-armed), so a middle
 	// server can switch at once without touching this server
-	xport, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, servers, set.XPort, func(p int) { a.store.TunnelCfg.XPort = p }, tunnelTagXH, set.Port, set.RPort)
+	xport, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, servers, set.XPort, func(p int) { a.store.TunnelCfg.XPort = p }, tunnelTagXH, held, set.Port, set.RPort)
 	if err != nil {
 		return err
 	}
@@ -540,7 +557,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
 		"tlsSettings", om("serverName", dom, "alpn", []any{"h2", "http/1.1"}, "certificates", []any{om("certificateFile", rcf, "keyFile", rkf)}),
 		"xhttpSettings", om("path", set.XPath, "mode", "auto")))
 
-	rport, err := a.armPort(root, "REALITY", tunnelMethodRT, servers, set.RPort, func(p int) { a.store.TunnelCfg.RPort = p }, tunnelTagRT, set.Port, xport)
+	rport, err := a.armPort(root, "REALITY", tunnelMethodRT, servers, set.RPort, func(p int) { a.store.TunnelCfg.RPort = p }, tunnelTagRT, held, set.Port, xport)
 	if err != nil {
 		return err
 	}
@@ -1888,7 +1905,7 @@ func (a *App) handleTunnelMethod(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/tunnels/settings {port, xport}: choose each method's port on this
-// server. Every new port is checked against the config and the system (TCP+UDP).
+// server. Every new port is checked against the config and the system (TCP).
 func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Port    int    `json:"port"`
@@ -1926,52 +1943,9 @@ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
 		return p
 	}
 	np, nx, nr := pick(b.Port, cur.Port), pick(b.XPort, cur.XPort), pick(b.RPort, cur.RPort)
-	check := func(name string, p, old int) error {
-		if p == 0 || p == old {
-			return nil
-		}
-		if p < 1 || p > 65535 {
-			return fmt.Errorf("%s port %d is not valid", name, p)
-		}
-		if p == dedReserved {
-			return fmt.Errorf("%s port %d is reserved for another service", name, p)
-		}
-		if p == panel {
-			return fmt.Errorf("%s port %d is the panel's port", name, p)
-		}
-		if others[strconv.Itoa(p)] {
-			return fmt.Errorf("%s port %d is used by another inbound", name, p)
-		}
-		if cur.WGPort != 0 && p == cur.WGPort {
-			return fmt.Errorf("%s port %d is used by the dedicated WireGuard tunnel", name, p)
-		}
-		if cur.KPort != 0 && p == cur.KPort {
-			return fmt.Errorf("%s port %d is used by the dedicated mKCP tunnel", name, p)
-		}
-		if cur.DPort != 0 && p == cur.DPort {
-			return fmt.Errorf("%s port %d is used by the direct method", name, p)
-		}
-		if p == cur.Port || p == cur.XPort || p == cur.RPort {
-			return fmt.Errorf("%s port %d is used by another tunnel method", name, p)
-		}
-		if !grace[p] && !portFree(p) {
-			_, who := portHolder(p)
-			return fmt.Errorf("%s port %d is busy on this server (held by %s)", name, p, who)
-		}
-		return nil
-	}
-	if (np != 0 && (np == nx || np == nr)) || (nx != 0 && nx == nr) {
-		fail(w, 400, errors.New("each tunnel method needs its own port"))
+	if err := tunnelPortsErr(cur, np, nx, nr, panel, others, grace); err != nil {
+		fail(w, 400, err)
 		return
-	}
-	for _, c := range []struct {
-		n      string
-		p, old int
-	}{{"WS", np, cur.Port}, {"XHTTP", nx, cur.XPort}, {"REALITY", nr, cur.RPort}} {
-		if err := check(c.n, c.p, c.old); err != nil {
-			fail(w, 400, err)
-			return
-		}
 	}
 	nt := cur.RTarget
 	if t := strings.TrimSpace(b.RTarget); t != "" {
@@ -2007,7 +1981,10 @@ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
 		old, new int
 	}{{tunnelTag, tunnelMethodWS, cur.Port, np}, {tunnelTagXH, tunnelMethodXHTTP, cur.XPort, nx}, {tunnelTagRT, tunnelMethodRT, cur.RPort, nr}} {
 		if c.old != 0 && c.old != c.new && len(servers) > 0 {
-			ng = append(ng, tunnelGrace{Tag: c.tag, Port: c.old, Until: time.Now().Add(graceFor).Unix()})
+			// a port another method takes over (a swap) cannot stay as grace
+			if c.old != np && c.old != nx && c.old != nr {
+				ng = append(ng, tunnelGrace{Tag: c.tag, Port: c.old, Until: time.Now().Add(graceFor).Unix()})
+			}
 			if usesMethod(servers, c.m) {
 				moved = append(moved, c.m)
 			}
@@ -2040,6 +2017,58 @@ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSONResp(w, 200, map[string]any{"ok": true, "moved": moved})
+}
+
+// tunnelPortsErr checks the new WS, XHTTP and REALITY ports (np, nx, nr) of
+// one save against the panel, the other inbounds, the UDP and direct methods
+// and the system (TCP). The tunnel methods are compared by their NEW ports
+// only, so two of them may swap ports in one save.
+func tunnelPortsErr(cur TunnelSettings, np, nx, nr, panel int, others map[string]bool, grace map[int]bool) error {
+	if (np != 0 && (np == nx || np == nr)) || (nx != 0 && nx == nr) {
+		return errors.New("each tunnel method needs its own port")
+	}
+	check := func(name string, p, old int) error {
+		if p == 0 || p == old {
+			return nil
+		}
+		if p < 1 || p > 65535 {
+			return fmt.Errorf("%s port %d is not valid", name, p)
+		}
+		if p == dedReserved {
+			return fmt.Errorf("%s port %d is reserved for another service", name, p)
+		}
+		if p == panel {
+			return fmt.Errorf("%s port %d is the panel's port", name, p)
+		}
+		if others[strconv.Itoa(p)] {
+			return fmt.Errorf("%s port %d is used by another inbound", name, p)
+		}
+		if cur.WGPort != 0 && p == cur.WGPort {
+			return fmt.Errorf("%s port %d is used by the dedicated WireGuard tunnel", name, p)
+		}
+		if cur.KPort != 0 && p == cur.KPort {
+			return fmt.Errorf("%s port %d is used by the dedicated mKCP tunnel", name, p)
+		}
+		if cur.DPort != 0 && p == cur.DPort {
+			return fmt.Errorf("%s port %d is used by the direct method", name, p)
+		}
+		// a port another tunnel method holds now is ours (a swap), not busy
+		ours := p == cur.Port || p == cur.XPort || p == cur.RPort
+		if !grace[p] && !ours && !portFreeTCP(p) {
+			_, who := portHolder(p)
+			return fmt.Errorf("%s port %d is busy on this server (held by %s)", name, p, who)
+		}
+		return nil
+	}
+	for _, c := range []struct {
+		n      string
+		p, old int
+	}{{"WS", np, cur.Port}, {"XHTTP", nx, cur.XPort}, {"REALITY", nr, cur.RPort}} {
+		if err := check(c.n, c.p, c.old); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // holdFor: how long a quiet heartbeat is held open. Agents from 0.6.3 wait up
