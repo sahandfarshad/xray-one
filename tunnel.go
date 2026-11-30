@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -274,16 +275,36 @@ type TunnelSettings struct {
 }
 
 // armPort returns the port a pre-armed method listens on: the chosen one
-// (must be free unless it is already ours) or a free one picked now.
-func (a *App) armPort(root *OMap, name string, p int, save func(int), tag string, skip ...int) (int, error) {
+// (free, or already ours) or a free one picked now. A chosen port that turned
+// busy (another program took it, an inbound was added on it, the config was
+// replaced) moves by itself to a free port when no middle server is on this
+// method right now, so one busy pre-armed method never blocks other changes.
+// Only a method a middle server uses at this moment stops with an error,
+// naming the program that holds the port.
+func (a *App) armPort(root *OMap, name, method string, servers []TunnelServer, p int, save func(int), tag string, skip ...int) (int, error) {
 	ib, _ := findInbound(root, tag)
 	if p != 0 {
 		// a grace inbound (old port of a moved method) is ours too
 		mine := (ib != nil && asStr(ib.Get("port")) == strconv.Itoa(p)) || graceHas(root, p)
-		if !mine && (usedPorts(root)[strconv.Itoa(p)] || !portFree(p)) {
-			return 0, fmt.Errorf("%s tunnel port %d is busy: choose another port in the Tunnels tab", name, p)
+		inCfg := usedPorts(root)[strconv.Itoa(p)]
+		if mine || (!inCfg && portFree(p)) {
+			return p, nil
 		}
-		return p, nil
+		why := "used by another inbound"
+		if !inCfg {
+			_, who := portHolder(p)
+			why = "held by " + who
+		}
+		if methodActive(servers, method) {
+			return 0, fmt.Errorf("%s tunnel port %d is busy (%s) and a middle server uses this method: choose another port in the Tunnels tab", name, p, why)
+		}
+		np := pickTunnelPort(root, append(skip, p)...)
+		if np == 0 {
+			return 0, fmt.Errorf("%s tunnel port %d is busy (%s) and no free port was found", name, p, why)
+		}
+		log.Printf("tunnel: %s port %d is busy (%s); moved to %d", name, p, why, np)
+		_ = a.store.EditTunnels(func() error { save(np); return nil })
+		return np, nil
 	}
 	p = pickTunnelPort(root, skip...)
 	if p == 0 {
@@ -291,6 +312,16 @@ func (a *App) armPort(root *OMap, name string, p int, save func(int), tag string
 	}
 	_ = a.store.EditTunnels(func() error { save(p); return nil })
 	return p, nil
+}
+
+// methodActive: some middle server is on method m right now.
+func methodActive(servers []TunnelServer, m string) bool {
+	for _, s := range servers {
+		if s.Method == m {
+			return true
+		}
+	}
+	return false
 }
 
 // armInbound finds or adds a tunnel inbound and sets its port.
@@ -499,7 +530,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
 
 	// every ready method listens all the time (pre-armed), so a middle
 	// server can switch at once without touching this server
-	xport, err := a.armPort(root, "XHTTP", set.XPort, func(p int) { a.store.TunnelCfg.XPort = p }, tunnelTagXH, set.Port)
+	xport, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, servers, set.XPort, func(p int) { a.store.TunnelCfg.XPort = p }, tunnelTagXH, set.Port, set.RPort)
 	if err != nil {
 		return err
 	}
@@ -509,7 +540,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
 		"tlsSettings", om("serverName", dom, "alpn", []any{"h2", "http/1.1"}, "certificates", []any{om("certificateFile", rcf, "keyFile", rkf)}),
 		"xhttpSettings", om("path", set.XPath, "mode", "auto")))
 
-	rport, err := a.armPort(root, "REALITY", set.RPort, func(p int) { a.store.TunnelCfg.RPort = p }, tunnelTagRT, set.Port, xport)
+	rport, err := a.armPort(root, "REALITY", tunnelMethodRT, servers, set.RPort, func(p int) { a.store.TunnelCfg.RPort = p }, tunnelTagRT, set.Port, xport)
 	if err != nil {
 		return err
 	}
@@ -1912,7 +1943,8 @@ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
 			return fmt.Errorf("%s port %d is used by another tunnel method", name, p)
 		}
 		if !grace[p] && !portFree(p) {
-			return fmt.Errorf("%s port %d is busy on this server (another program uses it)", name, p)
+			_, who := portHolder(p)
+			return fmt.Errorf("%s port %d is busy on this server (held by %s)", name, p, who)
 		}
 		return nil
 	}

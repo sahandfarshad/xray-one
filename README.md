@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.18.1
+- A tunnel method's port that another program (or an inbound) took no longer blocks every tunnel change. When no middle server is on that method right now, the panel moves it to a free port by itself (XHTTP, REALITY, WireGuard, mKCP and Direct). Only a method a middle server uses at that moment stops with an error, and the error now names the program holding the port.
+- پورت اشغال‌شدهٔ یک روش تانل دیگر جلوی همهٔ تغییرات تانل (عوض کردن روش یا پورت‌ها) را نمی‌گیرد. اگر هیچ سرور میانی همین الان روی آن روش نباشد، پنل خودش آن را به یک پورت آزاد می‌برد؛ فقط روشی که در حال استفاده است خطا می‌دهد و خطا نام برنامه‌ای که پورت را گرفته می‌گوید.
+
 ## v0.3
 - One subscription link with every config on the server (shown at the top of the panel; "New link" rotates it). Per-client subscriptions still work.
 - Quick setup: tick any of 20 ready-made types (REALITY, TLS, plain); each gets a free port and one shared client.

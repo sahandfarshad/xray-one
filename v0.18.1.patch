@@ -1,0 +1,271 @@
+diff --git a/README.md b/README.md
+index 34d7e85..66d3858 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.18.1
++- A tunnel method's port that another program (or an inbound) took no longer blocks every tunnel change. When no middle server is on that method right now, the panel moves it to a free port by itself (XHTTP, REALITY, WireGuard, mKCP and Direct). Only a method a middle server uses at that moment stops with an error, and the error now names the program holding the port.
++- پورت اشغال‌شدهٔ یک روش تانل دیگر جلوی همهٔ تغییرات تانل (عوض کردن روش یا پورت‌ها) را نمی‌گیرد. اگر هیچ سرور میانی همین الان روی آن روش نباشد، پنل خودش آن را به یک پورت آزاد می‌برد؛ فقط روشی که در حال استفاده است خطا می‌دهد و خطا نام برنامه‌ای که پورت را گرفته می‌گوید.
++
+ ## v0.3
+ - One subscription link with every config on the server (shown at the top of the panel; "New link" rotates it). Per-client subscriptions still work.
+ - Quick setup: tick any of 20 ready-made types (REALITY, TLS, plain); each gets a free port and one shared client.
+diff --git a/main.go b/main.go
+index 3967052..ed492eb 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.18.0"
++var version = "0.18.1"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/tunnel.go b/tunnel.go
+index 10add32..e46155b 100644
+--- a/tunnel.go
++++ b/tunnel.go
+@@ -17,6 +17,7 @@ import (
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
++	"log"
+ 	"net"
+ 	"net/http"
+ 	"os"
+@@ -274,16 +275,36 @@ type TunnelSettings struct {
+ }
+ 
+ // armPort returns the port a pre-armed method listens on: the chosen one
+-// (must be free unless it is already ours) or a free one picked now.
+-func (a *App) armPort(root *OMap, name string, p int, save func(int), tag string, skip ...int) (int, error) {
++// (free, or already ours) or a free one picked now. A chosen port that turned
++// busy (another program took it, an inbound was added on it, the config was
++// replaced) moves by itself to a free port when no middle server is on this
++// method right now, so one busy pre-armed method never blocks other changes.
++// Only a method a middle server uses at this moment stops with an error,
++// naming the program that holds the port.
++func (a *App) armPort(root *OMap, name, method string, servers []TunnelServer, p int, save func(int), tag string, skip ...int) (int, error) {
+ 	ib, _ := findInbound(root, tag)
+ 	if p != 0 {
+ 		// a grace inbound (old port of a moved method) is ours too
+ 		mine := (ib != nil && asStr(ib.Get("port")) == strconv.Itoa(p)) || graceHas(root, p)
+-		if !mine && (usedPorts(root)[strconv.Itoa(p)] || !portFree(p)) {
+-			return 0, fmt.Errorf("%s tunnel port %d is busy: choose another port in the Tunnels tab", name, p)
++		inCfg := usedPorts(root)[strconv.Itoa(p)]
++		if mine || (!inCfg && portFree(p)) {
++			return p, nil
+ 		}
+-		return p, nil
++		why := "used by another inbound"
++		if !inCfg {
++			_, who := portHolder(p)
++			why = "held by " + who
++		}
++		if methodActive(servers, method) {
++			return 0, fmt.Errorf("%s tunnel port %d is busy (%s) and a middle server uses this method: choose another port in the Tunnels tab", name, p, why)
++		}
++		np := pickTunnelPort(root, append(skip, p)...)
++		if np == 0 {
++			return 0, fmt.Errorf("%s tunnel port %d is busy (%s) and no free port was found", name, p, why)
++		}
++		log.Printf("tunnel: %s port %d is busy (%s); moved to %d", name, p, why, np)
++		_ = a.store.EditTunnels(func() error { save(np); return nil })
++		return np, nil
+ 	}
+ 	p = pickTunnelPort(root, skip...)
+ 	if p == 0 {
+@@ -293,6 +314,16 @@ func (a *App) armPort(root *OMap, name string, p int, save func(int), tag string
+ 	return p, nil
+ }
+ 
++// methodActive: some middle server is on method m right now.
++func methodActive(servers []TunnelServer, m string) bool {
++	for _, s := range servers {
++		if s.Method == m {
++			return true
++		}
++	}
++	return false
++}
++
+ // armInbound finds or adds a tunnel inbound and sets its port.
+ func armInbound(root *OMap, tag string, port int) *OMap {
+ 	ib, _ := findInbound(root, tag)
+@@ -499,7 +530,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
+ 
+ 	// every ready method listens all the time (pre-armed), so a middle
+ 	// server can switch at once without touching this server
+-	xport, err := a.armPort(root, "XHTTP", set.XPort, func(p int) { a.store.TunnelCfg.XPort = p }, tunnelTagXH, set.Port)
++	xport, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, servers, set.XPort, func(p int) { a.store.TunnelCfg.XPort = p }, tunnelTagXH, set.Port, set.RPort)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -509,7 +540,7 @@ func (a *App) applyTunnelConfig(root *OMap) error {
+ 		"tlsSettings", om("serverName", dom, "alpn", []any{"h2", "http/1.1"}, "certificates", []any{om("certificateFile", rcf, "keyFile", rkf)}),
+ 		"xhttpSettings", om("path", set.XPath, "mode", "auto")))
+ 
+-	rport, err := a.armPort(root, "REALITY", set.RPort, func(p int) { a.store.TunnelCfg.RPort = p }, tunnelTagRT, set.Port, xport)
++	rport, err := a.armPort(root, "REALITY", tunnelMethodRT, servers, set.RPort, func(p int) { a.store.TunnelCfg.RPort = p }, tunnelTagRT, set.Port, xport)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -1912,7 +1943,8 @@ func (a *App) handleTunnelSettings(w http.ResponseWriter, r *http.Request) {
+ 			return fmt.Errorf("%s port %d is used by another tunnel method", name, p)
+ 		}
+ 		if !grace[p] && !portFree(p) {
+-			return fmt.Errorf("%s port %d is busy on this server (another program uses it)", name, p)
++			_, who := portHolder(p)
++			return fmt.Errorf("%s port %d is busy on this server (held by %s)", name, p, who)
+ 		}
+ 		return nil
+ 	}
+diff --git a/tunnel_test.go b/tunnel_test.go
+new file mode 100644
+index 0000000..d7a2ecc
+--- /dev/null
++++ b/tunnel_test.go
+@@ -0,0 +1,69 @@
++package main
++
++import (
++	"net"
++	"strconv"
++	"testing"
++)
++
++func testApp(t *testing.T) *App {
++	t.Helper()
++	st, err := OpenStore(t.TempDir())
++	if err != nil {
++		t.Fatal(err)
++	}
++	return &App{store: st}
++}
++
++func busyPort(t *testing.T) int {
++	t.Helper()
++	l, err := net.Listen("tcp", ":0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { l.Close() })
++	return l.Addr().(*net.TCPAddr).Port
++}
++
++// A pre-armed method whose saved port is taken moves to a free port when no
++// middle server is on it, instead of failing every tunnel change.
++func TestArmPortMovesWhenUnused(t *testing.T) {
++	a := testApp(t)
++	root := NewOMap()
++	root.Set("inbounds", []any{})
++	p := busyPort(t)
++	saved := 0
++	got, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, []TunnelServer{{Method: tunnelMethodKCP}}, p,
++		func(n int) { saved = n }, tunnelTagXH)
++	if err != nil {
++		t.Fatalf("unexpected error: %v", err)
++	}
++	if got == p || got == 0 || saved != got {
++		t.Fatalf("port not moved: got %d saved %d busy %d", got, saved, p)
++	}
++}
++
++// The same busy port is a hard error while a middle server uses the method.
++func TestArmPortErrorsWhenActive(t *testing.T) {
++	a := testApp(t)
++	root := NewOMap()
++	root.Set("inbounds", []any{})
++	p := busyPort(t)
++	_, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, []TunnelServer{{Method: tunnelMethodXHTTP}}, p,
++		func(int) {}, tunnelTagXH)
++	if err == nil {
++		t.Fatal("expected an error for a busy port of a method in use")
++	}
++}
++
++// A port held by our own tunnel inbound is kept.
++func TestArmPortKeepsOwn(t *testing.T) {
++	a := testApp(t)
++	root := NewOMap()
++	p := busyPort(t)
++	root.Set("inbounds", []any{om("tag", tunnelTagXH, "port", strconv.Itoa(p))})
++	got, err := a.armPort(root, "XHTTP", tunnelMethodXHTTP, nil, p, func(int) {}, tunnelTagXH)
++	if err != nil || got != p {
++		t.Fatalf("own port not kept: got %d err %v", got, err)
++	}
++}
+diff --git a/udpmethods.go b/udpmethods.go
+index 32c7958..05b7e53 100644
+--- a/udpmethods.go
++++ b/udpmethods.go
+@@ -217,18 +217,32 @@ func (a *App) dedPortBad(root *OMap, p int, set TunnelSettings, tag string) stri
+ 
+ // dedPort: the port a UDP inbound listens on: the chosen one (checked), else
+ // the one it has, else pref, else a free one picked now (and saved).
+-func (a *App) dedPort(root *OMap, set TunnelSettings, tag, name string, chosen, pref int, save func(int)) (int, error) {
++// A chosen port that turned busy moves to a free one by itself when no middle
++// server is on this method right now (see armPort); only a method in use
++// stops with an error.
++func (a *App) dedPort(root *OMap, set TunnelSettings, tag, name, method string, servers []TunnelServer, chosen, pref int, save func(int)) (int, error) {
+ 	if chosen != 0 {
+-		if why := a.dedPortBad(root, chosen, set, tag); why != "" {
+-			return 0, fmt.Errorf("%s tunnel: %s; choose another port in the Tunnels tab", name, why)
++		why := a.dedPortBad(root, chosen, set, tag)
++		if why == "" {
++			return chosen, nil
++		}
++		if !usedPorts(root)[strconv.Itoa(chosen)] && strings.Contains(why, "busy") {
++			_, who := portHolder(chosen)
++			why += ", held by " + who
++		}
++		if methodActive(servers, method) {
++			return 0, fmt.Errorf("%s tunnel: %s and a middle server uses this method; choose another port in the Tunnels tab", name, why)
++		}
++		log.Printf("tunnel: %s: %s; picking a free port", name, why)
++		if pref == chosen {
++			pref = 0
+ 		}
+-		return chosen, nil
+ 	}
+ 	port := 0
+ 	if ib, _ := findInbound(root, tag); ib != nil {
+ 		port, _ = strconv.Atoi(asStr(ib.Get("port")))
+ 	}
+-	if port == 0 || a.dedPortBad(root, port, set, tag) != "" {
++	if port == 0 || port == chosen || a.dedPortBad(root, port, set, tag) != "" {
+ 		port = 0
+ 		if pref != 0 && a.dedPortBad(root, pref, set, tag) == "" {
+ 			port = pref
+@@ -374,7 +388,7 @@ func (a *App) applyUDPMethods(root *OMap, servers []TunnelServer) (in, rules, on
+ 	// mKCP: only when this server's Xray has the finalmask mask
+ 	kOn := false
+ 	if v := DetectCore().Version; v != "" && !versionLess(v, minKCPXray) {
+-		port, err := a.dedPort(root, set, tunnelTagKCP, "mKCP", set.KPort, 0, func(p int) { a.store.TunnelCfg.KPort = p })
++		port, err := a.dedPort(root, set, tunnelTagKCP, "mKCP", tunnelMethodKCP, servers, set.KPort, 0, func(p int) { a.store.TunnelCfg.KPort = p })
+ 		if err != nil {
+ 			return nil, nil, nil, err
+ 		}
+@@ -390,7 +404,7 @@ func (a *App) applyUDPMethods(root *OMap, servers []TunnelServer) (in, rules, on
+ 	// direct: plain TCP with the same VLESS Encryption keys (same Xray need)
+ 	dOn := false
+ 	if kOn {
+-		port, err := a.dedPort(root, set, tunnelTagDR, "direct", set.DPort, 0, func(p int) { a.store.TunnelCfg.DPort = p })
++		port, err := a.dedPort(root, set, tunnelTagDR, "direct", tunnelMethodDR, servers, set.DPort, 0, func(p int) { a.store.TunnelCfg.DPort = p })
+ 		if err != nil {
+ 			return nil, nil, nil, err
+ 		}
+@@ -406,7 +420,7 @@ func (a *App) applyUDPMethods(root *OMap, servers []TunnelServer) (in, rules, on
+ 
+ 	// WireGuard: the UDP inbound, the local VLESS inbound behind it, and the
+ 	// one-way door between them
+-	port, err := a.dedPort(root, set, tunnelTagWG, "WireGuard", set.WGPort, dedWGPortPref, func(p int) { a.store.TunnelCfg.WGPort = p })
++	port, err := a.dedPort(root, set, tunnelTagWG, "WireGuard", tunnelMethodWG, servers, set.WGPort, dedWGPortPref, func(p int) { a.store.TunnelCfg.WGPort = p })
+ 	if err != nil {
+ 		return nil, nil, nil, err
+ 	}

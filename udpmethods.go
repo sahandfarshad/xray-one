@@ -217,18 +217,32 @@ func (a *App) dedPortBad(root *OMap, p int, set TunnelSettings, tag string) stri
 
 // dedPort: the port a UDP inbound listens on: the chosen one (checked), else
 // the one it has, else pref, else a free one picked now (and saved).
-func (a *App) dedPort(root *OMap, set TunnelSettings, tag, name string, chosen, pref int, save func(int)) (int, error) {
+// A chosen port that turned busy moves to a free one by itself when no middle
+// server is on this method right now (see armPort); only a method in use
+// stops with an error.
+func (a *App) dedPort(root *OMap, set TunnelSettings, tag, name, method string, servers []TunnelServer, chosen, pref int, save func(int)) (int, error) {
 	if chosen != 0 {
-		if why := a.dedPortBad(root, chosen, set, tag); why != "" {
-			return 0, fmt.Errorf("%s tunnel: %s; choose another port in the Tunnels tab", name, why)
+		why := a.dedPortBad(root, chosen, set, tag)
+		if why == "" {
+			return chosen, nil
 		}
-		return chosen, nil
+		if !usedPorts(root)[strconv.Itoa(chosen)] && strings.Contains(why, "busy") {
+			_, who := portHolder(chosen)
+			why += ", held by " + who
+		}
+		if methodActive(servers, method) {
+			return 0, fmt.Errorf("%s tunnel: %s and a middle server uses this method; choose another port in the Tunnels tab", name, why)
+		}
+		log.Printf("tunnel: %s: %s; picking a free port", name, why)
+		if pref == chosen {
+			pref = 0
+		}
 	}
 	port := 0
 	if ib, _ := findInbound(root, tag); ib != nil {
 		port, _ = strconv.Atoi(asStr(ib.Get("port")))
 	}
-	if port == 0 || a.dedPortBad(root, port, set, tag) != "" {
+	if port == 0 || port == chosen || a.dedPortBad(root, port, set, tag) != "" {
 		port = 0
 		if pref != 0 && a.dedPortBad(root, pref, set, tag) == "" {
 			port = pref
@@ -374,7 +388,7 @@ func (a *App) applyUDPMethods(root *OMap, servers []TunnelServer) (in, rules, on
 	// mKCP: only when this server's Xray has the finalmask mask
 	kOn := false
 	if v := DetectCore().Version; v != "" && !versionLess(v, minKCPXray) {
-		port, err := a.dedPort(root, set, tunnelTagKCP, "mKCP", set.KPort, 0, func(p int) { a.store.TunnelCfg.KPort = p })
+		port, err := a.dedPort(root, set, tunnelTagKCP, "mKCP", tunnelMethodKCP, servers, set.KPort, 0, func(p int) { a.store.TunnelCfg.KPort = p })
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -390,7 +404,7 @@ func (a *App) applyUDPMethods(root *OMap, servers []TunnelServer) (in, rules, on
 	// direct: plain TCP with the same VLESS Encryption keys (same Xray need)
 	dOn := false
 	if kOn {
-		port, err := a.dedPort(root, set, tunnelTagDR, "direct", set.DPort, 0, func(p int) { a.store.TunnelCfg.DPort = p })
+		port, err := a.dedPort(root, set, tunnelTagDR, "direct", tunnelMethodDR, servers, set.DPort, 0, func(p int) { a.store.TunnelCfg.DPort = p })
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -406,7 +420,7 @@ func (a *App) applyUDPMethods(root *OMap, servers []TunnelServer) (in, rules, on
 
 	// WireGuard: the UDP inbound, the local VLESS inbound behind it, and the
 	// one-way door between them
-	port, err := a.dedPort(root, set, tunnelTagWG, "WireGuard", set.WGPort, dedWGPortPref, func(p int) { a.store.TunnelCfg.WGPort = p })
+	port, err := a.dedPort(root, set, tunnelTagWG, "WireGuard", tunnelMethodWG, servers, set.WGPort, dedWGPortPref, func(p int) { a.store.TunnelCfg.WGPort = p })
 	if err != nil {
 		return nil, nil, nil, err
 	}
