@@ -14,6 +14,12 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.19.0
+- Back to one main server per middle server (the 0.17.0 "several main servers" feature is withdrawn: it made busy ports and GRE confusing). A middle server's install now reinstalls the same main server in place, or asks to replace it with the new one (`--replace`); `--add` is refused. The menu's "Add a main server" is now "Switch to another main server".
+- Middle servers that already serve several main servers keep working, and the menu shows a warning: keep one and remove the others (option 2). With one main server left, no port range is suggested and GRE is never "busy".
+- Also includes v0.18.1 (a busy tunnel method port moves to a free one by itself).
+- هر سرور میانی دوباره فقط به یک سرور اصلی (خارج) وصل می‌شود. نصب روی سرور میانی‌ای که به سرور اصلی دیگری وصل است، می‌پرسد که آن را جایگزین کند یا نه؛ گزینهٔ «افزودن» حذف شد. سرورهای میانی‌ای که الان به چند سرور اصلی وصل‌اند کار می‌کنند، ولی منو هشدار می‌دهد که یکی را نگه دارید و بقیه را حذف کنید (گزینهٔ ۲).
+
 ## v0.18.1
 - A tunnel method's port that another program (or an inbound) took no longer blocks every tunnel change. When no middle server is on that method right now, the panel moves it to a free port by itself (XHTTP, REALITY, WireGuard, mKCP and Direct). Only a method a middle server uses at that moment stops with an error, and the error now names the program holding the port.
 - پورت اشغال‌شدهٔ یک روش تانل دیگر جلوی همهٔ تغییرات تانل (عوض کردن روش یا پورت‌ها) را نمی‌گیرد. اگر هیچ سرور میانی همین الان روی آن روش نباشد، پنل خودش آن را به یک پورت آزاد می‌برد؛ فقط روشی که در حال استفاده است خطا می‌دهد و خطا نام برنامه‌ای که پورت را گرفته می‌گوید.

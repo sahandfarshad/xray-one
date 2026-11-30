@@ -196,7 +196,7 @@ func portHint() [2]int {
 	return [2]int{from, from + 9999}
 }
 
-// ---------- install: add or replace ----------
+// ---------- install: one main server ----------
 
 var ttyIn *bufio.Reader
 
@@ -221,13 +221,18 @@ func instLabel(n int) string {
 	return fmt.Sprintf("main server %d: %s", n, st.Join.Domain)
 }
 
-// agentInstallPick decides which instance a join code goes to: the one
-// already serving the same main server, the first one on a fresh server,
-// or (asked) a new one next to the others / in place of one of them.
+// agentInstallPick decides which instance a join code goes to. Since
+// 0.19.0 a middle server serves one main server: the same main server
+// reinstalls in place, another one replaces it (asked, or --replace). Servers
+// that already serve several (0.17.x/0.18.x) keep working until the extras
+// are removed from the menu, but no new one is added.
 func agentInstallPick(code, mode string) error {
 	j, err := decodeJoin(code)
 	if err != nil {
 		return err
+	}
+	if mode == "add" {
+		return errors.New("a middle server serves one main server since 0.19.0; use --replace to switch it to " + j.Domain)
 	}
 	insts := agentInsts()
 	for _, n := range insts {
@@ -245,47 +250,36 @@ func agentInstallPick(code, mode string) error {
 		for _, n := range insts {
 			fmt.Println("  -", instLabel(n))
 		}
-		fmt.Println("  1) Add", j.Domain, "as another main server (the current ones keep working)")
-		fmt.Println("  2) Replace a current main server with", j.Domain)
-		switch ask("Choose [1]: ") {
-		case "", "1":
-			mode = "add"
-		case "2":
-			mode = "replace"
-		default:
+		fmt.Println("A middle server serves one main server. Replacing disconnects the current one from this middle server.")
+		if strings.ToLower(ask("Replace it with "+j.Domain+"? (y/N): ")) != "y" {
 			return errors.New("nothing changed")
 		}
+		mode = "replace"
 	}
-	if mode == "replace" {
-		n := insts[0]
-		if len(insts) > 1 {
-			for _, m := range insts {
-				fmt.Printf("  %d) %s\n", m, instLabel(m))
-			}
-			v, _ := strconv.Atoi(ask(fmt.Sprintf("Which one to replace [%d]: ", n)))
-			if v > 0 {
-				n = v
-			}
-		}
-		if !containsInt(insts, n) {
-			return errors.New("no such main server here")
-		}
-		setAgentInst(n)
-		fmt.Printf("Replacing %s\n", instLabel(n))
-		agentCarriersRemove()
-		return agentInstall(code)
+	if mode != "replace" {
+		return errors.New("unknown install mode")
 	}
-	n := 2
-	for containsInt(insts, n) {
-		n++
+	n := insts[0]
+	if len(insts) > 1 {
+		for _, m := range insts {
+			fmt.Printf("  %d) %s\n", m, instLabel(m))
+		}
+		v, _ := strconv.Atoi(ask(fmt.Sprintf("Which one to replace [%d]: ", n)))
+		if v > 0 {
+			n = v
+		}
+	}
+	if !containsInt(insts, n) {
+		return errors.New("no such main server here")
 	}
 	setAgentInst(n)
-	fmt.Printf("Adding %s as main server %d on this middle server\n", j.Domain, n)
+	fmt.Printf("Replacing %s\n", instLabel(n))
+	agentCarriersRemove()
 	if err := agentInstall(code); err != nil {
 		return err
 	}
-	if h := portHint(); h[0] > 0 {
-		fmt.Printf("Ports already taken on this server are reported to both panels. Suggested range for main server %d: %d-%d (not forced).\n", n, h[0], h[1])
+	if len(insts) > 1 {
+		fmt.Println("This middle server still serves more than one main server. Remove the others from the menu (xray-one, option 2).")
 	}
 	return nil
 }
@@ -344,8 +338,18 @@ func agentMenu() {
 			fmt.Printf("  [%d] %s  relay %s · agent %s · %s · control port %d%s\n", n, st.Join.Domain,
 				strings.TrimSpace(relay), strings.TrimSpace(ag), link, st.Ctl, hint)
 		}
+		if len(insts) > 1 {
+			fmt.Println()
+			fmt.Println("  ! A middle server serves one main server since 0.19.0. The extra ones still")
+			fmt.Println("    work for now, but their ports and GRE get in each other's way: keep one,")
+			fmt.Println("    remove the others with option 2.")
+		}
 		fmt.Println()
-		fmt.Println("   1) Add a main server (paste the install command or join code from its Tunnel tab)")
+		if len(insts) == 0 {
+			fmt.Println("   1) Connect to a main server (paste the install command or join code from its Tunnel tab)")
+		} else {
+			fmt.Println("   1) Switch to another main server (replaces the current one)")
+		}
 		fmt.Println("   2) Remove a main server")
 		fmt.Println("   3) Ports in use on this server")
 		fmt.Println("   4) Restart services")

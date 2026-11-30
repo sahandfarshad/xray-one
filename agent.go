@@ -81,7 +81,8 @@ func revertPending(st *agentState, rc *reconciler) {
 }
 
 func agentMain(args []string) {
-	// --inst N picks the instance; --add / --replace answer the install question
+	// --inst N picks the instance; --replace answers the install question
+	// (--add is refused: one main server per middle server since 0.19.0)
 	inst, mode := 0, ""
 	var rest []string
 	for i := 0; i < len(args); i++ {
