@@ -468,5 +468,8 @@
  "panel.mGreBusy": "Chưa sẵn sàng: GRE trên máy chủ trung gian này đã thuộc máy chủ chính khác",
  "panel.cMux": "Dùng lại kết nối (mux)",
  "panel.qMux": "Các kết nối người dùng dùng chung vài kết nối đường hầm, nên kết nối mới không phải bắt tay lại với máy chủ này: ping thấp hơn khi kiểm tra. Nếu một kết nối dài bị kẹt, các kết nối khác cũng có thể chậm. Cho WS và Trực tiếp trên mọi máy chủ trung gian.",
- "panel.peAskDr": "Các máy chủ trung gian dùng Trực tiếp sẽ kết nối lại ở cổng mới {p} (gián đoạn vài giây). Tiếp tục?"
+ "panel.peAskDr": "Các máy chủ trung gian dùng Trực tiếp sẽ kết nối lại ở cổng mới {p} (gián đoạn vài giây). Tiếp tục?",
+ "panel.mStartHint": "Chưa kết nối? Chọn thẻ của phương thức khác để bắt đầu lại với nó: bạn nhận lệnh cài đặt mới, không cần xóa máy chủ.",
+ "panel.mAskStart": "Bắt đầu lại máy chủ trung gian này với \"{m}\"? Lệnh cài đặt sẽ đổi; chạy lệnh mới trên máy chủ trung gian (cài lại tại chỗ).",
+ "panel.mAskIP": "Địa chỉ IP công khai của máy chủ trung gian (phương thức này cần):"
 }

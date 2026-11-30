@@ -468,5 +468,8 @@
  "panel.mGreBusy": "No está listo: el GRE de este servidor intermedio ya pertenece a otro servidor principal",
  "panel.cMux": "Reutilizar conexiones (mux)",
  "panel.qMux": "Las conexiones de los usuarios comparten unas pocas conexiones del túnel, así que una nueva no repite el saludo con este servidor: ping más bajo en las pruebas. Si una conexión larga se atasca, las demás pueden ir más lentas. Para WS y Directo en todos los servidores intermedios.",
- "panel.peAskDr": "Los servidores intermedios en Directo se reconectan en el nuevo puerto {p} (unos segundos de corte). ¿Continuar?"
+ "panel.peAskDr": "Los servidores intermedios en Directo se reconectan en el nuevo puerto {p} (unos segundos de corte). ¿Continuar?",
+ "panel.mStartHint": "¿Aún no se conecta? Elija la tarjeta de otro método para empezar de nuevo con él: obtendrá un comando de instalación nuevo, sin borrar el servidor.",
+ "panel.mAskStart": "¿Empezar de nuevo este servidor intermedio con \"{m}\"? El comando de instalación cambia; ejecute el nuevo en el servidor intermedio (se reinstala en su lugar).",
+ "panel.mAskIP": "La IP pública del servidor intermedio (este método la necesita):"
 }

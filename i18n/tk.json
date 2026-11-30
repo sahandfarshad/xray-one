@@ -468,5 +468,8 @@
  "panel.mGreBusy": "Taýýar däl: bu aralyk serwerdäki GRE başga esasy serwere degişli",
  "panel.cMux": "Birikmeleri gaýtadan ulan (mux)",
  "panel.qMux": "Ulanyjy birikmeleri birnäçe tunel birikmesini paýlaşýar, täze birikme bu serwer bilen salamlaşmany gaýtalamaýar: synagda pes ping. Bir uzyn birikme saklansa beýlekiler hem haýallap biler. Ähli aralyk serwerlerde WS we Göni üçin.",
- "panel.peAskDr": "Göni usuldaky aralyk serwerler täze {p} portuna gaýtadan birikýär (birnäçe sekunt kesilme). Dowam etmelimi?"
+ "panel.peAskDr": "Göni usuldaky aralyk serwerler täze {p} portuna gaýtadan birikýär (birnäçe sekunt kesilme). Dowam etmelimi?",
+ "panel.mStartHint": "Entek birikmedimi? Täzeden başlamak üçin başga usulyň kartyny saýlaň: täze gurnama buýrugy alarsyňyz, serweri pozmak gerek däl.",
+ "panel.mAskStart": "Bu aralyk serwer \"{m}\" bilen täzeden başlasynmy? Gurnama buýrugy üýtgeýär; täzesini aralyk serwerde işlediň (ýerinde täzeden gurnalýar).",
+ "panel.mAskIP": "Aralyk serweriň umumy IP salgysy (bu usul üçin gerek):"
 }

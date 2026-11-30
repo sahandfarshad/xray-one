@@ -1089,6 +1089,7 @@ function renderTunnels() {
           <button class="btn small danger" data-tn="del" data-i="${i}">${t("del")}</button>
         </div>
       </div>
+      ${s.lastSeen ? "" : `<p class="muted small">${t("mStartHint")}</p>`}
       ${methodCards(s, i)}
       ${revBlock(s, i)}
       ${s.methodErr ? `<p class="err">${esc(t("mBack").replace("{x}", s.methodErr))}</p>` : ""}
@@ -1351,6 +1352,18 @@ $("#tunnelList").addEventListener("click", guard(async (e) => {
   const mb = e.target.closest("[data-tn=method][role=button]");
   if (mb) {
     const s = tunnelData.servers[+mb.dataset.i], m = mb.dataset.m;
+    if (!s.lastSeen) {
+      // never connected: start over on this method, same card, new install command
+      const why = methodBlock(s, m); if (why) { alert(why); return; }
+      if (!confirm(t("mAskStart").replace("{m}", t("m" + cap(m))))) return;
+      let ip = "";
+      if (["gre", "frp", "backhaul", "ssh"].includes(m) && !s.publicIP && !s.host) {
+        ip = (prompt(t("mAskIP")) || "").trim(); if (!ip) return;
+      }
+      await api("POST", "api/tunnels/" + s.id + "/method", { method: m, ip }); await loadTunnels();
+      const ns = tunnelData.servers.find((x) => x.id === s.id); if (ns && ns.command) openJoin(ns);
+      return;
+    }
     if (!s.agentVer || versionLess(s.agentVer, tunnelData.methodVer)) { alert(t("mNeedAgent").replace("{v}", tunnelData.methodVer)); return; }
     const why = methodBlock(s, m); if (why) { alert(why); return; }
     if (!confirm(t("mAsk").replace("{m}", t("m" + cap(m))))) return;

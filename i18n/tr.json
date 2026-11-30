@@ -468,5 +468,8 @@
  "panel.mGreBusy": "Hazır değil: bu ara sunucudaki GRE başka bir ana sunucuya ait",
  "panel.cMux": "Bağlantıları yeniden kullan (mux)",
  "panel.qMux": "Kullanıcı bağlantıları birkaç tünel bağlantısını paylaşır, böylece yeni bağlantı bu sunucuyla el sıkışmayı tekrarlamaz: testlerde daha düşük ping. Uzun bir bağlantı takılırsa diğerleri de yavaşlayabilir. Tüm ara sunucularda WS ve Doğrudan için.",
- "panel.peAskDr": "Doğrudan yöntemindeki ara sunucular yeni {p} portuna yeniden bağlanır (birkaç saniye kesinti). Devam edilsin mi?"
+ "panel.peAskDr": "Doğrudan yöntemindeki ara sunucular yeni {p} portuna yeniden bağlanır (birkaç saniye kesinti). Devam edilsin mi?",
+ "panel.mStartHint": "Henüz bağlanmadı mı? Baştan başlamak için başka bir yöntemin kartını seçin: yeni bir kurulum komutu alırsınız, sunucuyu silmeniz gerekmez.",
+ "panel.mAskStart": "Bu ara sunucu \"{m}\" ile baştan başlatılsın mı? Kurulum komutu değişir; yenisini ara sunucuda çalıştırın (yerinde yeniden kurulur).",
+ "panel.mAskIP": "Ara sunucunun genel IP adresi (bu yöntem için gerekli):"
 }
