@@ -50,14 +50,52 @@ func (s *Store) sniCopy() SniSettings {
 	return c
 }
 
-// sniKeys: activation keys of every active user.
+// sniKeys: activation keys of every active user: the subscription's key and
+// one key per config secret (for configs added to the app by hand).
 func (a *App) sniKeys() []string {
+	creds := a.sniCredEmails()
 	a.store.mu.Lock()
 	defer a.store.mu.Unlock()
 	var out []string
+	active := map[string]bool{}
 	for _, m := range a.store.Clients {
 		if !m.Disabled && m.SubToken != "" {
 			out = append(out, sniKey(m.SubToken))
+			active[m.Email] = true
+		}
+	}
+	for k, email := range creds {
+		if active[email] {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// sniCredEmails: config-secret activation key -> user name, read from the
+// Xray config (ids and passwords of every inbound client with an email).
+func (a *App) sniCredEmails() map[string]string {
+	out := map[string]string{}
+	if a.cfg == nil {
+		return out
+	}
+	root, _, err := a.cfg.Load()
+	if err != nil {
+		return out
+	}
+	for _, v := range asArr(root.Get("inbounds")) {
+		for _, cv := range clientsOf(asMap(v)) {
+			c := asMap(cv)
+			email := asStr(c.Get("email"))
+			if email == "" || strings.HasPrefix(email, "tunnel-") {
+				continue
+			}
+			for _, f := range []string{"id", "password"} {
+				if cred := asStr(c.Get(f)); cred != "" {
+					out[sniCredKey(cred)] = email
+				}
+			}
 		}
 	}
 	return out
@@ -369,6 +407,15 @@ func (a *App) sniUserNames() map[string]string {
 	return out
 }
 
+// sniUserNamesAll: sniUserNames plus the config-secret keys.
+func (a *App) sniUserNamesAll() map[string]string {
+	out := a.sniCredEmails()
+	for k, v := range a.sniUserNames() {
+		out[k] = v
+	}
+	return out
+}
+
 type sniActiveView struct {
 	IP     string `json:"ip"`
 	User   string `json:"user"`
@@ -387,7 +434,7 @@ type sniSeenView struct {
 // GET /api/sni: settings, entries, active addresses and the names asked.
 func (a *App) handleSniGet(w http.ResponseWriter, r *http.Request) {
 	set := a.store.sniCopy()
-	names := a.sniUserNames()
+	names := a.sniUserNamesAll()
 	var act []sniActiveView
 	var seen []sniSeenView
 	ipUser := map[string]string{}
@@ -509,7 +556,7 @@ func sniCountUse(use map[string][2]int64) {
 	if len(use) == 0 || sniApp == nil {
 		return
 	}
-	byKey := map[string]string{}
+	byKey := sniApp.sniCredEmails()
 	for _, m := range sniApp.store.All() {
 		if m.SubToken != "" {
 			byKey[sniKey(m.SubToken)] = m.Email

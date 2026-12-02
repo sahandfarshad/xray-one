@@ -14,6 +14,13 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.21.0
+
+- For the XO app (github.com/sahand363/xo-client): the plain subscription answer now carries `XO-Unblock` (the entry addresses) and `XO-Unblock-Hours`.
+- A config added to the app by hand can activate the unblocker on its own: every client's id or password is also an activation key (`sha256("xo-sni:cred:"+secret)`), counted against that user's data.
+- Test name `check.xray-one`: an entry's DNS answers it with its own address for an activated address, and `http://check.xray-one/` says `XO-OK` or `XO-NOACT`. Apps and browsers use it to check the DNS path.
+- برای اپ XO: ساب آدرس ورودی‌های تحریم‌شکن را در هدر می‌فرستد، کانفیگ دستی هم با رمز خودش فعال می‌شود، و اسم تست `check.xray-one` درستی مسیر DNS را نشان می‌دهد.
+
 ## v0.19.3
 - After installing or updating Xray from the menu or the panel, the Xray service that really runs is restarted (not always `xray`), and only the standard `xray` unit (or a disabled detected one) is enabled. The panel's Xray update now replaces the binary that service runs (its `ExecStart`), and the new binary is tested in a folder the service's own user (for example `nobody`) can run it from.
 - The panel's own test runs (`xray run -test`) and the middle-server relays (`xray-one*` services) are never mistaken for the main Xray; a user session is never taken for its service.

@@ -42,7 +42,7 @@ func wantsSubPage(r *http.Request) bool {
 		return true
 	}
 	ua := strings.ToLower(r.UserAgent())
-	for _, app := range []string{"v2ray", "hiddify", "streisand", "v2box", "clash", "sing-box", "singbox", "shadowrocket", "nekobox", "nekoray", "happ", "foxray", "karing", "mihomo", "stash", "quantumult", "surge", "loon"} {
+	for _, app := range []string{"v2ray", "hiddify", "streisand", "v2box", "clash", "sing-box", "singbox", "shadowrocket", "nekobox", "nekoray", "happ", "foxray", "karing", "mihomo", "stash", "quantumult", "surge", "loon", "xray-one"} {
 		if strings.Contains(ua, app) {
 			return false
 		}

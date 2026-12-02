@@ -691,6 +691,21 @@ func (a *App) handleSub(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte("XRay One · "+m.Email)))
 	w.Header().Set("Profile-Update-Interval", "12")
 	w.Header().Set("Subscription-Userinfo", "upload="+itoa(m.Up)+"; download="+itoa(m.Down)+"; total="+itoa(m.LimitBytes)+"; expire="+itoa(m.ExpiryUnix))
+	if !m.Disabled {
+		// for the XRay One app: where this user can turn on the unblocker DNS
+		var ips []string
+		for _, e := range a.sniEntries() {
+			ips = append(ips, e.IP)
+		}
+		if len(ips) > 0 {
+			w.Header().Set("XO-Unblock", strings.Join(ips, ","))
+			h := a.store.sniCopy().Hours
+			if h <= 0 {
+				h = sniDefaultHours
+			}
+			w.Header().Set("XO-Unblock-Hours", strconv.Itoa(h))
+		}
+	}
 	_, _ = w.Write([]byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n")))))
 }
 

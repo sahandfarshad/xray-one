@@ -67,6 +67,18 @@ func sniKey(subToken string) string {
 	return hex.EncodeToString(h[:10])
 }
 
+// sniCredKey: an activation key made from one config's own secret (a VLESS
+// or VMess id, a Trojan or Shadowsocks password). The XRay One app uses it
+// for a config added by hand, without the subscription link.
+func sniCredKey(cred string) string {
+	return sniKey("cred:" + cred)
+}
+
+// sniCheckHost: a name every entry answers with its own address (once the
+// asking address is activated), and whose plain HTTP page says whether the
+// visitor is activated. Apps and browsers use it to test the DNS path.
+const sniCheckHost = "check.xray-one"
+
 // sniNormDomains cleans a user's list: lower case, no scheme, path, port or
 // leading dots, no duplicates. A line that starts with "!" is an exception:
 // that name and its subdomains are never sent through the entry, even when a
@@ -632,10 +644,11 @@ func (s *sniService) dnsAnswer(q []byte, src string, tcp bool) []byte {
 		return dnsReply(hdr, qs, dnsmessage.RCodeRefused, nil)
 	}
 	name := strings.TrimSuffix(qq.Name.String(), ".")
-	if qq.Type == dnsmessage.TypeA || qq.Type == dnsmessage.TypeAAAA {
+	isCheck := strings.EqualFold(name, sniCheckHost)
+	if !isCheck && (qq.Type == dnsmessage.TypeA || qq.Type == dnsmessage.TypeAAAA) {
 		s.note(name, src)
 	}
-	if s.listed(name) {
+	if isCheck || s.listed(name) {
 		if qq.Type != dnsmessage.TypeA {
 			return dnsReply(hdr, qs, dnsmessage.RCodeSuccess, nil)
 		}
@@ -875,12 +888,31 @@ func (s *sniService) serveHTTP(c net.Conn) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
+	if strings.EqualFold(host, sniCheckHost) {
+		s.serveCheck(c, src)
+		return
+	}
 	key := s.keyOf(src)
 	if host == "" || key == "" || !s.listed(host) {
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	s.relay(c, buf, host, 80, key)
+}
+
+// serveCheck: the test page for sniCheckHost. The first line is meant for
+// apps: "XO-OK <unix until>" when this address is activated, else "XO-NOACT".
+func (s *sniService) serveCheck(c net.Conn, src string) {
+	s.mu.Lock()
+	a, ok := s.allow[src]
+	ok = ok && a.Until >= time.Now().Unix() && s.keys[a.Key]
+	s.mu.Unlock()
+	body := "XO-NOACT\nThis address (" + src + ") is not activated on this entry.\n"
+	if ok {
+		body = "XO-OK " + strconv.FormatInt(a.Until, 10) + "\nDNS works: this device reaches the XRay One entry. Active until " +
+			time.Unix(a.Until, 0).UTC().Format("2006-01-02 15:04 UTC") + ".\n"
+	}
+	_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
 }
 
 func (s *sniService) activate(c net.Conn, src, key string) {
