@@ -326,7 +326,7 @@
  "panel.sniAdded": "Goşuldy: {d}",
  "panel.sniTitle": "Oýun petik açyjysy",
  "panel.qSni": "Eýran salgylaryny kabul etmeýän oýunlar we saýtlar üçin, VPN-siz. Ulanyjy telefonynyň ýa-da konsolynyň DNS-ini giriş serweriniň IP-sine sazlaýar; diňe şu sanawdaky domenler şol serwer arkaly geçýär, internetiň galan bölegi göni galýar. Muny diňe abuna sahypasynda Işjeňleşdir basan ulanyjylaryň salgylary ulanyp biler. Şol serwerde 53, 80 we 443 portlar boş bolmaly. Ol süzgüçlemäni aýlanyp geçmeýär we saýtyň ady görünýär.",
- "panel.sniDoms": "Domenler (her setirde biri; subdomenler hem girýär)",
+ "panel.sniDoms": "Domenler (her setirde biri; subdomenler hem girýär; ! bilen başlanýan setir aýrylýar)",
  "panel.sniPre": "Taýýar sanaw goş:",
  "panel.sniMain": "Esasy serwer hem giriş bolup hyzmat edýär",
  "panel.sniHours": "Her işjeňleşdirmäniň dowamlylygy (sagat)",

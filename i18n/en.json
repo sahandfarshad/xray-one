@@ -326,7 +326,7 @@
  "panel.sniAdded": "Added: {d}",
  "panel.sniTitle": "Game unblocker",
  "panel.qSni": "For games and sites that refuse Iranian addresses, with no VPN. A user sets their phone's or console's DNS to an entry server's IP; only the domains in this list pass through that server, the rest of the internet stays direct. Only addresses of users who pressed Activate on their subscription page can use it. Ports 53, 80 and 443 must be free on that server. It does not get around filtering and the site name is visible.",
- "panel.sniDoms": "Domains (one per line; subdomains are included)",
+ "panel.sniDoms": "Domains (one per line; subdomains are included; a line starting with ! is left out)",
  "panel.sniPre": "Add a ready list:",
  "panel.sniMain": "The main server is an entry too",
  "panel.sniHours": "Each activation lasts (hours)",

@@ -326,7 +326,7 @@
  "panel.sniAdded": "Eklendi: {d}",
  "panel.sniTitle": "Oyun engel aşıcı",
  "panel.qSni": "VPN olmadan, İran adreslerini reddeden oyunlar ve siteler için. Kullanıcı telefonunun veya konsolunun DNS'ini bir giriş sunucusunun IP'sine ayarlar; yalnızca bu listedeki alan adları o sunucudan geçer, internetin geri kalanı doğrudan kalır. Yalnızca abonelik sayfasında Etkinleştir'e basan kullanıcıların adresleri kullanabilir. O sunucuda 53, 80 ve 443 portları boş olmalıdır. Filtrelemeyi aşmaz ve site adı görünür kalır.",
- "panel.sniDoms": "Alan adları (her satıra bir tane; alt alan adları dahildir)",
+ "panel.sniDoms": "Alan adları (her satıra bir tane; alt alan adları dahildir; ! ile başlayan satır hariç tutulur)",
  "panel.sniPre": "Hazır liste ekle:",
  "panel.sniMain": "Ana sunucu da bir giriş olsun",
  "panel.sniHours": "Her etkinleştirmenin süresi (saat)",

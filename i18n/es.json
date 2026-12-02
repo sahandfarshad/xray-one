@@ -326,7 +326,7 @@
  "panel.sniAdded": "Añadido: {d}",
  "panel.sniTitle": "Desbloqueador de juegos",
  "panel.qSni": "Para juegos y sitios que rechazan direcciones iraníes, sin VPN. El usuario configura el DNS de su teléfono o consola con la IP de un servidor de entrada; solo los dominios de esta lista pasan por ese servidor y el resto de internet va directo. Solo pueden usarlo las direcciones de usuarios que pulsaron Activar en su página de suscripción. Los puertos 53, 80 y 443 deben estar libres en ese servidor. No evita el filtrado y el nombre del sitio es visible.",
- "panel.sniDoms": "Dominios (uno por línea; los subdominios se incluyen)",
+ "panel.sniDoms": "Dominios (uno por línea; los subdominios se incluyen; una línea que empieza con ! queda excluida)",
  "panel.sniPre": "Añadir una lista predefinida:",
  "panel.sniMain": "El servidor principal también es de entrada",
  "panel.sniHours": "Duración de cada activación (horas)",

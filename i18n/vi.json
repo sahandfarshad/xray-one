@@ -326,7 +326,7 @@
  "panel.sniAdded": "Đã thêm: {d}",
  "panel.sniTitle": "Mở chặn game",
  "panel.qSni": "Dành cho game và trang web từ chối địa chỉ Iran, không cần VPN. Người dùng đặt DNS của điện thoại hoặc máy chơi game thành IP của một máy chủ đầu vào; chỉ các tên miền trong danh sách này đi qua máy chủ đó, phần còn lại của internet vẫn đi trực tiếp. Chỉ địa chỉ của người dùng đã nhấn Kích hoạt trên trang đăng ký mới dùng được. Các cổng 53, 80 và 443 phải trống trên máy chủ đó. Tính năng này không vượt được bộ lọc và tên trang vẫn hiển thị.",
- "panel.sniDoms": "Tên miền (mỗi dòng một tên; bao gồm tên miền phụ)",
+ "panel.sniDoms": "Tên miền (mỗi dòng một tên; bao gồm tên miền phụ; dòng bắt đầu bằng ! là ngoại lệ)",
  "panel.sniPre": "Thêm danh sách có sẵn:",
  "panel.sniMain": "Máy chủ chính cũng là đầu vào",
  "panel.sniHours": "Mỗi lần kích hoạt kéo dài (giờ)",

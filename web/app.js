@@ -1101,15 +1101,37 @@ function renderTunnels() {
     </div>`;
   }).join("");
 }
-// ready domain lists for the game unblocker: a starting point, test them
+// ready domain lists for the game unblocker: a starting point, test them.
+// Only login, store and account hosts on ports 80/443 belong here. Big
+// downloads and hosts on other ports (chat, game servers) are left out or
+// excepted with "!" so they keep their real address and go direct.
 const sniPresets = {
-  Steam: ["steampowered.com", "steamcommunity.com", "steamstatic.com", "steamcontent.com", "steamserver.net", "valvesoftware.com"],
-  Epic: ["epicgames.com", "epicgames.dev", "unrealengine.com", "fortnite.com", "hcaptcha.com", "challenges.cloudflare.com", "statsigapi.net", "featureassets.org"],
-  Riot: ["riotgames.com", "riotcdn.net", "leagueoflegends.com", "playvalorant.com"],
-  "Call of Duty": ["activision.com", "callofduty.com", "demonware.net"],
-  PlayStation: ["playstation.com", "playstation.net", "sonyentertainmentnetwork.com"],
-  Xbox: ["xbox.com", "xboxlive.com"],
-  NVIDIA: ["nvidia.com", "geforcenow.com"],
+  Steam: ["steampowered.com", "steamcommunity.com", "steamstatic.com", "steamusercontent.com", "steam-chat.com", "steamgames.com", "steam-api.com", "s.team", "steam.tv", "steamdeck.com", "valvesoftware.com", "counter-strike.net", "dota2.com",
+    "steamcdn-a.akamaihd.net", "steamcommunity-a.akamaihd.net", "steamstore-a.akamaihd.net", "steamuserimages-a.akamaihd.net", "steamusercontent-a.akamaihd.net"],
+  "EA · FC": ["ea.com", "eafc.com", "easports.com", "electronicarts.com", "origin.com", "tnt-ea.com", "eaassets-a.akamaihd.net", "eaaccounts.akamaized.net", "origin-a.akamaihd.net", "apexlegends.com", "battlefield.com", "respawn.com", "!cdn.ea.com"],
+  Epic: ["epicgames.com", "epicgames.dev", "unrealengine.com", "fortnite.com", "fallguys.com", "rocketleague.com", "psyonix.com", "easyanticheat.net", "eac-cdn.com", "hcaptcha.com", "challenges.cloudflare.com", "statsigapi.net", "featureassets.org",
+    "!download.epicgames.com", "!download2.epicgames.com", "!download3.epicgames.com", "!download4.epicgames.com", "!fastly-download.epicgames.com"],
+  Riot: ["riotgames.com", "riotcdn.net", "pvp.net", "rgpub.io", "leagueoflegends.com", "playvalorant.com", "teamfighttactics.com", "playruneterra.com", "lolesports.com", "valorantesports.com", "lolstatic-a.akamaihd.net", "launchdarkly.com", "!chat.si.riotgames.com"],
+  "Battle.net": ["battle.net", "blizzard.com", "battlenet.com.cn", "blzstatic.com", "worldofwarcraft.com", "diablo.com", "diablo4.com", "playoverwatch.com", "overwatch2.com", "hearthstone.com", "starcraft2.com",
+    "blzmedia-a.akamaihd.net", "bnetcmsus-a.akamaihd.net", "bnetproduct-a.akamaihd.net", "blznav.akamaized.net", "blzprofile.akamaized.net", "!actual.battle.net", "!level3.blizzard.com"],
+  "Call of Duty": ["activision.com", "callofduty.com", "demonware.net", "atvi.com", "infinityward.com", "treyarch.com", "sledgehammergames.com", "ravensoftware.com"],
+  Ubisoft: ["ubi.com", "ubisoft.com", "ubisoftconnect.com", "uplay.com", "ubistatic-a.akamaihd.net", "rainbow6.com", "assassinscreed.com", "thedivisiongame.com", "trackmania.com", "!uplaypc-s-ubisoft.cdn.ubi.com"],
+  Rockstar: ["rockstargames.com", "rsg.sc", "gtaonline.com", "reddeadonline.com", "media-rockstargames-com.akamaized.net", "fivem.net", "cfx.re", "cfx-services.net", "redm.net"],
+  "2K · Bethesda": ["2k.com", "take2games.com", "bethesda.net", "bethsoft.com", "elderscrollsonline.com", "zenimax.com"],
+  PlayStation: ["playstation.com", "playstation.net", "playstationnetwork.com", "sonyentertainmentnetwork.com", "account.sony.com", "sie.com", "!dl.playstation.net"],
+  Xbox: ["xbox.com", "xboxlive.com", "xboxservices.com", "mp.microsoft.com", "login.live.com", "halowaypoint.com", "forzamotorsport.net", "seaofthieves.com",
+    "!assets1.xboxlive.com", "!assets2.xboxlive.com", "!dlassets.xboxlive.com", "!dlassets2.xboxlive.com", "!xvcf1.xboxlive.com", "!xvcf2.xboxlive.com", "!d1.xboxlive.com", "!d2.xboxlive.com"],
+  Minecraft: ["minecraft.net", "minecraftservices.com", "mojang.com"],
+  Nintendo: ["nintendo.com", "nintendoswitch.com"],
+  "PUBG · Krafton": ["pubg.com", "pubgmobile.com", "krafton.com", "playbattlegrounds.com", "levelinfinite.com", "intlgame.com", "midasbuy.com", "igamebuy.com"],
+  Mobile: ["supercell.com", "clashofclans.com", "clashroyale.com", "brawlstars.com", "!game.clashofclans.com", "!gamea.clashofclans.com", "garena.com", "freefiremobile.com", "mobilelegends.com", "moonton.com", "moontontech.com", "king.com", "candycrushsaga.com"],
+  Roblox: ["roblox.com", "rbxcdn.com", "rbx.com", "arkoselabs.com"],
+  "Other games": ["bungie.net", "bungie.com", "escapefromtarkov.com", "bhvr.com", "bhvrdbd.com", "deadbydaylight.com", "wargaming.net", "worldoftanks.com", "worldofwarships.com", "gaijin.net", "gaijinent.com", "warthunder.com",
+    "hoyoverse.com", "mihoyo.com", "hoyolab.com", "capcom.com", "capcom-games.com", "bandainamcoid.com", "wbgames.com", "mortalkombat.com", "gog.com", "cdprojektred.com", "faceit.com", "faceit-cdn.net", "battleye.com", "unity.com", "unity3d.com"],
+  NVIDIA: ["nvidia.com", "geforcenow.com", "gfn.am", "nvidiagrid.net"],
+  Discord: ["discord.com", "discordapp.com", "discord.gg", "discordapp.net", "discordcdn.com", "discord.co", "discordstatus.com"],
+  AI: ["openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com", "anthropic.com", "claude.ai", "claude.com", "claudeusercontent.com", "gemini.google.com", "aistudio.google.com", "ai.google.dev", "generativelanguage.googleapis.com", "notebooklm.google.com", "perplexity.ai", "x.ai", "grok.com"],
+  "Android · Dev": ["developer.android.com", "dl.google.com", "dl-ssl.google.com", "maven.google.com", "firebase.google.com", "console.firebase.google.com", "flutter.dev", "pub.dev", "docker.com", "docker.io"],
   "Speed test": ["speed.cloudflare.com"],
 };
 // ---------- unblocker tab ----------
@@ -1124,6 +1146,16 @@ function sniBase(n) {
   const p = n.split(".");
   const two = /^(co|com|net|org|gov|ac|edu)$/.test(p[p.length - 2] || "") && p.length > 2;
   return p.slice(two ? -3 : -2).join(".");
+}
+// sniPut replaces a block that refreshes every few seconds without moving
+// the list the admin is reading: unchanged HTML is left alone, and the
+// table's scroll position is put back.
+function sniPut(el, html) {
+  if (el._h === html) return;
+  const w = el.querySelector(".rsWrap"), top = w ? w.scrollTop : 0, left = w ? w.scrollLeft : 0;
+  el.innerHTML = html; el._h = html;
+  const n = el.querySelector(".rsWrap");
+  if (n && (top || left)) { n.scrollTop = top; n.scrollLeft = left; }
 }
 function sniTime(ts) { return new Date(ts * 1000).toLocaleString(locale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
 function renderSni() {
@@ -1151,21 +1183,23 @@ function renderSni() {
     }
     ent += row(s.id, s.name, s.ip, s.on, st);
   }
-  $("#sniEntries").innerHTML = (noDom ? `<p class="muted small">${t("sniNeedDom")}</p>` : "") + ent;
+  sniPut($("#sniEntries"), (noDom ? `<p class="muted small">${t("sniNeedDom")}</p>` : "") + ent);
   const act = d.active || [];
-  $("#sniActive").innerHTML = act.length ? `<div class="rsWrap"><table class="rsTable snitbl"><thead><tr><th>IP</th><th>${t("sniUser")}</th><th>${t("sniEntry")}</th><th>${t("sniUntil")}</th><th></th></tr></thead><tbody>${act.map((x) =>
-    `<tr><td class="mono">${esc(x.ip)}</td><td>${esc(x.user || "—")}</td><td>${esc(x.entry === "main" ? t("sniMainSrv") : x.entry)}</td><td>${esc(sniTime(x.until))}</td><td><button class="btn small danger" data-srev="${esc(x.ip)}">${t("sniRemove")}</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">${t("sniNoAct")}</p>`;
+  sniPut($("#sniActive"), act.length ? `<div class="rsWrap"><table class="rsTable snitbl"><thead><tr><th>IP</th><th>${t("sniUser")}</th><th>${t("sniEntry")}</th><th>${t("sniUntil")}</th><th></th></tr></thead><tbody>${act.map((x) =>
+    `<tr><td class="mono">${esc(x.ip)}</td><td>${esc(x.user || "—")}</td><td>${esc(x.entry === "main" ? t("sniMainSrv") : x.entry)}</td><td>${esc(sniTime(x.until))}</td><td><button class="btn small danger" data-srev="${esc(x.ip)}">${t("sniRemove")}</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">${t("sniNoAct")}</p>`);
   const only = $("#sniOnlyNew").checked, now = d.now || Date.now() / 1000;
-  const seen = (d.seen || []).filter((x) => !only || !x.listed);
-  $("#sniSeen").innerHTML = seen.length ? `<div class="rsWrap"><table class="rsTable snitbl"><thead><tr><th>${t("sniName")}</th><th>${t("sniCount")}</th><th>${t("sniLast")}</th><th>IP</th><th>${t("sniUser")}</th><th></th></tr></thead><tbody>${seen.map((x) => {
+  const q = ($("#sniFind")?.value || "").trim().toLowerCase();
+  const seen = (d.seen || []).filter((x) => (!only || !x.listed) && (!q || x.name.includes(q) || (x.ip || "").includes(q) || (x.user || "").toLowerCase().includes(q)));
+  sniPut($("#sniSeen"), seen.length ? `<div class="rsWrap"><table class="rsTable snitbl"><thead><tr><th>${t("sniName")}</th><th>${t("sniCount")}</th><th>${t("sniLast")}</th><th>IP</th><th>${t("sniUser")}</th><th></th></tr></thead><tbody>${seen.map((x) => {
     const b = sniBase(x.name);
     return `<tr><td class="mono">${esc(x.name)}</td><td>${x.n}</td><td>${esc(ago(Math.max(0, Math.round(now - x.last))))}</td><td class="mono">${esc(x.ip)}</td><td>${esc(x.user || "—")}</td><td>${x.listed ? `<span class="okmsg">${t("sniInList")}</span>` : `<span class="sadd"><button class="btn small" data-sadd="${esc(b)}" title="${esc(t("sniAddAll"))}">+ ${esc(b)}</button>${b !== x.name ? `<button class="btn small ghost" data-sadd="${esc(x.name)}" title="${esc(t("sniAddOne"))}">${t("sniOnlyThis")}</button>` : ""}</span>`}</td></tr>`;
-  }).join("")}</tbody></table></div>` : `<p class="muted">${t("sniNoSeen")}</p>`;
+  }).join("")}</tbody></table></div>` : `<p class="muted">${t("sniNoSeen")}</p>`);
 }
 $("#sniOnlyNew").addEventListener("change", renderSni);
+$("#sniFind").addEventListener("input", renderSni);
 $("#sniForm").addEventListener("click", (e) => {
   const b = e.target.closest("[data-sp]"); if (!b) return;
-  const ta = $("#sniForm textarea"), have = new Set(ta.value.split(/\s+/).filter(Boolean));
+  const ta = $("#sniForm textarea"), have = new Set(ta.value.split(/[\s,]+/).filter(Boolean));
   sniPresets[b.dataset.sp].forEach((x) => have.add(x));
   ta.value = [...have].join("\n"); ta.focus();
 });

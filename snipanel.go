@@ -155,7 +155,7 @@ func (a *App) sniTunnelDomains(servers []TunnelServer) []string {
 	if !on {
 		return nil
 	}
-	return a.store.sniCopy().Domains
+	return sniPositive(a.store.sniCopy().Domains)
 }
 
 // sniRule: listed domains on 80/443 that come in through a tunnel go to the

@@ -24,6 +24,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,19 +68,29 @@ func sniKey(subToken string) string {
 }
 
 // sniNormDomains cleans a user's list: lower case, no scheme, path, port or
-// leading dots, no duplicates.
+// leading dots, no duplicates. A line that starts with "!" is an exception:
+// that name and its subdomains are never sent through the entry, even when a
+// parent domain is listed (downloads, or hosts on ports other than 80/443).
 func sniNormDomains(in []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, d := range in {
 		d = strings.ToLower(strings.TrimSpace(d))
+		neg := strings.HasPrefix(d, "!")
+		d = strings.TrimSpace(strings.TrimPrefix(d, "!"))
 		d = strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://")
 		d = strings.TrimPrefix(d, "domain:")
 		if i := strings.IndexAny(d, "/: \t"); i >= 0 {
 			d = d[:i]
 		}
 		d = strings.Trim(strings.TrimPrefix(d, "*"), ".")
-		if d == "" || !hostRe.MatchString(d) || seen[d] {
+		if d == "" || !hostRe.MatchString(d) {
+			continue
+		}
+		if neg {
+			d = "!" + d
+		}
+		if seen[d] {
 			continue
 		}
 		seen[d] = true
@@ -89,10 +100,33 @@ func sniNormDomains(in []string) []string {
 	return out
 }
 
-// sniMatch: host is a listed domain or one of its subdomains.
+// sniPositive: the listed domains without the exceptions.
+func sniPositive(doms []string) []string {
+	var out []string
+	for _, d := range doms {
+		if !strings.HasPrefix(d, "!") {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// sniNatRe: STUN/TURN hosts (stun.x.com, turn2.x.com). Games test NAT and
+// relay voice through them over UDP, which the entry cannot carry, so they
+// always get their real address.
+var sniNatRe = regexp.MustCompile(`^(stun|turn)s?[0-9-]*\.`)
+
+// sniMatch: host is a listed domain or one of its subdomains, and no more
+// specific exception ("!name") covers it.
 func sniMatch(doms map[string]bool, host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if sniNatRe.MatchString(host) {
+		return false
+	}
 	for host != "" {
+		if doms["!"+host] {
+			return false
+		}
 		if doms[host] {
 			return true
 		}
