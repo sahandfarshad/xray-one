@@ -14,6 +14,11 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.21.1
+
+- Browser check page for the X1 app: `http://<entry-ip>/xo-check` on each unblocker entry opens a page that tests whether the browser really uses the entry's DNS (it fetches `check.xray-one`). If it does not, the page says how to turn off Secure DNS / DNS over HTTPS in Chrome and Firefox and Private DNS on the phone.
+- برای اپ X1: صفحه‌ی `http://<آی‌پی ورودی>/xo-check` در مرورگر نشان می‌دهد مرورگر از DNS ورودی استفاده می‌کند یا نه، و اگر نه، راه خاموش کردن DNS امن کروم و فایرفاکس و Private DNS را می‌گوید.
+
 ## v0.21.0
 
 - For the XO app (github.com/sahand363/xo-client): the plain subscription answer now carries `XO-Unblock` (the entry addresses) and `XO-Unblock-Hours`.

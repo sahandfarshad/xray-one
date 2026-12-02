@@ -879,6 +879,10 @@ func (s *sniService) serveHTTP(c net.Conn) {
 		s.activate(c, src, strings.Trim(strings.TrimPrefix(parts[1], "/xo-act/"), "/"))
 		return
 	}
+	if p := parts[1]; p == "/xo-check" || strings.HasPrefix(p, "/xo-check?") || p == "/xo-check/" {
+		s.serveCheckPage(c, src)
+		return
+	}
 	host := ""
 	for _, l := range lines[1:] {
 		if k, v, ok := strings.Cut(l, ":"); ok && strings.EqualFold(strings.TrimSpace(k), "host") {
@@ -914,6 +918,41 @@ func (s *sniService) serveCheck(c net.Conn, src string) {
 	}
 	_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
 }
+
+// serveCheckPage: /xo-check on the entry's own address. The page always
+// opens (it is fetched by IP); its script then asks check.xray-one by name, so
+// it tells whether the browser itself uses this entry's DNS.
+func (s *sniService) serveCheckPage(c net.Conn, src string) {
+	s.mu.Lock()
+	a, ok := s.allow[src]
+	ok = ok && a.Until >= time.Now().Unix() && s.keys[a.Key]
+	s.mu.Unlock()
+	act := "0"
+	if ok {
+		act = "1"
+	}
+	body := strings.Replace(checkPageHTML, "{{ACT}}", act, 1)
+	_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+}
+
+const checkPageHTML = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XO · DNS test</title><style>
+body{margin:0;background:#0c0c0e;color:#ede9e1;font:15px/1.7 system-ui,Tahoma,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.c{max-width:420px;margin:20px;padding:28px;border:1px solid #2a2a30;border-radius:22px;background:#151518;text-align:center}
+.d{width:72px;height:72px;border-radius:50%;margin:0 auto 16px;background:#1c1c20;display:flex;align-items:center;justify-content:center;font-size:30px}
+.ok{background:linear-gradient(135deg,#4ade80,#15803d);color:#0c0c0e}.bad{background:linear-gradient(135deg,#e08a7a,#8c3b2e)}
+h1{font-size:19px;margin:0 0 8px}p{color:#9a968e;margin:6px 0;font-size:14px}b{color:#d4b37a}
+</style></head><body><div class="c"><div class="d" id="d">…</div><h1 id="h">در حال بررسی…</h1><p id="m"></p></div><script>
+var act={{ACT}};
+function show(cls,icon,h,m){var d=document.getElementById('d');d.className='d '+cls;d.textContent=icon;document.getElementById('h').textContent=h;document.getElementById('m').innerHTML=m}
+var ctl=window.AbortController?new AbortController():null;setTimeout(function(){if(ctl)ctl.abort()},7000);
+fetch('http://check.xray-one/?t='+Date.now(),{cache:'no-store',signal:ctl?ctl.signal:undefined}).then(function(r){return r.text()}).then(function(t){
+ if(t.indexOf('XO-OK')===0)show('ok','✓','مرورگر از DNS ورودی استفاده می‌کند','همه‌چیز درست است؛ سایت‌ها از همین مسیر باز می‌شوند.');
+ else show('bad','!','DNS درست است ولی این شبکه فعال نیست','در اپ XO یک بار DNS را خاموش و روشن کنید تا دوباره فعال شود.');
+}).catch(function(){
+ show('bad','✕','مرورگر DNS خودش را دارد',(act?'گوشی فعال است، ولی مرورگر از DNS دیگری می‌پرسد.<br>':'')+'کروم: <b>تنظیمات › حریم خصوصی و امنیت › استفاده از DNS امن</b> را خاموش کنید.<br>فایرفاکس: <b>تنظیمات › DNS over HTTPS</b> را خاموش کنید.<br>Private DNS گوشی هم باید خاموش باشد. بعد این صفحه را دوباره باز کنید.');
+});
+</script></body></html>`
 
 func (s *sniService) activate(c net.Conn, src, key string) {
 	if i := strings.IndexAny(key, "?#"); i >= 0 {

@@ -54,3 +54,9 @@ func TestSniCredKeyDiffers(t *testing.T) {
 		t.Fatal("cred keys must be their own 20-hex keys")
 	}
 }
+
+func TestCheckPageHasNoTemplateLeft(t *testing.T) {
+	if !strings.Contains(checkPageHTML, "{{ACT}}") || !strings.Contains(checkPageHTML, "check.xray-one") {
+		t.Fatal("check page template changed")
+	}
+}
