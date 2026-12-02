@@ -1,0 +1,199 @@
+diff --git a/folders.go b/folders.go
+index a000f44..a4492b4 100644
+--- a/folders.go
++++ b/folders.go
+@@ -143,6 +143,9 @@ func (a *App) handleFolderDel(w http.ResponseWriter, r *http.Request) {
+ 		}
+ 		for _, m := range s.Clients {
+ 			m.Follow = dropStr(m.Follow, b.ID)
++			if len(m.Follow) == 0 {
++				m.Skip = nil
++			}
+ 		}
+ 	}
+ 	_ = s.saveLocked()
+@@ -282,7 +285,8 @@ func unionStr(a, b []string) []string {
+ 	return out
+ }
+ 
+-// syncFollowers adds the folder's inbounds to every client following it.
++// syncFollowers adds the folder's inbounds to every client following it,
++// except the ones the admin unticked for that client (ClientMeta.Skip).
+ func (a *App) syncFollowers(folder string) error {
+ 	members := a.folderInbounds([]string{folder})
+ 	if len(members) == 0 {
+@@ -297,8 +301,14 @@ func (a *App) syncFollowers(folder string) error {
+ 		if !follows || isTunnelEmail(m.Email) {
+ 			continue
+ 		}
++		var add []string
++		for _, id := range members {
++			if !hasStr(m.Skip, id) {
++				add = append(add, id)
++			}
++		}
+ 		cur := a.userInboundIDs(m.Email)
+-		want := unionStr(cur, members)
++		want := unionStr(cur, add)
+ 		if len(want) == len(cur) {
+ 			continue
+ 		}
+@@ -311,3 +321,12 @@ func (a *App) syncFollowers(folder string) error {
+ 	}
+ 	return nil
+ }
++
++func hasStr(l []string, x string) bool {
++	for _, v := range l {
++		if v == x {
++			return true
++		}
++	}
++	return false
++}
+diff --git a/i18n/en.json b/i18n/en.json
+index daabd07..2d7e34d 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -455,7 +455,7 @@
+  "panel.delFolder": "Delete folder",
+  "panel.confirmDelFolder": "Delete this folder? What is inside stays, without a folder.",
+  "panel.moveSel": "Move to folder",
+- "panel.followFolder": "whole folder, later ones too",
++ "panel.followFolder": "whole folder, later ones too (you can untick some)",
+  "panel.folderEmpty": "Empty",
+  "panel.liveIn": "Live speed by inbound",
+  "panel.liveCl": "Live speed by client",
+diff --git a/i18n/fa.json b/i18n/fa.json
+index cfb7c70..43847ac 100644
+--- a/i18n/fa.json
++++ b/i18n/fa.json
+@@ -455,7 +455,7 @@
+  "panel.delFolder": "حذف پوشه",
+  "panel.confirmDelFolder": "این پوشه حذف شود؟ محتوایش می‌ماند، بدون پوشه.",
+  "panel.moveSel": "انتقال به پوشه",
+- "panel.followFolder": "کل پوشه، بعدی‌ها هم",
++ "panel.followFolder": "کل پوشه، بعدی‌ها هم (می‌شود چندتا را برداشت)",
+  "panel.folderEmpty": "خالی",
+  "panel.liveIn": "سرعت زنده‌ی هر اینباند",
+  "panel.liveCl": "سرعت زنده‌ی هر کلاینت",
+diff --git a/main.go b/main.go
+index 2f831f2..a11d517 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.21.1"
++var version = "0.21.2"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/state.go b/state.go
+index f469183..97b6fbb 100644
+--- a/state.go
++++ b/state.go
+@@ -28,6 +28,7 @@ type ClientMeta struct {
+ 	Saved      map[string]json.RawMessage `json:"saved,omitempty"`  // inbound id -> client json while disabled
+ 	Folder     string                     `json:"folder,omitempty"` // client folder (folders.go)
+ 	Follow     []string                   `json:"follow,omitempty"` // inbound folders the client takes whole
++	Skip       []string                   `json:"skip,omitempty"`   // inbounds of followed folders the admin unticked
+ }
+ 
+ type PanelConfig struct {
+diff --git a/users.go b/users.go
+index bb8bbc8..85e0874 100644
+--- a/users.go
++++ b/users.go
+@@ -81,12 +81,14 @@ func (a *App) handleUsers(w http.ResponseWriter, r *http.Request) {
+ type userReq struct {
+ 	clientReq
+ 	Inbounds []string `json:"inbounds"`
+-	Follow   []string `json:"follow"`           // inbound folders taken whole
++	Follow   []string `json:"follow"`           // inbound folders followed (later inbounds join)
+ 	Folder   *string  `json:"folder,omitempty"` // client folder; nil = unchanged
+ }
+ 
+ // applyFolders stores the client's folder and followed folders and returns
+-// the inbound list including every inbound of the followed folders.
++// the inbound list to put the client on. A followed folder's inbounds the
++// admin left unticked are remembered in Skip, so later inbounds of the
++// folder still arrive but the unticked ones stay off.
+ func (a *App) applyFolders(email string, req userReq) []string {
+ 	inF, clF, _ := a.store.FolderView()
+ 	var follow []string
+@@ -95,13 +97,24 @@ func (a *App) applyFolders(email string, req userReq) []string {
+ 			follow = append(follow, f)
+ 		}
+ 	}
++	picked := map[string]bool{}
++	for _, id := range req.Inbounds {
++		picked[id] = true
++	}
++	var skip []string
++	for _, id := range a.folderInbounds(follow) {
++		if !picked[id] {
++			skip = append(skip, id)
++		}
++	}
+ 	a.store.Update(email, func(m *ClientMeta) {
+ 		m.Follow = follow
++		m.Skip = skip
+ 		if req.Folder != nil && (*req.Folder == "" || folderExists(clF, *req.Folder)) {
+ 			m.Folder = *req.Folder
+ 		}
+ 	})
+-	return unionStr(req.Inbounds, a.folderInbounds(follow))
++	return req.Inbounds
+ }
+ 
+ // setUserInbounds puts the client on exactly the given inbounds.
+diff --git a/web/app.js b/web/app.js
+index af6f121..6ca6a4d 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -837,12 +837,18 @@ function openUser(u) {
+     } catch (e) { $("#usErr").textContent = e.message; }
+   };
+   $("#usSave").onclick = () => go({});
+-  // a followed folder takes all its inbounds (and later ones): tick and lock them
++  // following a folder ticks its inbounds (later ones join on their own);
++  // single ones can still be unticked and the panel keeps them off
++  const inside = (fid) => $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(fid)}"] input[data-ib]`);
+   const syncFollow = () => $("#usIbs").querySelectorAll("input[data-follow]").forEach((fb) => {
+-    $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(fb.dataset.follow)}"] input`).forEach((x) => { if (fb.checked) x.checked = true; x.disabled = fb.checked; });
++    const bs = [...inside(fb.dataset.follow)], c = bs.filter((x) => x.checked).length;
++    fb.indeterminate = fb.checked && bs.length > 0 && c < bs.length;
+   });
+   if (boxes) {
+-    $("#usIbs").addEventListener("change", (e) => { if (e.target.dataset.follow !== undefined && !e.target.checked) $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(e.target.dataset.follow)}"] input`).forEach((x) => (x.checked = false)); syncFollow(); });
++    $("#usIbs").addEventListener("change", (e) => {
++      if (e.target.dataset.follow !== undefined) inside(e.target.dataset.follow).forEach((x) => (x.checked = e.target.checked));
++      syncFollow();
++    });
+     const setAll = (v) => { $("#usIbs").querySelectorAll("input[type=checkbox]").forEach((x) => (x.checked = v)); syncFollow(); };
+     $("#usAll").onclick = () => setAll(true); $("#usNone").onclick = () => setAll(false);
+     syncFollow();
+diff --git a/web/i18n.js b/web/i18n.js
+index 588a130..fb30c1b 100644
+--- a/web/i18n.js
++++ b/web/i18n.js
+@@ -1404,7 +1404,7 @@ const T = {
+ "folder": "Folder",
+ "folderEmpty": "Empty",
+ "folderName": "Folder name",
+-"followFolder": "whole folder, later ones too",
++"followFolder": "whole folder, later ones too (you can untick some)",
+ "gPlain": "No TLS (for relays or CDN over HTTP)",
+ "gProxy": "Plain proxies (SOCKS / HTTP, own user and password)",
+ "gReality": "REALITY (no domain or certificate needed)",
+@@ -2274,7 +2274,7 @@ const T = {
+ "folder": "پوشه",
+ "folderEmpty": "خالی",
+ "folderName": "نام پوشه",
+-"followFolder": "کل پوشه، بعدی‌ها هم",
++"followFolder": "کل پوشه، بعدی‌ها هم (می‌شود چندتا را برداشت)",
+ "gPlain": "بدون TLS (برای relay یا CDN روی HTTP)",
+ "gProxy": "پراکسی ساده (SOCKS / HTTP، با یوزر و پسورد جدا)",
+ "gReality": "REALITY (بدون دامنه و گواهی)",
