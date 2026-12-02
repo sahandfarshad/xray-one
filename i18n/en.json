@@ -455,7 +455,7 @@
  "panel.delFolder": "Delete folder",
  "panel.confirmDelFolder": "Delete this folder? What is inside stays, without a folder.",
  "panel.moveSel": "Move to folder",
- "panel.followFolder": "whole folder, later ones too",
+ "panel.followFolder": "whole folder, later ones too (you can untick some)",
  "panel.folderEmpty": "Empty",
  "panel.liveIn": "Live speed by inbound",
  "panel.liveCl": "Live speed by client",

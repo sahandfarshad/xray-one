@@ -28,6 +28,7 @@ type ClientMeta struct {
 	Saved      map[string]json.RawMessage `json:"saved,omitempty"`  // inbound id -> client json while disabled
 	Folder     string                     `json:"folder,omitempty"` // client folder (folders.go)
 	Follow     []string                   `json:"follow,omitempty"` // inbound folders the client takes whole
+	Skip       []string                   `json:"skip,omitempty"`   // inbounds of followed folders the admin unticked
 }
 
 type PanelConfig struct {

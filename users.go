@@ -81,12 +81,14 @@ func (a *App) handleUsers(w http.ResponseWriter, r *http.Request) {
 type userReq struct {
 	clientReq
 	Inbounds []string `json:"inbounds"`
-	Follow   []string `json:"follow"`           // inbound folders taken whole
+	Follow   []string `json:"follow"`           // inbound folders followed (later inbounds join)
 	Folder   *string  `json:"folder,omitempty"` // client folder; nil = unchanged
 }
 
 // applyFolders stores the client's folder and followed folders and returns
-// the inbound list including every inbound of the followed folders.
+// the inbound list to put the client on. A followed folder's inbounds the
+// admin left unticked are remembered in Skip, so later inbounds of the
+// folder still arrive but the unticked ones stay off.
 func (a *App) applyFolders(email string, req userReq) []string {
 	inF, clF, _ := a.store.FolderView()
 	var follow []string
@@ -95,13 +97,24 @@ func (a *App) applyFolders(email string, req userReq) []string {
 			follow = append(follow, f)
 		}
 	}
+	picked := map[string]bool{}
+	for _, id := range req.Inbounds {
+		picked[id] = true
+	}
+	var skip []string
+	for _, id := range a.folderInbounds(follow) {
+		if !picked[id] {
+			skip = append(skip, id)
+		}
+	}
 	a.store.Update(email, func(m *ClientMeta) {
 		m.Follow = follow
+		m.Skip = skip
 		if req.Folder != nil && (*req.Folder == "" || folderExists(clF, *req.Folder)) {
 			m.Folder = *req.Folder
 		}
 	})
-	return unionStr(req.Inbounds, a.folderInbounds(follow))
+	return req.Inbounds
 }
 
 // setUserInbounds puts the client on exactly the given inbounds.

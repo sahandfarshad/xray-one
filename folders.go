@@ -143,6 +143,9 @@ func (a *App) handleFolderDel(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, m := range s.Clients {
 			m.Follow = dropStr(m.Follow, b.ID)
+			if len(m.Follow) == 0 {
+				m.Skip = nil
+			}
 		}
 	}
 	_ = s.saveLocked()
@@ -282,7 +285,8 @@ func unionStr(a, b []string) []string {
 	return out
 }
 
-// syncFollowers adds the folder's inbounds to every client following it.
+// syncFollowers adds the folder's inbounds to every client following it,
+// except the ones the admin unticked for that client (ClientMeta.Skip).
 func (a *App) syncFollowers(folder string) error {
 	members := a.folderInbounds([]string{folder})
 	if len(members) == 0 {
@@ -297,8 +301,14 @@ func (a *App) syncFollowers(folder string) error {
 		if !follows || isTunnelEmail(m.Email) {
 			continue
 		}
+		var add []string
+		for _, id := range members {
+			if !hasStr(m.Skip, id) {
+				add = append(add, id)
+			}
+		}
 		cur := a.userInboundIDs(m.Email)
-		want := unionStr(cur, members)
+		want := unionStr(cur, add)
 		if len(want) == len(cur) {
 			continue
 		}
@@ -310,4 +320,13 @@ func (a *App) syncFollowers(folder string) error {
 		return errors.New(strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+func hasStr(l []string, x string) bool {
+	for _, v := range l {
+		if v == x {
+			return true
+		}
+	}
+	return false
 }

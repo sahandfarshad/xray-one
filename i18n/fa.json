@@ -455,7 +455,7 @@
  "panel.delFolder": "حذف پوشه",
  "panel.confirmDelFolder": "این پوشه حذف شود؟ محتوایش می‌ماند، بدون پوشه.",
  "panel.moveSel": "انتقال به پوشه",
- "panel.followFolder": "کل پوشه، بعدی‌ها هم",
+ "panel.followFolder": "کل پوشه، بعدی‌ها هم (می‌شود چندتا را برداشت)",
  "panel.folderEmpty": "خالی",
  "panel.liveIn": "سرعت زنده‌ی هر اینباند",
  "panel.liveCl": "سرعت زنده‌ی هر کلاینت",

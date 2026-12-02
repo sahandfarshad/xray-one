@@ -837,12 +837,18 @@ function openUser(u) {
     } catch (e) { $("#usErr").textContent = e.message; }
   };
   $("#usSave").onclick = () => go({});
-  // a followed folder takes all its inbounds (and later ones): tick and lock them
+  // following a folder ticks its inbounds (later ones join on their own);
+  // single ones can still be unticked and the panel keeps them off
+  const inside = (fid) => $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(fid)}"] input[data-ib]`);
   const syncFollow = () => $("#usIbs").querySelectorAll("input[data-follow]").forEach((fb) => {
-    $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(fb.dataset.follow)}"] input`).forEach((x) => { if (fb.checked) x.checked = true; x.disabled = fb.checked; });
+    const bs = [...inside(fb.dataset.follow)], c = bs.filter((x) => x.checked).length;
+    fb.indeterminate = fb.checked && bs.length > 0 && c < bs.length;
   });
   if (boxes) {
-    $("#usIbs").addEventListener("change", (e) => { if (e.target.dataset.follow !== undefined && !e.target.checked) $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(e.target.dataset.follow)}"] input`).forEach((x) => (x.checked = false)); syncFollow(); });
+    $("#usIbs").addEventListener("change", (e) => {
+      if (e.target.dataset.follow !== undefined) inside(e.target.dataset.follow).forEach((x) => (x.checked = e.target.checked));
+      syncFollow();
+    });
     const setAll = (v) => { $("#usIbs").querySelectorAll("input[type=checkbox]").forEach((x) => (x.checked = v)); syncFollow(); };
     $("#usAll").onclick = () => setAll(true); $("#usNone").onclick = () => setAll(false);
     syncFollow();

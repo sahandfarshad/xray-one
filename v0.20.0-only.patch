@@ -1,3 +1,79 @@
+diff --git a/README.md b/README.md
+index 4eb9d53..9704699 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,18 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.21.1
++
++- Browser check page for the X1 app: `http://<entry-ip>/xo-check` on each unblocker entry opens a page that tests whether the browser really uses the entry's DNS (it fetches `check.xray-one`). If it does not, the page says how to turn off Secure DNS / DNS over HTTPS in Chrome and Firefox and Private DNS on the phone.
++- برای اپ X1: صفحه‌ی `http://<آی‌پی ورودی>/xo-check` در مرورگر نشان می‌دهد مرورگر از DNS ورودی استفاده می‌کند یا نه، و اگر نه، راه خاموش کردن DNS امن کروم و فایرفاکس و Private DNS را می‌گوید.
++
++## v0.21.0
++
++- For the XO app (github.com/sahand363/xo-client): the plain subscription answer now carries `XO-Unblock` (the entry addresses) and `XO-Unblock-Hours`.
++- A config added to the app by hand can activate the unblocker on its own: every client's id or password is also an activation key (`sha256("xo-sni:cred:"+secret)`), counted against that user's data.
++- Test name `check.xray-one`: an entry's DNS answers it with its own address for an activated address, and `http://check.xray-one/` says `XO-OK` or `XO-NOACT`. Apps and browsers use it to check the DNS path.
++- برای اپ XO: ساب آدرس ورودی‌های تحریم‌شکن را در هدر می‌فرستد، کانفیگ دستی هم با رمز خودش فعال می‌شود، و اسم تست `check.xray-one` درستی مسیر DNS را نشان می‌دهد.
++
+ ## v0.19.3
+ - After installing or updating Xray from the menu or the panel, the Xray service that really runs is restarted (not always `xray`), and only the standard `xray` unit (or a disabled detected one) is enabled. The panel's Xray update now replaces the binary that service runs (its `ExecStart`), and the new binary is tested in a folder the service's own user (for example `nobody`) can run it from.
+ - The panel's own test runs (`xray run -test`) and the middle-server relays (`xray-one*` services) are never mistaken for the main Xray; a user session is never taken for its service.
+diff --git a/folders.go b/folders.go
+index a000f44..a4492b4 100644
+--- a/folders.go
++++ b/folders.go
+@@ -143,6 +143,9 @@ func (a *App) handleFolderDel(w http.ResponseWriter, r *http.Request) {
+ 		}
+ 		for _, m := range s.Clients {
+ 			m.Follow = dropStr(m.Follow, b.ID)
++			if len(m.Follow) == 0 {
++				m.Skip = nil
++			}
+ 		}
+ 	}
+ 	_ = s.saveLocked()
+@@ -282,7 +285,8 @@ func unionStr(a, b []string) []string {
+ 	return out
+ }
+ 
+-// syncFollowers adds the folder's inbounds to every client following it.
++// syncFollowers adds the folder's inbounds to every client following it,
++// except the ones the admin unticked for that client (ClientMeta.Skip).
+ func (a *App) syncFollowers(folder string) error {
+ 	members := a.folderInbounds([]string{folder})
+ 	if len(members) == 0 {
+@@ -297,8 +301,14 @@ func (a *App) syncFollowers(folder string) error {
+ 		if !follows || isTunnelEmail(m.Email) {
+ 			continue
+ 		}
++		var add []string
++		for _, id := range members {
++			if !hasStr(m.Skip, id) {
++				add = append(add, id)
++			}
++		}
+ 		cur := a.userInboundIDs(m.Email)
+-		want := unionStr(cur, members)
++		want := unionStr(cur, add)
+ 		if len(want) == len(cur) {
+ 			continue
+ 		}
+@@ -311,3 +321,12 @@ func (a *App) syncFollowers(folder string) error {
+ 	}
+ 	return nil
+ }
++
++func hasStr(l []string, x string) bool {
++	for _, v := range l {
++		if v == x {
++			return true
++		}
++	}
++	return false
++}
 diff --git a/i18n/am.json b/i18n/am.json
 index 43c5bd4..1b4e042 100644
 --- a/i18n/am.json
@@ -38,7 +114,7 @@ index afc323c..9c62802 100644
   "panel.sniMain": "Асноўны сервер таксама з'яўляецца ўваходным",
   "panel.sniHours": "Працягласць актывацыі (гадзін)",
 diff --git a/i18n/en.json b/i18n/en.json
-index 9ebd7a8..daabd07 100644
+index 9ebd7a8..2d7e34d 100644
 --- a/i18n/en.json
 +++ b/i18n/en.json
 @@ -326,7 +326,7 @@
@@ -50,6 +126,15 @@ index 9ebd7a8..daabd07 100644
   "panel.sniPre": "Add a ready list:",
   "panel.sniMain": "The main server is an entry too",
   "panel.sniHours": "Each activation lasts (hours)",
+@@ -455,7 +455,7 @@
+  "panel.delFolder": "Delete folder",
+  "panel.confirmDelFolder": "Delete this folder? What is inside stays, without a folder.",
+  "panel.moveSel": "Move to folder",
+- "panel.followFolder": "whole folder, later ones too",
++ "panel.followFolder": "whole folder, later ones too (you can untick some)",
+  "panel.folderEmpty": "Empty",
+  "panel.liveIn": "Live speed by inbound",
+  "panel.liveCl": "Live speed by client",
 diff --git a/i18n/es.json b/i18n/es.json
 index 18c5ba5..a7e1e24 100644
 --- a/i18n/es.json
@@ -64,7 +149,7 @@ index 18c5ba5..a7e1e24 100644
   "panel.sniMain": "El servidor principal también es de entrada",
   "panel.sniHours": "Duración de cada activación (horas)",
 diff --git a/i18n/fa.json b/i18n/fa.json
-index c3ffddd..cfb7c70 100644
+index c3ffddd..43847ac 100644
 --- a/i18n/fa.json
 +++ b/i18n/fa.json
 @@ -326,7 +326,7 @@
@@ -76,6 +161,15 @@ index c3ffddd..cfb7c70 100644
   "panel.sniPre": "افزودن لیست آماده:",
   "panel.sniMain": "سرور اصلی هم ورودی باشد",
   "panel.sniHours": "مدت هر فعال‌سازی (ساعت)",
+@@ -455,7 +455,7 @@
+  "panel.delFolder": "حذف پوشه",
+  "panel.confirmDelFolder": "این پوشه حذف شود؟ محتوایش می‌ماند، بدون پوشه.",
+  "panel.moveSel": "انتقال به پوشه",
+- "panel.followFolder": "کل پوشه، بعدی‌ها هم",
++ "panel.followFolder": "کل پوشه، بعدی‌ها هم (می‌شود چندتا را برداشت)",
+  "panel.folderEmpty": "خالی",
+  "panel.liveIn": "سرعت زنده‌ی هر اینباند",
+  "panel.liveCl": "سرعت زنده‌ی هر کلاینت",
 diff --git a/i18n/ko.json b/i18n/ko.json
 index f9b7e33..2f185db 100644
 --- a/i18n/ko.json
@@ -194,7 +288,7 @@ index 59beef6..08912e6 100644
   "panel.sniMain": "主服务器也作为入口",
   "panel.sniHours": "每次激活的有效时长（小时）",
 diff --git a/main.go b/main.go
-index 0182fe3..461bb5a 100644
+index 0182fe3..2f831f2 100644
 --- a/main.go
 +++ b/main.go
 @@ -13,7 +13,7 @@ import (
@@ -202,12 +296,12 @@ index 0182fe3..461bb5a 100644
  )
  
 -var version = "0.19.3"
-+var version = "0.20.0"
++var version = "0.21.1"
  
  func main() {
  	dir := os.Getenv("XRAY_ONE_DIR")
 diff --git a/sni.go b/sni.go
-index 043da5c..4dc9ec8 100644
+index 043da5c..bb03811 100644
 --- a/sni.go
 +++ b/sni.go
 @@ -24,6 +24,7 @@ import (
@@ -218,9 +312,22 @@ index 043da5c..4dc9ec8 100644
  	"sort"
  	"strconv"
  	"strings"
-@@ -67,19 +68,29 @@ func sniKey(subToken string) string {
+@@ -66,20 +67,42 @@ func sniKey(subToken string) string {
+ 	return hex.EncodeToString(h[:10])
  }
  
++// sniCredKey: an activation key made from one config's own secret (a VLESS
++// or VMess id, a Trojan or Shadowsocks password). The XRay One app uses it
++// for a config added by hand, without the subscription link.
++func sniCredKey(cred string) string {
++	return sniKey("cred:" + cred)
++}
++
++// sniCheckHost: a name every entry answers with its own address (once the
++// asking address is activated), and whose plain HTTP page says whether the
++// visitor is activated. Apps and browsers use it to test the DNS path.
++const sniCheckHost = "check.xray-one"
++
  // sniNormDomains cleans a user's list: lower case, no scheme, path, port or
 -// leading dots, no duplicates.
 +// leading dots, no duplicates. A line that starts with "!" is an exception:
@@ -250,7 +357,7 @@ index 043da5c..4dc9ec8 100644
  			continue
  		}
  		seen[d] = true
-@@ -89,10 +100,33 @@ func sniNormDomains(in []string) []string {
+@@ -89,10 +112,33 @@ func sniNormDomains(in []string) []string {
  	return out
  }
  
@@ -285,11 +392,158 @@ index 043da5c..4dc9ec8 100644
  		if doms[host] {
  			return true
  		}
+@@ -598,10 +644,11 @@ func (s *sniService) dnsAnswer(q []byte, src string, tcp bool) []byte {
+ 		return dnsReply(hdr, qs, dnsmessage.RCodeRefused, nil)
+ 	}
+ 	name := strings.TrimSuffix(qq.Name.String(), ".")
+-	if qq.Type == dnsmessage.TypeA || qq.Type == dnsmessage.TypeAAAA {
++	isCheck := strings.EqualFold(name, sniCheckHost)
++	if !isCheck && (qq.Type == dnsmessage.TypeA || qq.Type == dnsmessage.TypeAAAA) {
+ 		s.note(name, src)
+ 	}
+-	if s.listed(name) {
++	if isCheck || s.listed(name) {
+ 		if qq.Type != dnsmessage.TypeA {
+ 			return dnsReply(hdr, qs, dnsmessage.RCodeSuccess, nil)
+ 		}
+@@ -832,6 +879,10 @@ func (s *sniService) serveHTTP(c net.Conn) {
+ 		s.activate(c, src, strings.Trim(strings.TrimPrefix(parts[1], "/xo-act/"), "/"))
+ 		return
+ 	}
++	if p := parts[1]; p == "/xo-check" || strings.HasPrefix(p, "/xo-check?") || p == "/xo-check/" {
++		s.serveCheckPage(c, src)
++		return
++	}
+ 	host := ""
+ 	for _, l := range lines[1:] {
+ 		if k, v, ok := strings.Cut(l, ":"); ok && strings.EqualFold(strings.TrimSpace(k), "host") {
+@@ -841,6 +892,10 @@ func (s *sniService) serveHTTP(c net.Conn) {
+ 	if h, _, err := net.SplitHostPort(host); err == nil {
+ 		host = h
+ 	}
++	if strings.EqualFold(host, sniCheckHost) {
++		s.serveCheck(c, src)
++		return
++	}
+ 	key := s.keyOf(src)
+ 	if host == "" || key == "" || !s.listed(host) {
+ 		return
+@@ -849,6 +904,56 @@ func (s *sniService) serveHTTP(c net.Conn) {
+ 	s.relay(c, buf, host, 80, key)
+ }
+ 
++// serveCheck: the test page for sniCheckHost. The first line is meant for
++// apps: "XO-OK <unix until>" when this address is activated, else "XO-NOACT".
++func (s *sniService) serveCheck(c net.Conn, src string) {
++	s.mu.Lock()
++	a, ok := s.allow[src]
++	ok = ok && a.Until >= time.Now().Unix() && s.keys[a.Key]
++	s.mu.Unlock()
++	body := "XO-NOACT\nThis address (" + src + ") is not activated on this entry.\n"
++	if ok {
++		body = "XO-OK " + strconv.FormatInt(a.Until, 10) + "\nDNS works: this device reaches the XRay One entry. Active until " +
++			time.Unix(a.Until, 0).UTC().Format("2006-01-02 15:04 UTC") + ".\n"
++	}
++	_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
++}
++
++// serveCheckPage: /xo-check on the entry's own address. The page always
++// opens (it is fetched by IP); its script then asks check.xray-one by name, so
++// it tells whether the browser itself uses this entry's DNS.
++func (s *sniService) serveCheckPage(c net.Conn, src string) {
++	s.mu.Lock()
++	a, ok := s.allow[src]
++	ok = ok && a.Until >= time.Now().Unix() && s.keys[a.Key]
++	s.mu.Unlock()
++	act := "0"
++	if ok {
++		act = "1"
++	}
++	body := strings.Replace(checkPageHTML, "{{ACT}}", act, 1)
++	_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
++}
++
++const checkPageHTML = `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
++<title>XO · DNS test</title><style>
++body{margin:0;background:#0c0c0e;color:#ede9e1;font:15px/1.7 system-ui,Tahoma,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}
++.c{max-width:420px;margin:20px;padding:28px;border:1px solid #2a2a30;border-radius:22px;background:#151518;text-align:center}
++.d{width:72px;height:72px;border-radius:50%;margin:0 auto 16px;background:#1c1c20;display:flex;align-items:center;justify-content:center;font-size:30px}
++.ok{background:linear-gradient(135deg,#4ade80,#15803d);color:#0c0c0e}.bad{background:linear-gradient(135deg,#e08a7a,#8c3b2e)}
++h1{font-size:19px;margin:0 0 8px}p{color:#9a968e;margin:6px 0;font-size:14px}b{color:#d4b37a}
++</style></head><body><div class="c"><div class="d" id="d">…</div><h1 id="h">در حال بررسی…</h1><p id="m"></p></div><script>
++var act={{ACT}};
++function show(cls,icon,h,m){var d=document.getElementById('d');d.className='d '+cls;d.textContent=icon;document.getElementById('h').textContent=h;document.getElementById('m').innerHTML=m}
++var ctl=window.AbortController?new AbortController():null;setTimeout(function(){if(ctl)ctl.abort()},7000);
++fetch('http://check.xray-one/?t='+Date.now(),{cache:'no-store',signal:ctl?ctl.signal:undefined}).then(function(r){return r.text()}).then(function(t){
++ if(t.indexOf('XO-OK')===0)show('ok','✓','مرورگر از DNS ورودی استفاده می‌کند','همه‌چیز درست است؛ سایت‌ها از همین مسیر باز می‌شوند.');
++ else show('bad','!','DNS درست است ولی این شبکه فعال نیست','در اپ XO یک بار DNS را خاموش و روشن کنید تا دوباره فعال شود.');
++}).catch(function(){
++ show('bad','✕','مرورگر DNS خودش را دارد',(act?'گوشی فعال است، ولی مرورگر از DNS دیگری می‌پرسد.<br>':'')+'کروم: <b>تنظیمات › حریم خصوصی و امنیت › استفاده از DNS امن</b> را خاموش کنید.<br>فایرفاکس: <b>تنظیمات › DNS over HTTPS</b> را خاموش کنید.<br>Private DNS گوشی هم باید خاموش باشد. بعد این صفحه را دوباره باز کنید.');
++});
++</script></body></html>`
++
+ func (s *sniService) activate(c net.Conn, src, key string) {
+ 	if i := strings.IndexAny(key, "?#"); i >= 0 {
+ 		key = key[:i]
 diff --git a/snipanel.go b/snipanel.go
-index 3279d68..6143927 100644
+index 3279d68..001f570 100644
 --- a/snipanel.go
 +++ b/snipanel.go
-@@ -155,7 +155,7 @@ func (a *App) sniTunnelDomains(servers []TunnelServer) []string {
+@@ -50,14 +50,52 @@ func (s *Store) sniCopy() SniSettings {
+ 	return c
+ }
+ 
+-// sniKeys: activation keys of every active user.
++// sniKeys: activation keys of every active user: the subscription's key and
++// one key per config secret (for configs added to the app by hand).
+ func (a *App) sniKeys() []string {
++	creds := a.sniCredEmails()
+ 	a.store.mu.Lock()
+ 	defer a.store.mu.Unlock()
+ 	var out []string
++	active := map[string]bool{}
+ 	for _, m := range a.store.Clients {
+ 		if !m.Disabled && m.SubToken != "" {
+ 			out = append(out, sniKey(m.SubToken))
++			active[m.Email] = true
++		}
++	}
++	for k, email := range creds {
++		if active[email] {
++			out = append(out, k)
++		}
++	}
++	sort.Strings(out)
++	return out
++}
++
++// sniCredEmails: config-secret activation key -> user name, read from the
++// Xray config (ids and passwords of every inbound client with an email).
++func (a *App) sniCredEmails() map[string]string {
++	out := map[string]string{}
++	if a.cfg == nil {
++		return out
++	}
++	root, _, err := a.cfg.Load()
++	if err != nil {
++		return out
++	}
++	for _, v := range asArr(root.Get("inbounds")) {
++		for _, cv := range clientsOf(asMap(v)) {
++			c := asMap(cv)
++			email := asStr(c.Get("email"))
++			if email == "" || strings.HasPrefix(email, "tunnel-") {
++				continue
++			}
++			for _, f := range []string{"id", "password"} {
++				if cred := asStr(c.Get(f)); cred != "" {
++					out[sniCredKey(cred)] = email
++				}
++			}
+ 		}
+ 	}
+ 	return out
+@@ -155,7 +193,7 @@ func (a *App) sniTunnelDomains(servers []TunnelServer) []string {
  	if !on {
  		return nil
  	}
@@ -298,11 +552,165 @@ index 3279d68..6143927 100644
  }
  
  // sniRule: listed domains on 80/443 that come in through a tunnel go to the
+@@ -369,6 +407,15 @@ func (a *App) sniUserNames() map[string]string {
+ 	return out
+ }
+ 
++// sniUserNamesAll: sniUserNames plus the config-secret keys.
++func (a *App) sniUserNamesAll() map[string]string {
++	out := a.sniCredEmails()
++	for k, v := range a.sniUserNames() {
++		out[k] = v
++	}
++	return out
++}
++
+ type sniActiveView struct {
+ 	IP     string `json:"ip"`
+ 	User   string `json:"user"`
+@@ -387,7 +434,7 @@ type sniSeenView struct {
+ // GET /api/sni: settings, entries, active addresses and the names asked.
+ func (a *App) handleSniGet(w http.ResponseWriter, r *http.Request) {
+ 	set := a.store.sniCopy()
+-	names := a.sniUserNames()
++	names := a.sniUserNamesAll()
+ 	var act []sniActiveView
+ 	var seen []sniSeenView
+ 	ipUser := map[string]string{}
+@@ -509,7 +556,7 @@ func sniCountUse(use map[string][2]int64) {
+ 	if len(use) == 0 || sniApp == nil {
+ 		return
+ 	}
+-	byKey := map[string]string{}
++	byKey := sniApp.sniCredEmails()
+ 	for _, m := range sniApp.store.All() {
+ 		if m.SubToken != "" {
+ 			byKey[sniKey(m.SubToken)] = m.Email
+diff --git a/state.go b/state.go
+index f469183..97b6fbb 100644
+--- a/state.go
++++ b/state.go
+@@ -28,6 +28,7 @@ type ClientMeta struct {
+ 	Saved      map[string]json.RawMessage `json:"saved,omitempty"`  // inbound id -> client json while disabled
+ 	Folder     string                     `json:"folder,omitempty"` // client folder (folders.go)
+ 	Follow     []string                   `json:"follow,omitempty"` // inbound folders the client takes whole
++	Skip       []string                   `json:"skip,omitempty"`   // inbounds of followed folders the admin unticked
+ }
+ 
+ type PanelConfig struct {
+diff --git a/subpage.go b/subpage.go
+index 063c8a5..5bcac23 100644
+--- a/subpage.go
++++ b/subpage.go
+@@ -42,7 +42,7 @@ func wantsSubPage(r *http.Request) bool {
+ 		return true
+ 	}
+ 	ua := strings.ToLower(r.UserAgent())
+-	for _, app := range []string{"v2ray", "hiddify", "streisand", "v2box", "clash", "sing-box", "singbox", "shadowrocket", "nekobox", "nekoray", "happ", "foxray", "karing", "mihomo", "stash", "quantumult", "surge", "loon"} {
++	for _, app := range []string{"v2ray", "hiddify", "streisand", "v2box", "clash", "sing-box", "singbox", "shadowrocket", "nekobox", "nekoray", "happ", "foxray", "karing", "mihomo", "stash", "quantumult", "surge", "loon", "xray-one"} {
+ 		if strings.Contains(ua, app) {
+ 			return false
+ 		}
+diff --git a/users.go b/users.go
+index bb8bbc8..85e0874 100644
+--- a/users.go
++++ b/users.go
+@@ -81,12 +81,14 @@ func (a *App) handleUsers(w http.ResponseWriter, r *http.Request) {
+ type userReq struct {
+ 	clientReq
+ 	Inbounds []string `json:"inbounds"`
+-	Follow   []string `json:"follow"`           // inbound folders taken whole
++	Follow   []string `json:"follow"`           // inbound folders followed (later inbounds join)
+ 	Folder   *string  `json:"folder,omitempty"` // client folder; nil = unchanged
+ }
+ 
+ // applyFolders stores the client's folder and followed folders and returns
+-// the inbound list including every inbound of the followed folders.
++// the inbound list to put the client on. A followed folder's inbounds the
++// admin left unticked are remembered in Skip, so later inbounds of the
++// folder still arrive but the unticked ones stay off.
+ func (a *App) applyFolders(email string, req userReq) []string {
+ 	inF, clF, _ := a.store.FolderView()
+ 	var follow []string
+@@ -95,13 +97,24 @@ func (a *App) applyFolders(email string, req userReq) []string {
+ 			follow = append(follow, f)
+ 		}
+ 	}
++	picked := map[string]bool{}
++	for _, id := range req.Inbounds {
++		picked[id] = true
++	}
++	var skip []string
++	for _, id := range a.folderInbounds(follow) {
++		if !picked[id] {
++			skip = append(skip, id)
++		}
++	}
+ 	a.store.Update(email, func(m *ClientMeta) {
+ 		m.Follow = follow
++		m.Skip = skip
+ 		if req.Folder != nil && (*req.Folder == "" || folderExists(clF, *req.Folder)) {
+ 			m.Folder = *req.Folder
+ 		}
+ 	})
+-	return unionStr(req.Inbounds, a.folderInbounds(follow))
++	return req.Inbounds
+ }
+ 
+ // setUserInbounds puts the client on exactly the given inbounds.
+diff --git a/web.go b/web.go
+index f7bc0d2..cec53d4 100644
+--- a/web.go
++++ b/web.go
+@@ -691,6 +691,21 @@ func (a *App) handleSub(w http.ResponseWriter, r *http.Request) {
+ 	w.Header().Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte("XRay One · "+m.Email)))
+ 	w.Header().Set("Profile-Update-Interval", "12")
+ 	w.Header().Set("Subscription-Userinfo", "upload="+itoa(m.Up)+"; download="+itoa(m.Down)+"; total="+itoa(m.LimitBytes)+"; expire="+itoa(m.ExpiryUnix))
++	if !m.Disabled {
++		// for the XRay One app: where this user can turn on the unblocker DNS
++		var ips []string
++		for _, e := range a.sniEntries() {
++			ips = append(ips, e.IP)
++		}
++		if len(ips) > 0 {
++			w.Header().Set("XO-Unblock", strings.Join(ips, ","))
++			h := a.store.sniCopy().Hours
++			if h <= 0 {
++				h = sniDefaultHours
++			}
++			w.Header().Set("XO-Unblock-Hours", strconv.Itoa(h))
++		}
++	}
+ 	_, _ = w.Write([]byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n")))))
+ }
+ 
 diff --git a/web/app.js b/web/app.js
-index d4c8d82..af6f121 100644
+index d4c8d82..6ca6a4d 100644
 --- a/web/app.js
 +++ b/web/app.js
-@@ -1101,15 +1101,37 @@ function renderTunnels() {
+@@ -837,12 +837,18 @@ function openUser(u) {
+     } catch (e) { $("#usErr").textContent = e.message; }
+   };
+   $("#usSave").onclick = () => go({});
+-  // a followed folder takes all its inbounds (and later ones): tick and lock them
++  // following a folder ticks its inbounds (later ones join on their own);
++  // single ones can still be unticked and the panel keeps them off
++  const inside = (fid) => $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(fid)}"] input[data-ib]`);
+   const syncFollow = () => $("#usIbs").querySelectorAll("input[data-follow]").forEach((fb) => {
+-    $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(fb.dataset.follow)}"] input`).forEach((x) => { if (fb.checked) x.checked = true; x.disabled = fb.checked; });
++    const bs = [...inside(fb.dataset.follow)], c = bs.filter((x) => x.checked).length;
++    fb.indeterminate = fb.checked && bs.length > 0 && c < bs.length;
+   });
+   if (boxes) {
+-    $("#usIbs").addEventListener("change", (e) => { if (e.target.dataset.follow !== undefined && !e.target.checked) $("#usIbs").querySelectorAll(`.fsub[data-in="${CSS.escape(e.target.dataset.follow)}"] input`).forEach((x) => (x.checked = false)); syncFollow(); });
++    $("#usIbs").addEventListener("change", (e) => {
++      if (e.target.dataset.follow !== undefined) inside(e.target.dataset.follow).forEach((x) => (x.checked = e.target.checked));
++      syncFollow();
++    });
+     const setAll = (v) => { $("#usIbs").querySelectorAll("input[type=checkbox]").forEach((x) => (x.checked = v)); syncFollow(); };
+     $("#usAll").onclick = () => setAll(true); $("#usNone").onclick = () => setAll(false);
+     syncFollow();
+@@ -1101,15 +1107,37 @@ function renderTunnels() {
      </div>`;
    }).join("");
  }
@@ -348,7 +756,7 @@ index d4c8d82..af6f121 100644
    "Speed test": ["speed.cloudflare.com"],
  };
  // ---------- unblocker tab ----------
-@@ -1125,6 +1147,16 @@ function sniBase(n) {
+@@ -1125,6 +1153,16 @@ function sniBase(n) {
    const two = /^(co|com|net|org|gov|ac|edu)$/.test(p[p.length - 2] || "") && p.length > 2;
    return p.slice(two ? -3 : -2).join(".");
  }
@@ -365,7 +773,7 @@ index d4c8d82..af6f121 100644
  function sniTime(ts) { return new Date(ts * 1000).toLocaleString(locale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
  function renderSni() {
    const d = sniData; if (!d) return;
-@@ -1151,21 +1183,23 @@ function renderSni() {
+@@ -1151,21 +1189,23 @@ function renderSni() {
      }
      ent += row(s.id, s.name, s.ip, s.on, st);
    }
@@ -397,7 +805,7 @@ index d4c8d82..af6f121 100644
    ta.value = [...have].join("\n"); ta.focus();
  });
 diff --git a/web/i18n.js b/web/i18n.js
-index 0d79145..588a130 100644
+index 0d79145..fb30c1b 100644
 --- a/web/i18n.js
 +++ b/web/i18n.js
 @@ -294,7 +294,7 @@ const T = {
@@ -427,6 +835,15 @@ index 0d79145..588a130 100644
  "sniEntry": "Уваход",
  "sniHint": "Гатовыя спісы — толькі адпраўная кропка, іх трэба праверыць на сапраўднай гульні; дадавайце імёны, якіх не хапае, з часткі 4.",
  "sniHours": "Працягласць актывацыі (гадзін)",
+@@ -1404,7 +1404,7 @@ const T = {
+ "folder": "Folder",
+ "folderEmpty": "Empty",
+ "folderName": "Folder name",
+-"followFolder": "whole folder, later ones too",
++"followFolder": "whole folder, later ones too (you can untick some)",
+ "gPlain": "No TLS (for relays or CDN over HTTP)",
+ "gProxy": "Plain proxies (SOCKS / HTTP, own user and password)",
+ "gReality": "REALITY (no domain or certificate needed)",
 @@ -1599,7 +1599,7 @@ const T = {
  "sniAddOne": "Only this name and its subdomains",
  "sniAdded": "Added: {d}",
@@ -445,6 +862,15 @@ index 0d79145..588a130 100644
  "sniEntry": "Entrada",
  "sniHint": "Las listas predefinidas son un punto de partida y deben probarse con el juego real; añada los nombres que falten desde la parte 4.",
  "sniHours": "Duración de cada activación (horas)",
+@@ -2274,7 +2274,7 @@ const T = {
+ "folder": "پوشه",
+ "folderEmpty": "خالی",
+ "folderName": "نام پوشه",
+-"followFolder": "کل پوشه، بعدی‌ها هم",
++"followFolder": "کل پوشه، بعدی‌ها هم (می‌شود چندتا را برداشت)",
+ "gPlain": "بدون TLS (برای relay یا CDN روی HTTP)",
+ "gProxy": "پراکسی ساده (SOCKS / HTTP، با یوزر و پسورد جدا)",
+ "gReality": "REALITY (بدون دامنه و گواهی)",
 @@ -2469,7 +2469,7 @@ const T = {
  "sniAddOne": "فقط همین اسم و زیردامنه‌هایش",
  "sniAdded": "اضافه شد: {d}",
