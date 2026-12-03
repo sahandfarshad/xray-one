@@ -33,18 +33,12 @@ func ssPreset(id, label, method, note string) Preset {
 	return Preset{ID: id, Label: label, Group: "ss", Protocol: "shadowsocks", Network: "tcp", Security: "none", Method: method, Note: note}
 }
 
-func hdr(p Preset, h string) Preset { p.HeaderType = h; return p }
-
 func enc(p Preset) Preset { p.VlessEnc = vlessEncName; return p }
 
 var presets = []Preset{
 	// REALITY: no domain or certificate needed
 	pr("vless-tcp-reality", "VLESS · TCP · REALITY (Vision)", "reality", "vless", "tcp", "reality", "recommended"),
 	pr("vless-xhttp-reality", "VLESS · XHTTP · REALITY", "reality", "vless", "xhttp", "reality", ""),
-	pr("vless-grpc-reality", "VLESS · gRPC · REALITY", "reality", "vless", "grpc", "reality", ""),
-	pr("trojan-tcp-reality", "Trojan · TCP · REALITY", "reality", "trojan", "tcp", "reality", ""),
-	pr("trojan-xhttp-reality", "Trojan · XHTTP · REALITY", "reality", "trojan", "xhttp", "reality", ""),
-	pr("trojan-grpc-reality", "Trojan · gRPC · REALITY", "reality", "trojan", "grpc", "reality", ""),
 
 	// TLS with the domain certificate
 	pr("vless-tcp-tls", "VLESS · TCP · TLS (Vision)", "tls", "vless", "tcp", "tls", ""),
@@ -52,39 +46,18 @@ var presets = []Preset{
 	pr("vless-grpc-tls", "VLESS · gRPC · TLS", "tls", "vless", "grpc", "tls", "CDN"),
 	pr("vless-xhttp-tls", "VLESS · XHTTP · TLS", "tls", "vless", "xhttp", "tls", "CDN"),
 	pr("vless-httpupgrade-tls", "VLESS · HTTPUpgrade · TLS", "tls", "vless", "httpupgrade", "tls", "CDN"),
-	pr("vmess-tcp-tls", "VMess · TCP · TLS", "tls", "vmess", "tcp", "tls", ""),
-	pr("vmess-ws-tls", "VMess · WebSocket · TLS", "tls", "vmess", "ws", "tls", "CDN"),
-	pr("vmess-grpc-tls", "VMess · gRPC · TLS", "tls", "vmess", "grpc", "tls", "CDN"),
-	pr("vmess-xhttp-tls", "VMess · XHTTP · TLS", "tls", "vmess", "xhttp", "tls", "CDN"),
-	pr("vmess-httpupgrade-tls", "VMess · HTTPUpgrade · TLS", "tls", "vmess", "httpupgrade", "tls", "CDN"),
-	pr("trojan-tcp-tls", "Trojan · TCP · TLS", "tls", "trojan", "tcp", "tls", ""),
-	pr("trojan-ws-tls", "Trojan · WebSocket · TLS", "tls", "trojan", "ws", "tls", "CDN"),
-	pr("trojan-grpc-tls", "Trojan · gRPC · TLS", "tls", "trojan", "grpc", "tls", "CDN"),
-	pr("trojan-xhttp-tls", "Trojan · XHTTP · TLS", "tls", "trojan", "xhttp", "tls", "CDN"),
-	pr("trojan-httpupgrade-tls", "Trojan · HTTPUpgrade · TLS", "tls", "trojan", "httpupgrade", "tls", "CDN"),
 	pr("hysteria2", "Hysteria2 (QUIC · UDP)", "tls", "hysteria", "hysteria", "tls", "UDP"),
 
 	// no TLS
 	enc(pr("vless-tcp-enc", "VLESS · TCP · Encryption (ML-KEM, Vision)", "plain", "vless", "tcp", "none", "post-quantum, no domain")),
 	enc(pr("vless-xhttp-enc", "VLESS · XHTTP · Encryption (ML-KEM)", "plain", "vless", "xhttp", "none", "post-quantum, relay / CDN")),
-	enc(pr("vless-ws-enc", "VLESS · WebSocket · Encryption (ML-KEM)", "plain", "vless", "ws", "none", "post-quantum, relay / CDN")),
 	enc(pr("vless-kcp-enc", "VLESS · mKCP · Encryption (ML-KEM)", "plain", "vless", "kcp", "none", "UDP, post-quantum")),
-	// VLESS and Trojan with no TLS, REALITY or Encryption are left out: Xray
-	// clients refuse to dial them at a public address (Xray 26.x).
-	pr("vmess-tcp", "VMess · TCP", "plain", "vmess", "tcp", "none", ""),
-	hdr(pr("vmess-tcp-http", "VMess · TCP · HTTP header", "plain", "vmess", "tcp", "none", "obfs"), "http"),
-	pr("vmess-ws", "VMess · WebSocket", "plain", "vmess", "ws", "none", "relay / CDN over HTTP"),
-	pr("vmess-grpc", "VMess · gRPC", "plain", "vmess", "grpc", "none", ""),
-	pr("vmess-xhttp", "VMess · XHTTP", "plain", "vmess", "xhttp", "none", "relay / CDN over HTTP"),
-	pr("vmess-httpupgrade", "VMess · HTTPUpgrade", "plain", "vmess", "httpupgrade", "none", "relay / CDN over HTTP"),
-	pr("vmess-kcp", "VMess · mKCP", "plain", "vmess", "kcp", "none", "UDP"),
+	// Left out on purpose: VLESS/Trojan with no TLS, REALITY or Encryption
+	// (Xray clients refuse them at a public address), and what Xray marks
+	// deprecated: VMess, Trojan, gRPC over REALITY, legacy Shadowsocks.
 
 	// Shadowsocks
 	ssPreset("ss-2022", "Shadowsocks 2022 · AES-128", "2022-blake3-aes-128-gcm", "recommended"),
-	ssPreset("ss-2022-aes256", "Shadowsocks 2022 · AES-256", "2022-blake3-aes-256-gcm", ""),
-	ssPreset("ss-aes128", "Shadowsocks · AES-128-GCM", "aes-128-gcm", "legacy"),
-	ssPreset("ss-aes256", "Shadowsocks · AES-256-GCM", "aes-256-gcm", "legacy"),
-	ssPreset("ss-chacha", "Shadowsocks · ChaCha20-Poly1305", "chacha20-ietf-poly1305", "legacy"),
 
 	// plain proxies (own random user/password, not the shared client)
 	pr("socks", "SOCKS5 (user/password)", "proxy", "socks", "tcp", "none", "TCP+UDP"),
