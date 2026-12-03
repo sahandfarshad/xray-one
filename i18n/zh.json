@@ -471,5 +471,11 @@
  "panel.peAskDr": "使用直连的中转服务器将重新连接到新端口 {p}（中断几秒）。继续？",
  "panel.mStartHint": "还没连上？点另一种方式的卡片即可用它重新开始：会得到新的安装命令，无需删除服务器。",
  "panel.mAskStart": "用“{m}”重新开始这台中转服务器？安装命令会变；在中转服务器上运行新命令（原地重装）。",
- "panel.mAskIP": "中转服务器的公网 IP（此方式需要）："
+ "panel.mAskIP": "中转服务器的公网 IP（此方式需要）：",
+ "sub.subAlt": "同一订阅的其他地址（上面的链接打不开时使用）：",
+ "panel.subExtra": "更多订阅地址（每行一个；作为备用显示给用户）",
+ "panel.subAuto": "在中转服务器上发现：",
+ "panel.subListen": "仅订阅监听端口（用于 Cloudflare 代理子域名；留空 = 关闭）",
+ "panel.subCFOnly": "只响应 Cloudflare 的地址",
+ "panel.subListenHint": "此端口只用面板证书提供 /sub/。将开启代理（橙色云）的 Cloudflare 子域名指向此服务器，SSL 模式选 Full，并使用 Cloudflare 支持的端口：443、2053、2083、2087、2096、8443。中转服务器自己的镜像在其 SSH 菜单（选项 6）中设置。"
 }

@@ -13,7 +13,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version = "0.22.0"
+var version = "0.23.0"
 
 func main() {
 	dir := os.Getenv("XRAY_ONE_DIR")
@@ -84,6 +84,7 @@ func serve(dir string) {
 	go app.tunnelsOnStart()
 	speeds.open(dir)
 	go app.traffic.loop()
+	app.subListenApply()
 	cfg := app.store.Cfg
 	srv := &http.Server{Addr: cfg.Listen, ReadHeaderTimeout: 10 * time.Second}
 	if cfg.CertFile != "" && cfg.KeyFile != "" {

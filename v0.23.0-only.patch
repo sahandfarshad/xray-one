@@ -1,0 +1,1617 @@
+diff --git a/README.md b/README.md
+index 9704699..84de8b8 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,20 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.23.0
++
++- Subscription mirror on a middle server: SSH menu on the middle server (`xray-one`) → option 6 asks for a domain (A record to the middle server, not proxied) and a port (default 2096), gets a Let's Encrypt certificate and serves `https://<domain>:<port>/sub/<token>`. Every answer is fetched from the panel through the tunnel, so a filtered panel domain or IP does not stop updates; the last good answer is kept for 14 days and served while the tunnel is down. Only `/sub/` is answered, with a per-address rate limit. The certificate renews by itself.
++- The panel learns the mirror from the heartbeat. It becomes the main subscription address when none is set; otherwise it is listed under Settings and on the subscription page as a backup address. The client's token is the same everywhere.
++- Settings: more subscription addresses (one per line), and a subscription-only listener port for a Cloudflare proxied subdomain (panel certificate, SSL mode Full, optional "Cloudflare addresses only"). Configs inside the subscription keep the server domain, never the Cloudflare name.
++- Plain answers carry `XO-Subs` (every address of that subscription) for the X1 app.
++- آینه‌ی اشتراک: روی سرور واسط، منوی SSH گزینه‌ی 6 دامنه و پورت می‌گیرد، گواهی Let's Encrypt می‌گیرد و `/sub/` را از داخل تانل از پنل می‌آورد؛ اگر دامنه یا آی‌پی پنل فیلتر شود، به‌روزرسانی از این آدرس ادامه دارد. در تنظیمات پنل هم آدرس‌های پشتیبان و پورت مخصوص Cloudflare اضافه شد.
++
++## v0.22.0
++
++- Presets cut to 17 (VLESS REALITY, VLESS TLS, VLESS Encryption, Hysteria2, SS-2022, SOCKS, HTTP, WireGuard). VMess, Trojan, plain VLESS and legacy Shadowsocks presets are gone; existing inbounds stay.
++- Tunnel VLESS outbounds use the flat form (address/port/id) instead of `vnext`, which new Xray removes. Re-arm tunnels after updating.
++- Clients can be renamed (their subscription link stays the same).
++
+ ## v0.21.1
+ 
+ - Browser check page for the X1 app: `http://<entry-ip>/xo-check` on each unblocker entry opens a page that tests whether the browser really uses the entry's DNS (it fetches `check.xray-one`). If it does not, the page says how to turn off Secure DNS / DNS over HTTPS in Chrome and Firefox and Private DNS on the phone.
+diff --git a/agent.go b/agent.go
+index 05c737d..10d8c55 100644
+--- a/agent.go
++++ b/agent.go
+@@ -62,6 +62,9 @@ type agentState struct {
+ 	CertErr    string `json:"certErr,omitempty"`
+ 	CertTried  string `json:"certTried,omitempty"`
+ 	CertTryAt  int64  `json:"certTryAt,omitempty"`
++	// subscription mirror (submirror.go)
++	SubDomain string `json:"subDomain,omitempty"`
++	SubPort   int    `json:"subPort,omitempty"`
+ }
+ 
+ // revertPending puts the previous wanted config back.
+@@ -333,6 +336,7 @@ func agentRun() {
+ 	// heartbeats and a short one while searching
+ 	cl, clShort := client(st.Ctl, 75*time.Second), client(st.Ctl, 20*time.Second)
+ 	rv, rvShort := client(st.Ctl+1, 75*time.Second), client(st.Ctl+1, 12*time.Second)
++	startSubMirror(st, client(st.Ctl, 15*time.Second), client(st.Ctl+1, 15*time.Second))
+ 	probeDirect := false // just left the reverse path: one short, unheld try
+ 	clProbe := client(st.Ctl, probeLimit)
+ 	var probeAt time.Time
+@@ -391,6 +395,9 @@ func agentRun() {
+ 				Wait: wait, Fails: fails, LastFail: lastFail, PortState: pstate, Rejected: st.Rejected, Pending: st.PendingAt > 0,
+ 				Mode: mode, Via: st.Via, CertDom: st.CertDomain, CertExp: st.CertExp, CertErr: st.CertErr, CertBusy: certBusy, CertFor: st.CertTried, CState: agentCarrierState(), SSHHost: agentHostPub(), GREBusy: greOther() != 0,
+ 				XrayVer: xrayVer, PortHint: portHint()}
++			if cf, _ := subCertFiles(st.SubDomain); st.SubDomain != "" && certEnd(cf) > time.Now().Unix() {
++				req.SubURL = subMirrorURL(st)
++			}
+ 			req.SniErr, req.SniList, req.SniSeen = sniSvc.Report()
+ 			req.SniN = len(req.SniList)
+ 			sniUsePend = sniAddUse(sniUsePend, sniSvc.TakeUsage())
+@@ -1181,6 +1188,8 @@ func setPathRule(cfg []byte, tag string) []byte {
+ // When a web server holds port 80, it is stopped for the moment it takes and
+ // started again; tunnel programs are never stopped.
+ func obtainCertAgent(d string) (string, error) {
++	certMu.Lock()
++	defer certMu.Unlock()
+ 	back, err := pauseWeb80(func(f string, a ...any) { fmt.Printf(f+"\n", a...) })
+ 	if err != nil {
+ 		return "", err
+diff --git a/agentinst.go b/agentinst.go
+index a8feeb9..cab6eaf 100644
+--- a/agentinst.go
++++ b/agentinst.go
+@@ -400,6 +400,7 @@ func agentMenu() {
+ 		fmt.Println("   3) Ports in use on this server")
+ 		fmt.Println("   4) Restart services")
+ 		fmt.Println("   5) Recent log")
++		fmt.Println("   6) Subscription mirror (own domain + SSL, works when the panel is filtered)")
+ 		fmt.Println("   9) Uninstall everything (start fresh)")
+ 		fmt.Println("   0) Exit")
+ 		switch ask("  › Choose: ") {
+@@ -447,6 +448,8 @@ func agentMenu() {
+ 				out, _ := run(10*time.Second, "journalctl", "-u", agentUnit, "-n", "15", "--no-pager")
+ 				fmt.Printf("--- %s ---\n%s\n", instLabel(n), out)
+ 			}
++		case "6":
++			agentSubMenu()
+ 		case "9":
+ 			agentPurge(false)
+ 			if len(agentInsts()) == 0 {
+diff --git a/i18n/am.json b/i18n/am.json
+index 1b4e042..9273628 100644
+--- a/i18n/am.json
++++ b/i18n/am.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "በቀጥታ ዘዴ ያሉ መካከለኛ አገልጋዮች በአዲሱ ወደብ {p} እንደገና ይገናኛሉ (ለጥቂት ሰከንዶች መቋረጥ)። ይቀጥል?",
+  "panel.mStartHint": "እስካሁን አልተገናኘም? በሌላ ዘዴ እንደገና ለመጀመር የዚያን ዘዴ ካርድ ይምረጡ፤ አዲስ የመጫኛ ትዕዛዝ ያገኛሉ፣ ሰርቨሩን መሰረዝ አያስፈልግም።",
+  "panel.mAskStart": "ይህ መካከለኛ ሰርቨር በ\"{m}\" እንደገና ይጀምር? የመጫኛ ትዕዛዙ ይቀየራል፤ አዲሱን በመካከለኛው ሰርቨር ላይ ያስኪዱ።",
+- "panel.mAskIP": "የመካከለኛው ሰርቨር ይፋዊ IP አድራሻ (ይህ ዘዴ ያስፈልገዋል):"
++ "panel.mAskIP": "የመካከለኛው ሰርቨር ይፋዊ IP አድራሻ (ይህ ዘዴ ያስፈልገዋል):",
++ "sub.subAlt": "ለተመሳሳይ ምዝገባ ሌሎች አድራሻዎች (ከላይ ያለው አገናኝ ካልተከፈተ አንዱን ይጠቀሙ):",
++ "panel.subExtra": "ተጨማሪ የምዝገባ አድራሻዎች (በአንድ መስመር አንድ፤ ለተጠቃሚዎች እንደ ምትክ ይታያሉ)",
++ "panel.subAuto": "በመካከለኛ ሰርቨሮች ላይ የተገኙ:",
++ "panel.subListen": "ለምዝገባ ብቻ ወደብ (በCloudflare ፕሮክሲ ንዑስ ጎራ፤ ባዶ = ጠፍቷል)",
++ "panel.subCFOnly": "ለCloudflare አድራሻዎች ብቻ መልስ ስጥ",
++ "panel.subListenHint": "ይህ ወደብ በፓነሉ ሰርተፊኬት /sub/ ብቻ ያቀርባል። ፕሮክሲ የተደረገ (ብርቱካናማ) Cloudflare ንዑስ ጎራ ወደዚህ ሰርቨር ያመልክቱ፣ SSL ሁነታ Full፣ Cloudflare የሚደግፈውን ወደብ ይጠቀሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። የመካከለኛ ሰርቨር መስታወት በSSH ምናሌው (አማራጭ 6) ይዘጋጃል።"
+ }
+diff --git a/i18n/ar.json b/i18n/ar.json
+index a3921e3..4cfb6c2 100644
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "تعيد الخوادم الوسيطة على الطريقة المباشرة الاتصال على المنفذ الجديد {p} (انقطاع لبضع ثوانٍ). متابعة؟",
+  "panel.mStartHint": "لم يتصل بعد؟ اختر بطاقة طريقة أخرى للبدء من جديد بها: ستحصل على أمر تثبيت جديد دون حذف الخادم.",
+  "panel.mAskStart": "هل تبدأ هذا الخادم الوسيط من جديد بطريقة «{m}»؟ يتغير أمر التثبيت؛ شغّل الأمر الجديد على الخادم الوسيط (يُعاد التثبيت في مكانه).",
+- "panel.mAskIP": "عنوان IP العام للخادم الوسيط (تحتاجه هذه الطريقة):"
++ "panel.mAskIP": "عنوان IP العام للخادم الوسيط (تحتاجه هذه الطريقة):",
++ "sub.subAlt": "عناوين أخرى لنفس الاشتراك (استخدم أحدها إذا لم يفتح الرابط أعلاه):",
++ "panel.subExtra": "عناوين اشتراك إضافية (واحد في كل سطر؛ تظهر للمستخدمين كاحتياط)",
++ "panel.subAuto": "وُجدت على الخوادم الوسيطة:",
++ "panel.subListen": "منفذ مخصص للاشتراك فقط (لنطاق فرعي عبر وكيل Cloudflare؛ فارغ = معطل)",
++ "panel.subCFOnly": "الرد على عناوين Cloudflare فقط",
++ "panel.subListenHint": "هذا المنفذ يقدّم /sub/ فقط بشهادة اللوحة. وجّه نطاقًا فرعيًا عبر وكيل Cloudflare (برتقالي) إلى هذا الخادم، ووضع SSL على Full، واستخدم منفذًا يدعمه Cloudflare: 443، 2053، 2083، 2087، 2096، 8443. مرآة الخادم الوسيط تُضبط من قائمة SSH الخاصة به (الخيار 6)."
+ }
+diff --git a/i18n/be.json b/i18n/be.json
+index 9c62802..0a2d0a7 100644
+--- a/i18n/be.json
++++ b/i18n/be.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "Прамежкавыя серверы на Прамым спосабе перападключацца да новага порта {p} (абрыў на некалькі секунд). Працягнуць?",
+  "panel.mStartHint": "Яшчэ не падключаны? Выберыце картку іншага метаду, каб пачаць нанава з ім: атрымаеце новую каманду ўсталявання, выдаляць сервер не трэба.",
+  "panel.mAskStart": "Пачаць гэты прамежкавы сервер нанава з «{m}»? Каманда ўсталявання зменіцца; выканайце новую на прамежкавым серверы (пераўсталёўка на месцы).",
+- "panel.mAskIP": "Публічны IP прамежкавага сервера (патрэбны для гэтага метаду):"
++ "panel.mAskIP": "Публічны IP прамежкавага сервера (патрэбны для гэтага метаду):",
++ "sub.subAlt": "Іншыя адрасы гэтай падпіскі (калі спасылка вышэй не адкрываецца):",
++ "panel.subExtra": "Дадатковыя адрасы падпіскі (па адным у радку; паказваюцца кліентам як запасныя)",
++ "panel.subAuto": "Знойдзена на прамежкавых серверах:",
++ "panel.subListen": "Порт толькі для падпіскі (для паддамена праз проксі Cloudflare; пуста = выкл.)",
++ "panel.subCFOnly": "Адказваць толькі адрасам Cloudflare",
++ "panel.subListenHint": "Гэты порт аддае толькі /sub/ з сертыфікатам панэлі. Накіруйце праксіраваны (аранжавы) паддамен Cloudflare на гэты сервер, рэжым SSL Full, порт з падтрымліваемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Люстэрка на прамежкавым серверы наладжваецца ў яго SSH-меню (пункт 6)."
+ }
+diff --git a/i18n/en.json b/i18n/en.json
+index 2d7e34d..85797cc 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "Middle servers on the Direct method reconnect on the new port {p} (a few seconds of drop). Continue?",
+  "panel.mStartHint": "Not connected yet? Pick another method's card to start over on it: you get a new install command, no need to delete the server.",
+  "panel.mAskStart": "Start this middle server over on \"{m}\"? The install command changes; run the new one on the middle server (it reinstalls in place).",
+- "panel.mAskIP": "The middle server's public IP address (this method needs it):"
++ "panel.mAskIP": "The middle server's public IP address (this method needs it):",
++ "sub.subAlt": "Other addresses for the same subscription (use one if the link above does not open):",
++ "panel.subExtra": "More subscription addresses (one per line; shown to clients as backups)",
++ "panel.subAuto": "Found on middle servers:",
++ "panel.subListen": "Subscription-only listener port (for a Cloudflare proxied subdomain; empty = off)",
++ "panel.subCFOnly": "Answer Cloudflare's addresses only",
++ "panel.subListenHint": "This port serves only /sub/ with the panel's certificate. Point a proxied (orange) Cloudflare subdomain to this server, SSL mode Full, and use a port Cloudflare proxies: 443, 2053, 2083, 2087, 2096, 8443. A middle server's own mirror is set in its SSH menu (option 6)."
+ }
+diff --git a/i18n/es.json b/i18n/es.json
+index a7e1e24..f55128c 100644
+--- a/i18n/es.json
++++ b/i18n/es.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "Los servidores intermedios en Directo se reconectan en el nuevo puerto {p} (unos segundos de corte). ¿Continuar?",
+  "panel.mStartHint": "¿Aún no se conecta? Elija la tarjeta de otro método para empezar de nuevo con él: obtendrá un comando de instalación nuevo, sin borrar el servidor.",
+  "panel.mAskStart": "¿Empezar de nuevo este servidor intermedio con \"{m}\"? El comando de instalación cambia; ejecute el nuevo en el servidor intermedio (se reinstala en su lugar).",
+- "panel.mAskIP": "La IP pública del servidor intermedio (este método la necesita):"
++ "panel.mAskIP": "La IP pública del servidor intermedio (este método la necesita):",
++ "sub.subAlt": "Otras direcciones de la misma suscripción (usa una si el enlace de arriba no abre):",
++ "panel.subExtra": "Más direcciones de suscripción (una por línea; se muestran a los clientes como respaldo)",
++ "panel.subAuto": "Encontradas en servidores intermedios:",
++ "panel.subListen": "Puerto solo para suscripciones (para un subdominio con proxy de Cloudflare; vacío = apagado)",
++ "panel.subCFOnly": "Responder solo a direcciones de Cloudflare",
++ "panel.subListenHint": "Este puerto sirve solo /sub/ con el certificado del panel. Apunta un subdominio de Cloudflare con proxy (naranja) a este servidor, modo SSL Full, y usa un puerto que Cloudflare admite: 443, 2053, 2083, 2087, 2096, 8443. El espejo de un servidor intermedio se configura en su menú SSH (opción 6)."
+ }
+diff --git a/i18n/fa.json b/i18n/fa.json
+index 43847ac..9b02555 100644
+--- a/i18n/fa.json
++++ b/i18n/fa.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "سرورهای میانی روی روش مستقیم با پورت تازه‌ی {p} دوباره وصل می‌شوند (چند ثانیه قطعی). ادامه؟",
+  "panel.mStartHint": "هنوز وصل نشده؟ روی کارت یک روش دیگر بزنید تا با همان روش از اول شروع شود: دستور نصب تازه می‌گیرید و لازم نیست سرور را پاک کنید.",
+  "panel.mAskStart": "این سرور میانی از اول با روش «{m}» شروع شود؟ دستور نصب عوض می‌شود؛ دستور جدید را روی سرور میانی بزنید (همان‌جا دوباره نصب می‌شود).",
+- "panel.mAskIP": "آی‌پی عمومی سرور میانی (این روش لازمش دارد):"
++ "panel.mAskIP": "آی‌پی عمومی سرور میانی (این روش لازمش دارد):",
++ "sub.subAlt": "آدرس‌های دیگر همین اشتراک (اگر لینک بالا باز نشد از یکی از این‌ها استفاده کنید):",
++ "panel.subExtra": "آدرس‌های بیشتر برای اشتراک (هر خط یکی؛ به‌عنوان پشتیبان به کاربر نشان داده می‌شود)",
++ "panel.subAuto": "پیداشده روی سرورهای واسط:",
++ "panel.subListen": "پورت شنونده‌ی فقط اشتراک (برای ساب‌دامنه‌ی پروکسی‌شده‌ی Cloudflare؛ خالی = خاموش)",
++ "panel.subCFOnly": "فقط به آدرس‌های Cloudflare جواب بده",
++ "panel.subListenHint": "این پورت فقط /sub/ را با گواهی پنل سرو می‌کند. یک ساب‌دامنه‌ی Cloudflare با ابر نارنجی به این سرور بدهید، حالت SSL روی Full، و پورتی که Cloudflare پشتیبانی می‌کند: 443، 2053، 2083، 2087، 2096، 8443. آینه‌ی خود سرور واسط از منوی SSH آن (گزینه‌ی 6) تنظیم می‌شود."
+ }
+diff --git a/i18n/ko.json b/i18n/ko.json
+index 2f185db..ef49154 100644
+--- a/i18n/ko.json
++++ b/i18n/ko.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "직접 방식의 중간 서버는 새 포트 {p}로 다시 연결됩니다(몇 초 끊김). 계속할까요?",
+  "panel.mStartHint": "아직 연결되지 않았나요? 다른 방식의 카드를 눌러 그 방식으로 다시 시작하세요. 새 설치 명령을 받으며 서버를 삭제할 필요가 없습니다.",
+  "panel.mAskStart": "이 중간 서버를 \"{m}\"(으)로 다시 시작할까요? 설치 명령이 바뀝니다. 새 명령을 중간 서버에서 실행하세요(그 자리에서 재설치).",
+- "panel.mAskIP": "중간 서버의 공인 IP 주소(이 방식에 필요):"
++ "panel.mAskIP": "중간 서버의 공인 IP 주소(이 방식에 필요):",
++ "sub.subAlt": "같은 구독의 다른 주소 (위 링크가 열리지 않으면 사용):",
++ "panel.subExtra": "추가 구독 주소 (한 줄에 하나; 사용자에게 예비로 표시됨)",
++ "panel.subAuto": "중계 서버에서 발견됨:",
++ "panel.subListen": "구독 전용 리스너 포트 (Cloudflare 프록시 서브도메인용; 비우면 끔)",
++ "panel.subCFOnly": "Cloudflare 주소에만 응답",
++ "panel.subListenHint": "이 포트는 패널 인증서로 /sub/만 제공합니다. 프록시(주황색) Cloudflare 서브도메인을 이 서버로 지정하고, SSL 모드 Full, Cloudflare가 지원하는 포트를 사용하세요: 443, 2053, 2083, 2087, 2096, 8443. 중계 서버 자체 미러는 그 서버의 SSH 메뉴(옵션 6)에서 설정합니다."
+ }
+diff --git a/i18n/langs.json b/i18n/langs.json
+index d7166fc..06cb1de 100644
+--- a/i18n/langs.json
++++ b/i18n/langs.json
+@@ -89,4 +89,4 @@ false
+ "Tigrinya",
+ false
+ ]
+-]
+\ No newline at end of file
++]
+diff --git a/i18n/my.json b/i18n/my.json
+index 19afc1d..669ce84 100644
+--- a/i18n/my.json
++++ b/i18n/my.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "တိုက်ရိုက်နည်းရှိ ကြားဆာဗာများသည် port အသစ် {p} သို့ ပြန်ချိတ်မည် (စက္ကန့်အနည်းငယ် ပြတ်မည်)။ ဆက်လုပ်မလား?",
+  "panel.mStartHint": "မချိတ်ဆက်ရသေးဘူးလား? အခြားနည်းလမ်း၏ ကတ်ကို ရွေးပြီး ပြန်စပါ- install command အသစ် ရမည်၊ ဆာဗာကို ဖျက်ရန် မလိုပါ။",
+  "panel.mAskStart": "ဤကြားဆာဗာကို \"{m}\" ဖြင့် ပြန်စမလား? install command ပြောင်းမည်; အသစ်ကို ကြားဆာဗာပေါ်တွင် run ပါ (နေရာတွင်ပင် ပြန်ထည့်သွင်းမည်)။",
+- "panel.mAskIP": "ကြားဆာဗာ၏ public IP လိပ်စာ (ဤနည်းလမ်းအတွက် လိုအပ်သည်):"
++ "panel.mAskIP": "ကြားဆာဗာ၏ public IP လိပ်စာ (ဤနည်းလမ်းအတွက် လိုအပ်သည်):",
++ "sub.subAlt": "တူညီသော subscription ၏ အခြားလိပ်စာများ (အပေါ်ရှိ link မဖွင့်ပါက တစ်ခုကို သုံးပါ):",
++ "panel.subExtra": "နောက်ထပ် subscription လိပ်စာများ (တစ်ကြောင်းလျှင် တစ်ခု; အသုံးပြုသူများကို အရန်အဖြစ် ပြသည်)",
++ "panel.subAuto": "အလယ်ဆာဗာများပေါ်တွင် တွေ့ရှိသည်:",
++ "panel.subListen": "Subscription သီးသန့် port (Cloudflare proxy subdomain အတွက်; အလွတ် = ပိတ်)",
++ "panel.subCFOnly": "Cloudflare လိပ်စာများကိုသာ ဖြေပါ",
++ "panel.subListenHint": "ဤ port သည် panel ၏ certificate ဖြင့် /sub/ ကိုသာ ပေးသည်။ Proxy (လိမ္မော်ရောင်) Cloudflare subdomain ကို ဤဆာဗာသို့ ညွှန်ပါ၊ SSL mode Full၊ Cloudflare ပံ့ပိုးသော port ကို သုံးပါ: 443, 2053, 2083, 2087, 2096, 8443။ အလယ်ဆာဗာ၏ ကိုယ်ပိုင် mirror ကို ၎င်း၏ SSH menu (option 6) တွင် သတ်မှတ်သည်။"
+ }
+diff --git a/i18n/ru.json b/i18n/ru.json
+index 85b8992..aafecbe 100644
+--- a/i18n/ru.json
++++ b/i18n/ru.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "Промежуточные серверы на Прямом способе переподключатся к новому порту {p} (обрыв на несколько секунд). Продолжить?",
+  "panel.mStartHint": "Ещё не подключён? Выберите карточку другого метода, чтобы начать заново с ним: вы получите новую команду установки, удалять сервер не нужно.",
+  "panel.mAskStart": "Начать этот промежуточный сервер заново с «{m}»? Команда установки изменится; выполните новую на промежуточном сервере (переустановка на месте).",
+- "panel.mAskIP": "Публичный IP промежуточного сервера (нужен для этого метода):"
++ "panel.mAskIP": "Публичный IP промежуточного сервера (нужен для этого метода):",
++ "sub.subAlt": "Другие адреса этой подписки (если ссылка выше не открывается):",
++ "panel.subExtra": "Дополнительные адреса подписки (по одному в строке; показываются клиентам как запасные)",
++ "panel.subAuto": "Найдено на промежуточных серверах:",
++ "panel.subListen": "Порт только для подписки (для поддомена через прокси Cloudflare; пусто = выкл.)",
++ "panel.subCFOnly": "Отвечать только адресам Cloudflare",
++ "panel.subListenHint": "Этот порт отдаёт только /sub/ с сертификатом панели. Направьте проксируемый (оранжевый) поддомен Cloudflare на этот сервер, режим SSL Full, порт из поддерживаемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Зеркало на промежуточном сервере настраивается в его SSH-меню (пункт 6)."
+ }
+diff --git a/i18n/ti.json b/i18n/ti.json
+index 86d18a3..78bbe6b 100644
+--- a/i18n/ti.json
++++ b/i18n/ti.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "ኣብ ቀጥታ ኣገባብ ዘለዉ ማእከላይ ሰርቨራት ኣብ ሓድሽ ወደብ {p} ደጊሞም ይራኸቡ (ንውሑድ ካልኢት ምቁራጽ)። ይቀጽል?",
+  "panel.mStartHint": "ገና ኣይተራኸበን? ብኻልእ ኣገባብ ደጊምካ ንምጅማር ናይቲ ኣገባብ ካርድ ምረጽ፤ ሓድሽ ትእዛዝ ምትካል ትረክብ፣ ሰርቨር ምድምሳስ ኣየድልን።",
+  "panel.mAskStart": "እዚ ማእከላይ ሰርቨር ብ\"{m}\" ደጊሙ ይጀምር? ትእዛዝ ምትካል ይቕየር፤ እቲ ሓድሽ ኣብ ማእከላይ ሰርቨር ኣሰርሕ።",
+- "panel.mAskIP": "ህዝባዊ IP ኣድራሻ ማእከላይ ሰርቨር (እዚ ኣገባብ የድልዮ):"
++ "panel.mAskIP": "ህዝባዊ IP ኣድራሻ ማእከላይ ሰርቨር (እዚ ኣገባብ የድልዮ):",
++ "sub.subAlt": "ካልኦት ኣድራሻታት ናይ ተመሳሳሊ ምዝገባ (እቲ ላዕሊ ዘሎ መላግቦ እንተዘይተኸፊቱ ሓደ ተጠቐሙ):",
++ "panel.subExtra": "ተወሳኺ ኣድራሻታት ምዝገባ (ኣብ ሓደ መስመር ሓደ፤ ንተጠቀምቲ ከም መተካእታ ይርአዩ)",
++ "panel.subAuto": "ኣብ ማእከላይ ሰርቨራት ዝተረኽቡ:",
++ "panel.subListen": "ንምዝገባ ጥራይ ወደብ (ንCloudflare ፕሮክሲ ንኡስ ዶሜን፤ ባዶ = ጠፊኡ)",
++ "panel.subCFOnly": "ንኣድራሻታት Cloudflare ጥራይ መልሲ ሃብ",
++ "panel.subListenHint": "እዚ ወደብ ብሰርቲፊኬት ፓነል /sub/ ጥራይ የቕርብ። ፕሮክሲ ዝተገብረ (ብርቱኳናዊ) Cloudflare ንኡስ ዶሜን ናብዚ ሰርቨር ኣመልክቱ፣ SSL ኩነታት Full፣ Cloudflare ዝድግፎ ወደብ ተጠቐሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። መስተዋት ማእከላይ ሰርቨር ካብ ናይ SSH ዝርዝሩ (ምርጫ 6) ይዳሎ።"
+ }
+diff --git a/i18n/tk.json b/i18n/tk.json
+index 5e8d5b5..f0994c3 100644
+--- a/i18n/tk.json
++++ b/i18n/tk.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "Göni usuldaky aralyk serwerler täze {p} portuna gaýtadan birikýär (birnäçe sekunt kesilme). Dowam etmelimi?",
+  "panel.mStartHint": "Entek birikmedimi? Täzeden başlamak üçin başga usulyň kartyny saýlaň: täze gurnama buýrugy alarsyňyz, serweri pozmak gerek däl.",
+  "panel.mAskStart": "Bu aralyk serwer \"{m}\" bilen täzeden başlasynmy? Gurnama buýrugy üýtgeýär; täzesini aralyk serwerde işlediň (ýerinde täzeden gurnalýar).",
+- "panel.mAskIP": "Aralyk serweriň umumy IP salgysy (bu usul üçin gerek):"
++ "panel.mAskIP": "Aralyk serweriň umumy IP salgysy (bu usul üçin gerek):",
++ "sub.subAlt": "Şol bir abunanyň beýleki salgylary (ýokardaky salgy açylmasa birini ulanyň):",
++ "panel.subExtra": "Goşmaça abuna salgylary (her setirde bir; ulanyjylara ätiýaçlyk hökmünde görkezilýär)",
++ "panel.subAuto": "Aralyk serwerlerde tapyldy:",
++ "panel.subListen": "Diňe abuna üçin port (Cloudflare proksili subdomen üçin; boş = öçük)",
++ "panel.subCFOnly": "Diňe Cloudflare salgylaryna jogap ber",
++ "panel.subListenHint": "Bu port paneliň sertifikaty bilen diňe /sub/ berýär. Proksili (mämişi) Cloudflare subdomenini bu serwere gönükdiriň, SSL tertibi Full, Cloudflare goldaýan port ulanyň: 443, 2053, 2083, 2087, 2096, 8443. Aralyk serweriň öz aýnasy onuň SSH menýusyndan (6-njy saýlaw) sazlanýar."
+ }
+diff --git a/i18n/tr.json b/i18n/tr.json
+index 0979b89..e2a5940 100644
+--- a/i18n/tr.json
++++ b/i18n/tr.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "Doğrudan yöntemindeki ara sunucular yeni {p} portuna yeniden bağlanır (birkaç saniye kesinti). Devam edilsin mi?",
+  "panel.mStartHint": "Henüz bağlanmadı mı? Baştan başlamak için başka bir yöntemin kartını seçin: yeni bir kurulum komutu alırsınız, sunucuyu silmeniz gerekmez.",
+  "panel.mAskStart": "Bu ara sunucu \"{m}\" ile baştan başlatılsın mı? Kurulum komutu değişir; yenisini ara sunucuda çalıştırın (yerinde yeniden kurulur).",
+- "panel.mAskIP": "Ara sunucunun genel IP adresi (bu yöntem için gerekli):"
++ "panel.mAskIP": "Ara sunucunun genel IP adresi (bu yöntem için gerekli):",
++ "sub.subAlt": "Aynı aboneliğin diğer adresleri (yukarıdaki bağlantı açılmazsa birini kullanın):",
++ "panel.subExtra": "Ek abonelik adresleri (satır başına bir; kullanıcılara yedek olarak gösterilir)",
++ "panel.subAuto": "Ara sunucularda bulunanlar:",
++ "panel.subListen": "Yalnızca abonelik dinleyici portu (Cloudflare proxy alt alan adı için; boş = kapalı)",
++ "panel.subCFOnly": "Yalnızca Cloudflare adreslerine yanıt ver",
++ "panel.subListenHint": "Bu port panelin sertifikasıyla yalnızca /sub/ sunar. Proxy'li (turuncu) bir Cloudflare alt alan adını bu sunucuya yönlendirin, SSL modu Full, Cloudflare'in desteklediği bir port kullanın: 443, 2053, 2083, 2087, 2096, 8443. Ara sunucunun kendi aynası SSH menüsünden (seçenek 6) ayarlanır."
+ }
+diff --git a/i18n/ur.json b/i18n/ur.json
+index aca3681..6751550 100644
+--- a/i18n/ur.json
++++ b/i18n/ur.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "براہِ راست طریقے والے درمیانی سرور نئے پورٹ {p} پر دوبارہ جڑیں گے (چند سیکنڈ رکاوٹ)۔ جاری رکھیں؟",
+  "panel.mStartHint": "ابھی تک منسلک نہیں؟ کسی اور طریقے کے کارڈ پر کلک کریں تاکہ اسی سے دوبارہ شروع ہو: نیا انسٹال کمانڈ ملے گا، سرور حذف کرنے کی ضرورت نہیں۔",
+  "panel.mAskStart": "اس درمیانی سرور کو «{m}» سے دوبارہ شروع کریں؟ انسٹال کمانڈ بدل جائے گا؛ نیا کمانڈ درمیانی سرور پر چلائیں (وہیں دوبارہ انسٹال ہوگا)۔",
+- "panel.mAskIP": "درمیانی سرور کا عوامی IP پتہ (اس طریقے کو اس کی ضرورت ہے):"
++ "panel.mAskIP": "درمیانی سرور کا عوامی IP پتہ (اس طریقے کو اس کی ضرورت ہے):",
++ "sub.subAlt": "اسی سبسکرپشن کے دوسرے پتے (اگر اوپر والا لنک نہ کھلے تو ان میں سے ایک استعمال کریں):",
++ "panel.subExtra": "مزید سبسکرپشن پتے (ہر لائن میں ایک؛ صارفین کو بیک اپ کے طور پر دکھائے جاتے ہیں)",
++ "panel.subAuto": "درمیانی سرورز پر ملے:",
++ "panel.subListen": "صرف سبسکرپشن کا پورٹ (Cloudflare پراکسی سب ڈومین کے لیے؛ خالی = بند)",
++ "panel.subCFOnly": "صرف Cloudflare کے پتوں کو جواب دیں",
++ "panel.subListenHint": "یہ پورٹ پینل کے سرٹیفکیٹ کے ساتھ صرف /sub/ دیتا ہے۔ Cloudflare کا پراکسی (نارنجی) سب ڈومین اس سرور کی طرف کریں، SSL موڈ Full، اور Cloudflare کا معاون پورٹ استعمال کریں: 443، 2053، 2083، 2087، 2096، 8443۔ درمیانی سرور کا اپنا آئینہ اس کے SSH مینو (آپشن 6) سے سیٹ ہوتا ہے۔"
+ }
+diff --git a/i18n/vi.json b/i18n/vi.json
+index ede0145..f100537 100644
+--- a/i18n/vi.json
++++ b/i18n/vi.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "Các máy chủ trung gian dùng Trực tiếp sẽ kết nối lại ở cổng mới {p} (gián đoạn vài giây). Tiếp tục?",
+  "panel.mStartHint": "Chưa kết nối? Chọn thẻ của phương thức khác để bắt đầu lại với nó: bạn nhận lệnh cài đặt mới, không cần xóa máy chủ.",
+  "panel.mAskStart": "Bắt đầu lại máy chủ trung gian này với \"{m}\"? Lệnh cài đặt sẽ đổi; chạy lệnh mới trên máy chủ trung gian (cài lại tại chỗ).",
+- "panel.mAskIP": "Địa chỉ IP công khai của máy chủ trung gian (phương thức này cần):"
++ "panel.mAskIP": "Địa chỉ IP công khai của máy chủ trung gian (phương thức này cần):",
++ "sub.subAlt": "Các địa chỉ khác của cùng gói đăng ký (dùng nếu liên kết trên không mở được):",
++ "panel.subExtra": "Thêm địa chỉ đăng ký (mỗi dòng một; hiển thị cho người dùng làm dự phòng)",
++ "panel.subAuto": "Tìm thấy trên máy chủ trung gian:",
++ "panel.subListen": "Cổng chỉ dành cho đăng ký (cho tên miền phụ qua proxy Cloudflare; trống = tắt)",
++ "panel.subCFOnly": "Chỉ trả lời địa chỉ của Cloudflare",
++ "panel.subListenHint": "Cổng này chỉ phục vụ /sub/ bằng chứng chỉ của bảng điều khiển. Trỏ một tên miền phụ Cloudflare có proxy (màu cam) về máy chủ này, chế độ SSL Full, dùng cổng Cloudflare hỗ trợ: 443, 2053, 2083, 2087, 2096, 8443. Bản sao trên máy chủ trung gian được đặt trong menu SSH của nó (tùy chọn 6)."
+ }
+diff --git a/i18n/zh.json b/i18n/zh.json
+index 08912e6..0ce6694 100644
+--- a/i18n/zh.json
++++ b/i18n/zh.json
+@@ -471,5 +471,11 @@
+  "panel.peAskDr": "使用直连的中转服务器将重新连接到新端口 {p}（中断几秒）。继续？",
+  "panel.mStartHint": "还没连上？点另一种方式的卡片即可用它重新开始：会得到新的安装命令，无需删除服务器。",
+  "panel.mAskStart": "用“{m}”重新开始这台中转服务器？安装命令会变；在中转服务器上运行新命令（原地重装）。",
+- "panel.mAskIP": "中转服务器的公网 IP（此方式需要）："
++ "panel.mAskIP": "中转服务器的公网 IP（此方式需要）：",
++ "sub.subAlt": "同一订阅的其他地址（上面的链接打不开时使用）：",
++ "panel.subExtra": "更多订阅地址（每行一个；作为备用显示给用户）",
++ "panel.subAuto": "在中转服务器上发现：",
++ "panel.subListen": "仅订阅监听端口（用于 Cloudflare 代理子域名；留空 = 关闭）",
++ "panel.subCFOnly": "只响应 Cloudflare 的地址",
++ "panel.subListenHint": "此端口只用面板证书提供 /sub/。将开启代理（橙色云）的 Cloudflare 子域名指向此服务器，SSL 模式选 Full，并使用 Cloudflare 支持的端口：443、2053、2083、2087、2096、8443。中转服务器自己的镜像在其 SSH 菜单（选项 6）中设置。"
+ }
+diff --git a/i18n_gen.go b/i18n_gen.go
+index 886ed1d..82e550b 100644
+--- a/i18n_gen.go
++++ b/i18n_gen.go
+@@ -4,6 +4,6 @@ package main
+ 
+ const i18nLangs = "[[\"en\", \"English\", \"English\", false], [\"fa\", \"فارسی\", \"Persian\", true], [\"ar\", \"العربية\", \"Arabic\", true], [\"ur\", \"اردو\", \"Urdu\", true], [\"tr\", \"Türkçe\", \"Turkish\", false], [\"tk\", \"Türkmençe\", \"Turkmen\", false], [\"ru\", \"Русский\", \"Russian\", false], [\"be\", \"Беларуская\", \"Belarusian\", false], [\"zh\", \"中文\", \"Chinese\", false], [\"ko\", \"조선어\", \"Korean\", false], [\"my\", \"မြန်မာ\", \"Burmese\", false], [\"vi\", \"Tiếng Việt\", \"Vietnamese\", false], [\"es\", \"Español\", \"Spanish\", false], [\"am\", \"አማርኛ\", \"Amharic\", false], [\"ti\", \"ትግርኛ\", \"Tigrinya\", false]]"
+ 
+-const i18nSub = "{\"am\": {\"active\": \"ንቁ\", \"add\": \"ወደ መተግበሪያ አክል\", \"apps\": \"መተግበሪያዎች\", \"configs\": \"ኮንፊጎች\", \"copied\": \"ተቀድቷል\", \"copy\": \"ቅዳ\", \"days\": \"ቀናት\", \"down\": \"ማውረድ\", \"download\": \"አውርድ\", \"expired\": \"ጊዜው አልፏል\", \"expiry\": \"የሚያበቃበት\", \"langQ\": \"ፈልግ\", \"langT\": \"ቋንቋ\", \"left\": \"ቀርቷል\", \"never\": \"የማብቂያ ቀን የለም\", \"none\": \"ንቁ ኮንፊግ የለም።\", \"of\": \"ከ\", \"paused\": \"ቆሟል\", \"qr\": \"QR\", \"sni\": \"የጨዋታ እገዳ ማንሻ\", \"sniAct\": \"አግብር\", \"sniDNS\": \"DNS\", \"sniHint\": \"የኢራን አድራሻዎችን ለማይቀበሉ ጨዋታዎችና ሳይቶች፣ ያለ VPN። VPNን ያጥፉ፣ «አግብር» ን ይጫኑ፣ ከዚያ የስልክዎን ወይም የኮንሶልዎን DNS ወደዚህ አድራሻ ያዘጋጁ። ኢንተርኔትዎ በተቀየረ ቁጥር እንደገና ያግብሩ።\", \"sub\": \"የምዝገባ ሊንክ\", \"subHint\": \"ሁሉም ኮንፊጎች በራሳቸው እንዲዘምኑ ይህን ሊንክ ወደ መተግበሪያዎ ያክሉ።\", \"theme\": \"ጨለማ / ብርሃን\", \"title\": \"ምዝገባ\", \"today\": \"ዛሬ\", \"traffic\": \"ዳታው አልቋል\", \"unlimited\": \"ያልተገደበ\", \"up\": \"መጫን\", \"used\": \"ጥቅም ላይ የዋለ\", \"wg\": \"WireGuard\", \"wgFile\": \"ፋይል አውርድ\", \"wgHint\": \"ፋይሉን ወደ ይፋዊው የWireGuard መተግበሪያ ያስገቡ፣ ወይም QRን ይቃኙ።\"}, \"ar\": {\"active\": \"نشط\", \"add\": \"إضافة إلى التطبيق\", \"apps\": \"التطبيقات\", \"configs\": \"التكوينات\", \"copied\": \"تم النسخ\", \"copy\": \"نسخ\", \"days\": \"يوم\", \"down\": \"التنزيل\", \"download\": \"تنزيل\", \"expired\": \"منتهي الصلاحية\", \"expiry\": \"ينتهي في\", \"langQ\": \"بحث\", \"langT\": \"اللغة\", \"left\": \"متبقٍ\", \"never\": \"بلا تاريخ انتهاء\", \"none\": \"لا توجد تكوينات نشطة.\", \"of\": \"من\", \"paused\": \"موقوف مؤقتًا\", \"qr\": \"QR\", \"sni\": \"فك حظر الألعاب\", \"sniAct\": \"تفعيل\", \"sniDNS\": \"DNS\", \"sniHint\": \"للألعاب والمواقع التي ترفض العناوين الإيرانية، بدون VPN. أوقف VPN، واضغط «تفعيل»، ثم اضبط DNS هاتفك أو جهاز الألعاب على هذا العنوان. فعّل مجددًا كلما تغيّر اتصالك بالإنترنت.\", \"sub\": \"رابط الاشتراك\", \"subHint\": \"أضف هذا الرابط إلى تطبيقك لتتحدّث جميع التكوينات تلقائيًا.\", \"theme\": \"داكن / فاتح\", \"title\": \"الاشتراك\", \"today\": \"اليوم\", \"traffic\": \"نفدت البيانات\", \"unlimited\": \"غير محدود\", \"up\": \"الرفع\", \"used\": \"المستخدم\", \"wg\": \"WireGuard\", \"wgFile\": \"تنزيل الملف\", \"wgHint\": \"استورد الملف في تطبيق WireGuard الرسمي، أو امسح QR.\"}, \"be\": {\"active\": \"Актыўна\", \"add\": \"Дадаць у праграму\", \"apps\": \"Праграмы\", \"configs\": \"Канфігурацыі\", \"copied\": \"Скапіявана\", \"copy\": \"Капіяваць\", \"days\": \"дзён\", \"down\": \"Спампоўка\", \"download\": \"Спампаваць\", \"expired\": \"Тэрмін скончыўся\", \"expiry\": \"Дзейнічае да\", \"langQ\": \"Пошук\", \"langT\": \"Мова\", \"left\": \"засталося\", \"never\": \"Бестэрмінова\", \"none\": \"Няма актыўных канфігурацый.\", \"of\": \"з\", \"paused\": \"Прыпынена\", \"qr\": \"QR\", \"sni\": \"Разблакоўшчык гульняў\", \"sniAct\": \"Актываваць\", \"sniDNS\": \"DNS\", \"sniHint\": \"Для гульняў і сайтаў, якія адмаўляюць іранскім адрасам, без VPN. Выключыце VPN, націсніце «Актываваць», потым укажыце гэты адрас як DNS на тэлефоне або кансолі. Актывуйце зноў кожны раз, калі мяняецца ваш інтэрнэт.\", \"sub\": \"Спасылка на падпіску\", \"subHint\": \"Дадайце гэту спасылку ў праграму, і ўсе канфігурацыі будуць абнаўляцца самі.\", \"theme\": \"Цёмная / Светлая\", \"title\": \"Падпіска\", \"today\": \"сёння\", \"traffic\": \"Трафік вычарпаны\", \"unlimited\": \"Без абмежаванняў\", \"up\": \"Запампоўка\", \"used\": \"Выкарыстана\", \"wg\": \"WireGuard\", \"wgFile\": \"Спампаваць файл\", \"wgHint\": \"Імпартуйце файл у афіцыйную праграму WireGuard або адсканіруйце QR.\"}, \"en\": {\"active\": \"Active\", \"add\": \"Add to app\", \"apps\": \"Apps\", \"configs\": \"Configs\", \"copied\": \"Copied\", \"copy\": \"Copy\", \"days\": \"days\", \"down\": \"Download\", \"download\": \"Download\", \"expired\": \"Expired\", \"expiry\": \"Expires\", \"langQ\": \"Search\", \"langT\": \"Language\", \"left\": \"left\", \"never\": \"No expiry date\", \"none\": \"No active configs.\", \"of\": \"of\", \"paused\": \"Paused\", \"qr\": \"QR\", \"sni\": \"Game unblocker\", \"sniAct\": \"Activate\", \"sniDNS\": \"DNS\", \"sniHint\": \"For games and sites that refuse Iranian addresses, with no VPN. Turn the VPN off, press Activate, then set your phone's or console's DNS to this address. Activate again whenever your internet changes.\", \"sub\": \"Subscription link\", \"subHint\": \"Add this link to your app so every config updates by itself.\", \"theme\": \"Dark / Light\", \"title\": \"Subscription\", \"today\": \"today\", \"traffic\": \"Data used up\", \"unlimited\": \"Unlimited\", \"up\": \"Upload\", \"used\": \"Used\", \"wg\": \"WireGuard\", \"wgFile\": \"Download file\", \"wgHint\": \"Import the file into the official WireGuard app, or scan the QR.\"}, \"es\": {\"active\": \"Activa\", \"add\": \"Añadir a la app\", \"apps\": \"Apps\", \"configs\": \"Configuraciones\", \"copied\": \"Copiado\", \"copy\": \"Copiar\", \"days\": \"días\", \"down\": \"Descarga\", \"download\": \"Descargar\", \"expired\": \"Vencida\", \"expiry\": \"Vence\", \"langQ\": \"Buscar\", \"langT\": \"Idioma\", \"left\": \"restante\", \"never\": \"Sin fecha de vencimiento\", \"none\": \"No hay configuraciones activas.\", \"of\": \"de\", \"paused\": \"En pausa\", \"qr\": \"QR\", \"sni\": \"Desbloqueador de juegos\", \"sniAct\": \"Activar\", \"sniDNS\": \"DNS\", \"sniHint\": \"Para juegos y sitios que rechazan direcciones iraníes, sin VPN. Desactive la VPN, pulse Activar y luego configure el DNS de su teléfono o consola con esta dirección. Vuelva a activar cada vez que cambie su conexión a internet.\", \"sub\": \"Enlace de suscripción\", \"subHint\": \"Añada este enlace a su app para que todas las configuraciones se actualicen solas.\", \"theme\": \"Oscuro / Claro\", \"title\": \"Suscripción\", \"today\": \"hoy\", \"traffic\": \"Datos agotados\", \"unlimited\": \"Ilimitado\", \"up\": \"Subida\", \"used\": \"Usado\", \"wg\": \"WireGuard\", \"wgFile\": \"Descargar archivo\", \"wgHint\": \"Importe el archivo en la app oficial de WireGuard o escanee el QR.\"}, \"fa\": {\"active\": \"فعال\", \"add\": \"افزودن به برنامه\", \"apps\": \"برنامه‌ها\", \"configs\": \"کانفیگ‌ها\", \"copied\": \"کپی شد\", \"copy\": \"کپی\", \"days\": \"روز\", \"down\": \"دانلود\", \"download\": \"دانلود\", \"expired\": \"منقضی شده\", \"expiry\": \"انقضا\", \"langQ\": \"جستجو\", \"langT\": \"زبان\", \"left\": \"باقی‌مانده\", \"never\": \"بدون تاریخ انقضا\", \"none\": \"کانفیگ فعالی وجود ندارد.\", \"of\": \"از\", \"paused\": \"متوقف\", \"qr\": \"QR\", \"sni\": \"تحریم‌شکن بازی‌ها\", \"sniAct\": \"فعال‌سازی\", \"sniDNS\": \"دی‌ان‌اس\", \"sniHint\": \"برای بازی‌ها و سایت‌هایی که آی‌پی ایران را راه نمی‌دهند، بدون فیلترشکن. اول فیلترشکن را خاموش کنید و دکمه‌ی فعال‌سازی را بزنید، بعد دی‌ان‌اس گوشی یا کنسول را روی همین آدرس بگذارید. با عوض شدن اینترنت دوباره فعال کنید.\", \"sub\": \"لینک اشتراک\", \"subHint\": \"این لینک را در برنامه اضافه کنید تا همه‌ی کانفیگ‌ها خودکار به‌روز شوند.\", \"theme\": \"تاریک / روشن\", \"title\": \"اشتراک\", \"today\": \"امروز\", \"traffic\": \"حجم تمام شده\", \"unlimited\": \"نامحدود\", \"up\": \"آپلود\", \"used\": \"مصرف شده\", \"wg\": \"وایرگارد\", \"wgFile\": \"دانلود فایل\", \"wgHint\": \"فایل را در برنامه‌ی رسمی WireGuard وارد کنید یا QR را اسکن کنید.\"}, \"ko\": {\"active\": \"활성\", \"add\": \"앱에 추가\", \"apps\": \"앱\", \"configs\": \"설정\", \"copied\": \"복사됨\", \"copy\": \"복사\", \"days\": \"일\", \"down\": \"다운로드\", \"download\": \"다운로드\", \"expired\": \"만료됨\", \"expiry\": \"만료일\", \"langQ\": \"검색\", \"langT\": \"언어\", \"left\": \"남음\", \"never\": \"만료일 없음\", \"none\": \"활성 설정이 없습니다.\", \"of\": \"/\", \"paused\": \"일시 중지됨\", \"qr\": \"QR\", \"sni\": \"게임 차단 해제\", \"sniAct\": \"활성화\", \"sniDNS\": \"DNS\", \"sniHint\": \"이란 주소를 거부하는 게임과 사이트를 VPN 없이 이용하기 위한 기능입니다. VPN을 끄고 활성화를 누른 다음, 휴대폰이나 콘솔의 DNS를 이 주소로 설정하세요. 인터넷 연결이 바뀔 때마다 다시 활성화하세요.\", \"sub\": \"구독 링크\", \"subHint\": \"이 링크를 앱에 추가하면 모든 설정이 자동으로 업데이트됩니다.\", \"theme\": \"다크 / 라이트\", \"title\": \"구독\", \"today\": \"오늘\", \"traffic\": \"데이터 소진\", \"unlimited\": \"무제한\", \"up\": \"업로드\", \"used\": \"사용량\", \"wg\": \"WireGuard\", \"wgFile\": \"파일 다운로드\", \"wgHint\": \"공식 WireGuard 앱에서 파일을 가져오거나 QR을 스캔하세요.\"}, \"my\": {\"active\": \"အသက်ဝင်နေသည်\", \"add\": \"အက်ပ်ထဲ ထည့်ရန်\", \"apps\": \"အက်ပ်များ\", \"configs\": \"Config များ\", \"copied\": \"ကူးပြီး\", \"copy\": \"ကူးရန်\", \"days\": \"ရက်\", \"down\": \"ဒေါင်းလုဒ်\", \"download\": \"ဒေါင်းလုဒ်\", \"expired\": \"သက်တမ်းကုန်\", \"expiry\": \"သက်တမ်းကုန်ရက်\", \"langQ\": \"ရှာရန်\", \"langT\": \"ဘာသာစကား\", \"left\": \"ကျန်\", \"never\": \"သက်တမ်းကုန်ရက် မရှိ\", \"none\": \"အသက်ဝင်နေသော config မရှိပါ။\", \"of\": \"/\", \"paused\": \"ခဏရပ်ထား\", \"qr\": \"QR\", \"sni\": \"ဂိမ်း ပိတ်ဆို့မှုဖြေ\", \"sniAct\": \"Activate\", \"sniDNS\": \"DNS\", \"sniHint\": \"အီရန်လိပ်စာများကို လက်မခံသော ဂိမ်းများနှင့် ဆိုက်များအတွက်၊ VPN မလိုပါ။ VPN ကို ပိတ်ပြီး Activate ကို နှိပ်ကာ ဖုန်း သို့မဟုတ် ဂိမ်းစက်၏ DNS ကို ဤလိပ်စာသို့ သတ်မှတ်ပါ။ အင်တာနက် ပြောင်းတိုင်း ပြန် Activate လုပ်ပါ။\", \"sub\": \"Subscription လင့်ခ်\", \"subHint\": \"Config အားလုံး အလိုအလျောက် အပ်ဒိတ်ဖြစ်စေရန် ဤလင့်ခ်ကို သင့်အက်ပ်ထဲ ထည့်ပါ။\", \"theme\": \"အမှောင် / အလင်း\", \"title\": \"Subscription\", \"today\": \"ယနေ့\", \"traffic\": \"ဒေတာ ကုန်သွားပြီ\", \"unlimited\": \"အကန့်အသတ်မဲ့\", \"up\": \"အပ်လုဒ်\", \"used\": \"သုံးပြီး\", \"wg\": \"WireGuard\", \"wgFile\": \"ဖိုင် ဒေါင်းလုဒ်\", \"wgHint\": \"ဖိုင်ကို တရားဝင် WireGuard အက်ပ်ထဲ import လုပ်ပါ၊ သို့မဟုတ် QR ကို စကင်ဖတ်ပါ။\"}, \"ru\": {\"active\": \"Активна\", \"add\": \"Добавить в приложение\", \"apps\": \"Приложения\", \"configs\": \"Конфигурации\", \"copied\": \"Скопировано\", \"copy\": \"Копировать\", \"days\": \"дн.\", \"down\": \"Загрузка\", \"download\": \"Скачать\", \"expired\": \"Истекла\", \"expiry\": \"Истекает\", \"langQ\": \"Поиск\", \"langT\": \"Язык\", \"left\": \"осталось\", \"never\": \"Бессрочно\", \"none\": \"Нет активных конфигураций.\", \"of\": \"из\", \"paused\": \"Приостановлена\", \"qr\": \"QR\", \"sni\": \"Разблокировщик игр\", \"sniAct\": \"Активировать\", \"sniDNS\": \"DNS\", \"sniHint\": \"Для игр и сайтов, которые не принимают иранские адреса, без VPN. Выключите VPN, нажмите «Активировать», затем укажите этот адрес в DNS телефона или консоли. Активируйте заново при каждой смене интернета.\", \"sub\": \"Ссылка подписки\", \"subHint\": \"Добавьте эту ссылку в приложение, чтобы все конфигурации обновлялись автоматически.\", \"theme\": \"Тёмная / Светлая\", \"title\": \"Подписка\", \"today\": \"сегодня\", \"traffic\": \"Трафик исчерпан\", \"unlimited\": \"Без ограничений\", \"up\": \"Отдача\", \"used\": \"Использовано\", \"wg\": \"WireGuard\", \"wgFile\": \"Скачать файл\", \"wgHint\": \"Импортируйте файл в официальное приложение WireGuard или отсканируйте QR.\"}, \"ti\": {\"active\": \"ንቑሕ\", \"add\": \"ናብ ኣፕ ወስኽ\", \"apps\": \"ኣፕታት\", \"configs\": \"ኮንፊግታት\", \"copied\": \"ተቐዲሑ\", \"copy\": \"ቅዳሕ\", \"days\": \"መዓልቲ\", \"down\": \"ምውራድ\", \"download\": \"ኣውርድ\", \"expired\": \"ግዜኡ ሓሊፉ\", \"expiry\": \"ዝውዳእሉ\", \"langQ\": \"ድለ\", \"langT\": \"ቋንቋ\", \"left\": \"ተሪፉ\", \"never\": \"ዕለት ውድቀት የብሉን\", \"none\": \"ንቑሕ ኮንፊግ የለን።\", \"of\": \"ካብ\", \"paused\": \"ተኣጊዱ\", \"qr\": \"QR\", \"sni\": \"ከፋቲ ጸወታታት\", \"sniAct\": \"ኣንቅሕ\", \"sniDNS\": \"DNS\", \"sniHint\": \"ንጸወታታትን ሳይታትን ኣድራሻታት ኢራን ዝነጽጉ፣ ብዘይ VPN። VPN ኣጥፊእካ ኣንቅሕ ጸቐጥ፣ ድሕሪኡ DNS ተሌፎንካ ወይ ኮንሶልካ ናብዚ ኣድራሻ ኣቐምጦ። ኢንተርነትካ ምስ ዝቕየር ዳግም ኣንቅሕ።\", \"sub\": \"ሊንክ ምዝገባ\", \"subHint\": \"ኩሉ ኮንፊግ ባዕሉ ምእንቲ ክሕደስ፣ ነዚ ሊንክ ናብ ኣፕካ ወስኾ።\", \"theme\": \"ጸልማት / ብርሃን\", \"title\": \"ምዝገባ\", \"today\": \"ሎሚ\", \"traffic\": \"ዳታ ተወዲኡ\", \"unlimited\": \"ደረት ዘይብሉ\", \"up\": \"ምልኣኽ\", \"used\": \"ዝተጠቐምካዮ\", \"wg\": \"WireGuard\", \"wgFile\": \"ፋይል ኣውርድ\", \"wgHint\": \"ፋይል ናብ ወግዓዊ ኣፕ WireGuard ኣእቱ፣ ወይ QR ስካን ግበር።\"}, \"tk\": {\"active\": \"Işjeň\", \"add\": \"Programma goş\", \"apps\": \"Programmalar\", \"configs\": \"Konfigler\", \"copied\": \"Göçürildi\", \"copy\": \"Göçür\", \"days\": \"gün\", \"down\": \"Alnan\", \"download\": \"Ýükläp al\", \"expired\": \"Möhleti geçdi\", \"expiry\": \"Möhleti\", \"langQ\": \"Gözleg\", \"langT\": \"Dil\", \"left\": \"galdy\", \"never\": \"Möhletsiz\", \"none\": \"Işjeň konfig ýok.\", \"of\": \"/\", \"paused\": \"Togtadyldy\", \"qr\": \"QR\", \"sni\": \"Oýun petik açyjysy\", \"sniAct\": \"Işjeňleşdir\", \"sniDNS\": \"DNS\", \"sniHint\": \"Eýran salgylaryny kabul etmeýän oýunlar we saýtlar üçin, VPN-siz. VPN-i öçüriň, Işjeňleşdir basyň, soňra telefonyňyzyň ýa-da konsolyňyzyň DNS-ini şu salga sazlaň. Internetiňiz üýtgände ýene işjeňleşdiriň.\", \"sub\": \"Abuna baglanyşygy\", \"subHint\": \"Ähli konfigler özbaşdak täzelener ýaly bu baglanyşygy programmaňyza goşuň.\", \"theme\": \"Garaňky / Ýagty\", \"title\": \"Abuna\", \"today\": \"şu gün\", \"traffic\": \"Trafik gutardy\", \"unlimited\": \"Çäksiz\", \"up\": \"Iberilen\", \"used\": \"Ulanylan\", \"wg\": \"WireGuard\", \"wgFile\": \"Faýly ýükläp al\", \"wgHint\": \"Faýly resmi WireGuard programmasyna import ediň ýa-da QR-y skanirläň.\"}, \"tr\": {\"active\": \"Etkin\", \"add\": \"Uygulamaya ekle\", \"apps\": \"Uygulamalar\", \"configs\": \"Yapılandırmalar\", \"copied\": \"Kopyalandı\", \"copy\": \"Kopyala\", \"days\": \"gün\", \"down\": \"İndirme\", \"download\": \"İndir\", \"expired\": \"Süresi doldu\", \"expiry\": \"Bitiş tarihi\", \"langQ\": \"Ara\", \"langT\": \"Dil\", \"left\": \"kaldı\", \"never\": \"Süresiz\", \"none\": \"Etkin yapılandırma yok.\", \"of\": \"/\", \"paused\": \"Duraklatıldı\", \"qr\": \"QR\", \"sni\": \"Oyun engel aşıcı\", \"sniAct\": \"Etkinleştir\", \"sniDNS\": \"DNS\", \"sniHint\": \"VPN olmadan, İran adreslerini reddeden oyunlar ve siteler için. VPN'i kapatın, Etkinleştir'e basın, ardından telefonunuzun veya konsolunuzun DNS'ini bu adrese ayarlayın. İnternetiniz her değiştiğinde yeniden etkinleştirin.\", \"sub\": \"Abonelik bağlantısı\", \"subHint\": \"Tüm yapılandırmaların kendiliğinden güncellenmesi için bu bağlantıyı uygulamanıza ekleyin.\", \"theme\": \"Koyu / Açık\", \"title\": \"Abonelik\", \"today\": \"bugün\", \"traffic\": \"Trafik bitti\", \"unlimited\": \"Sınırsız\", \"up\": \"Yükleme\", \"used\": \"Kullanılan\", \"wg\": \"WireGuard\", \"wgFile\": \"Dosyayı indir\", \"wgHint\": \"Dosyayı resmî WireGuard uygulamasına aktarın veya QR'ı tarayın.\"}, \"ur\": {\"active\": \"فعال\", \"add\": \"ایپ میں شامل کریں\", \"apps\": \"ایپس\", \"configs\": \"کنفیگز\", \"copied\": \"کاپی ہو گیا\", \"copy\": \"کاپی\", \"days\": \"دن\", \"down\": \"ڈاؤن لوڈ\", \"download\": \"ڈاؤن لوڈ\", \"expired\": \"میعاد ختم\", \"expiry\": \"میعاد\", \"langQ\": \"تلاش\", \"langT\": \"زبان\", \"left\": \"باقی\", \"never\": \"کوئی میعاد نہیں\", \"none\": \"کوئی فعال کنفیگ نہیں۔\", \"of\": \"میں سے\", \"paused\": \"معطل\", \"qr\": \"QR\", \"sni\": \"گیم ان بلاکر\", \"sniAct\": \"فعال کریں\", \"sniDNS\": \"DNS\", \"sniHint\": \"ان گیمز اور سائٹس کے لیے جو ایرانی پتوں کو قبول نہیں کرتیں، VPN کے بغیر۔ VPN بند کریں، \\\"فعال کریں\\\" دبائیں، پھر اپنے فون یا کنسول کا DNS اس پتے پر سیٹ کریں۔ جب بھی آپ کا انٹرنیٹ بدلے، دوبارہ فعال کریں۔\", \"sub\": \"سبسکرپشن لنک\", \"subHint\": \"یہ لنک اپنی ایپ میں شامل کریں تاکہ تمام کنفیگز خود بخود اپڈیٹ ہوں۔\", \"theme\": \"ڈارک / لائٹ\", \"title\": \"سبسکرپشن\", \"today\": \"آج\", \"traffic\": \"ڈیٹا ختم\", \"unlimited\": \"لامحدود\", \"up\": \"اپ لوڈ\", \"used\": \"استعمال شدہ\", \"wg\": \"WireGuard\", \"wgFile\": \"فائل ڈاؤن لوڈ کریں\", \"wgHint\": \"فائل کو WireGuard کی آفیشل ایپ میں امپورٹ کریں، یا QR اسکین کریں۔\"}, \"vi\": {\"active\": \"Đang hoạt động\", \"add\": \"Thêm vào ứng dụng\", \"apps\": \"Ứng dụng\", \"configs\": \"Cấu hình\", \"copied\": \"Đã sao chép\", \"copy\": \"Sao chép\", \"days\": \"ngày\", \"down\": \"Tải xuống\", \"download\": \"Tải xuống\", \"expired\": \"Đã hết hạn\", \"expiry\": \"Hết hạn\", \"langQ\": \"Tìm kiếm\", \"langT\": \"Ngôn ngữ\", \"left\": \"còn lại\", \"never\": \"Không có ngày hết hạn\", \"none\": \"Không có cấu hình nào đang hoạt động.\", \"of\": \"trên\", \"paused\": \"Tạm dừng\", \"qr\": \"QR\", \"sni\": \"Mở chặn game\", \"sniAct\": \"Kích hoạt\", \"sniDNS\": \"DNS\", \"sniHint\": \"Dành cho game và trang web từ chối địa chỉ Iran, không cần VPN. Tắt VPN, nhấn Kích hoạt, rồi đặt DNS của điện thoại hoặc máy chơi game thành địa chỉ này. Hãy kích hoạt lại mỗi khi kết nối internet thay đổi.\", \"sub\": \"Liên kết đăng ký\", \"subHint\": \"Thêm liên kết này vào ứng dụng để mọi cấu hình tự cập nhật.\", \"theme\": \"Tối / Sáng\", \"title\": \"Gói đăng ký\", \"today\": \"hôm nay\", \"traffic\": \"Đã hết dữ liệu\", \"unlimited\": \"Không giới hạn\", \"up\": \"Tải lên\", \"used\": \"Đã dùng\", \"wg\": \"WireGuard\", \"wgFile\": \"Tải tệp\", \"wgHint\": \"Nhập tệp vào ứng dụng WireGuard chính thức, hoặc quét mã QR.\"}, \"zh\": {\"active\": \"有效\", \"add\": \"添加到应用\", \"apps\": \"应用\", \"configs\": \"配置\", \"copied\": \"已复制\", \"copy\": \"复制\", \"days\": \"天\", \"down\": \"下载\", \"download\": \"下载\", \"expired\": \"已过期\", \"expiry\": \"到期时间\", \"langQ\": \"搜索\", \"langT\": \"语言\", \"left\": \"剩余\", \"never\": \"无到期日\", \"none\": \"没有有效的配置。\", \"of\": \"/\", \"paused\": \"已暂停\", \"qr\": \"QR\", \"sni\": \"游戏解锁\", \"sniAct\": \"激活\", \"sniDNS\": \"DNS\", \"sniHint\": \"适用于拒绝伊朗地址的游戏和网站，无需 VPN。请关闭 VPN，点击“激活”，然后将手机或游戏机的 DNS 设为此地址。每当网络发生变化时，请重新激活。\", \"sub\": \"订阅链接\", \"subHint\": \"将此链接添加到应用中，所有配置都会自动更新。\", \"theme\": \"深色 / 浅色\", \"title\": \"订阅\", \"today\": \"今天\", \"traffic\": \"流量已用完\", \"unlimited\": \"不限\", \"up\": \"上传\", \"used\": \"已用\", \"wg\": \"WireGuard\", \"wgFile\": \"下载文件\", \"wgHint\": \"将文件导入官方 WireGuard 应用，或扫描 QR。\"}}"
++const i18nSub = "{\"am\": {\"active\": \"ንቁ\", \"add\": \"ወደ መተግበሪያ አክል\", \"apps\": \"መተግበሪያዎች\", \"configs\": \"ኮንፊጎች\", \"copied\": \"ተቀድቷል\", \"copy\": \"ቅዳ\", \"days\": \"ቀናት\", \"down\": \"ማውረድ\", \"download\": \"አውርድ\", \"expired\": \"ጊዜው አልፏል\", \"expiry\": \"የሚያበቃበት\", \"langQ\": \"ፈልግ\", \"langT\": \"ቋንቋ\", \"left\": \"ቀርቷል\", \"never\": \"የማብቂያ ቀን የለም\", \"none\": \"ንቁ ኮንፊግ የለም።\", \"of\": \"ከ\", \"paused\": \"ቆሟል\", \"qr\": \"QR\", \"sni\": \"የጨዋታ እገዳ ማንሻ\", \"sniAct\": \"አግብር\", \"sniDNS\": \"DNS\", \"sniHint\": \"የኢራን አድራሻዎችን ለማይቀበሉ ጨዋታዎችና ሳይቶች፣ ያለ VPN። VPNን ያጥፉ፣ «አግብር» ን ይጫኑ፣ ከዚያ የስልክዎን ወይም የኮንሶልዎን DNS ወደዚህ አድራሻ ያዘጋጁ። ኢንተርኔትዎ በተቀየረ ቁጥር እንደገና ያግብሩ።\", \"sub\": \"የምዝገባ ሊንክ\", \"subAlt\": \"ለተመሳሳይ ምዝገባ ሌሎች አድራሻዎች (ከላይ ያለው አገናኝ ካልተከፈተ አንዱን ይጠቀሙ):\", \"subHint\": \"ሁሉም ኮንፊጎች በራሳቸው እንዲዘምኑ ይህን ሊንክ ወደ መተግበሪያዎ ያክሉ።\", \"theme\": \"ጨለማ / ብርሃን\", \"title\": \"ምዝገባ\", \"today\": \"ዛሬ\", \"traffic\": \"ዳታው አልቋል\", \"unlimited\": \"ያልተገደበ\", \"up\": \"መጫን\", \"used\": \"ጥቅም ላይ የዋለ\", \"wg\": \"WireGuard\", \"wgFile\": \"ፋይል አውርድ\", \"wgHint\": \"ፋይሉን ወደ ይፋዊው የWireGuard መተግበሪያ ያስገቡ፣ ወይም QRን ይቃኙ።\"}, \"ar\": {\"active\": \"نشط\", \"add\": \"إضافة إلى التطبيق\", \"apps\": \"التطبيقات\", \"configs\": \"التكوينات\", \"copied\": \"تم النسخ\", \"copy\": \"نسخ\", \"days\": \"يوم\", \"down\": \"التنزيل\", \"download\": \"تنزيل\", \"expired\": \"منتهي الصلاحية\", \"expiry\": \"ينتهي في\", \"langQ\": \"بحث\", \"langT\": \"اللغة\", \"left\": \"متبقٍ\", \"never\": \"بلا تاريخ انتهاء\", \"none\": \"لا توجد تكوينات نشطة.\", \"of\": \"من\", \"paused\": \"موقوف مؤقتًا\", \"qr\": \"QR\", \"sni\": \"فك حظر الألعاب\", \"sniAct\": \"تفعيل\", \"sniDNS\": \"DNS\", \"sniHint\": \"للألعاب والمواقع التي ترفض العناوين الإيرانية، بدون VPN. أوقف VPN، واضغط «تفعيل»، ثم اضبط DNS هاتفك أو جهاز الألعاب على هذا العنوان. فعّل مجددًا كلما تغيّر اتصالك بالإنترنت.\", \"sub\": \"رابط الاشتراك\", \"subAlt\": \"عناوين أخرى لنفس الاشتراك (استخدم أحدها إذا لم يفتح الرابط أعلاه):\", \"subHint\": \"أضف هذا الرابط إلى تطبيقك لتتحدّث جميع التكوينات تلقائيًا.\", \"theme\": \"داكن / فاتح\", \"title\": \"الاشتراك\", \"today\": \"اليوم\", \"traffic\": \"نفدت البيانات\", \"unlimited\": \"غير محدود\", \"up\": \"الرفع\", \"used\": \"المستخدم\", \"wg\": \"WireGuard\", \"wgFile\": \"تنزيل الملف\", \"wgHint\": \"استورد الملف في تطبيق WireGuard الرسمي، أو امسح QR.\"}, \"be\": {\"active\": \"Актыўна\", \"add\": \"Дадаць у праграму\", \"apps\": \"Праграмы\", \"configs\": \"Канфігурацыі\", \"copied\": \"Скапіявана\", \"copy\": \"Капіяваць\", \"days\": \"дзён\", \"down\": \"Спампоўка\", \"download\": \"Спампаваць\", \"expired\": \"Тэрмін скончыўся\", \"expiry\": \"Дзейнічае да\", \"langQ\": \"Пошук\", \"langT\": \"Мова\", \"left\": \"засталося\", \"never\": \"Бестэрмінова\", \"none\": \"Няма актыўных канфігурацый.\", \"of\": \"з\", \"paused\": \"Прыпынена\", \"qr\": \"QR\", \"sni\": \"Разблакоўшчык гульняў\", \"sniAct\": \"Актываваць\", \"sniDNS\": \"DNS\", \"sniHint\": \"Для гульняў і сайтаў, якія адмаўляюць іранскім адрасам, без VPN. Выключыце VPN, націсніце «Актываваць», потым укажыце гэты адрас як DNS на тэлефоне або кансолі. Актывуйце зноў кожны раз, калі мяняецца ваш інтэрнэт.\", \"sub\": \"Спасылка на падпіску\", \"subAlt\": \"Іншыя адрасы гэтай падпіскі (калі спасылка вышэй не адкрываецца):\", \"subHint\": \"Дадайце гэту спасылку ў праграму, і ўсе канфігурацыі будуць абнаўляцца самі.\", \"theme\": \"Цёмная / Светлая\", \"title\": \"Падпіска\", \"today\": \"сёння\", \"traffic\": \"Трафік вычарпаны\", \"unlimited\": \"Без абмежаванняў\", \"up\": \"Запампоўка\", \"used\": \"Выкарыстана\", \"wg\": \"WireGuard\", \"wgFile\": \"Спампаваць файл\", \"wgHint\": \"Імпартуйце файл у афіцыйную праграму WireGuard або адсканіруйце QR.\"}, \"en\": {\"active\": \"Active\", \"add\": \"Add to app\", \"apps\": \"Apps\", \"configs\": \"Configs\", \"copied\": \"Copied\", \"copy\": \"Copy\", \"days\": \"days\", \"down\": \"Download\", \"download\": \"Download\", \"expired\": \"Expired\", \"expiry\": \"Expires\", \"langQ\": \"Search\", \"langT\": \"Language\", \"left\": \"left\", \"never\": \"No expiry date\", \"none\": \"No active configs.\", \"of\": \"of\", \"paused\": \"Paused\", \"qr\": \"QR\", \"sni\": \"Game unblocker\", \"sniAct\": \"Activate\", \"sniDNS\": \"DNS\", \"sniHint\": \"For games and sites that refuse Iranian addresses, with no VPN. Turn the VPN off, press Activate, then set your phone's or console's DNS to this address. Activate again whenever your internet changes.\", \"sub\": \"Subscription link\", \"subAlt\": \"Other addresses for the same subscription (use one if the link above does not open):\", \"subHint\": \"Add this link to your app so every config updates by itself.\", \"theme\": \"Dark / Light\", \"title\": \"Subscription\", \"today\": \"today\", \"traffic\": \"Data used up\", \"unlimited\": \"Unlimited\", \"up\": \"Upload\", \"used\": \"Used\", \"wg\": \"WireGuard\", \"wgFile\": \"Download file\", \"wgHint\": \"Import the file into the official WireGuard app, or scan the QR.\"}, \"es\": {\"active\": \"Activa\", \"add\": \"Añadir a la app\", \"apps\": \"Apps\", \"configs\": \"Configuraciones\", \"copied\": \"Copiado\", \"copy\": \"Copiar\", \"days\": \"días\", \"down\": \"Descarga\", \"download\": \"Descargar\", \"expired\": \"Vencida\", \"expiry\": \"Vence\", \"langQ\": \"Buscar\", \"langT\": \"Idioma\", \"left\": \"restante\", \"never\": \"Sin fecha de vencimiento\", \"none\": \"No hay configuraciones activas.\", \"of\": \"de\", \"paused\": \"En pausa\", \"qr\": \"QR\", \"sni\": \"Desbloqueador de juegos\", \"sniAct\": \"Activar\", \"sniDNS\": \"DNS\", \"sniHint\": \"Para juegos y sitios que rechazan direcciones iraníes, sin VPN. Desactive la VPN, pulse Activar y luego configure el DNS de su teléfono o consola con esta dirección. Vuelva a activar cada vez que cambie su conexión a internet.\", \"sub\": \"Enlace de suscripción\", \"subAlt\": \"Otras direcciones de la misma suscripción (usa una si el enlace de arriba no abre):\", \"subHint\": \"Añada este enlace a su app para que todas las configuraciones se actualicen solas.\", \"theme\": \"Oscuro / Claro\", \"title\": \"Suscripción\", \"today\": \"hoy\", \"traffic\": \"Datos agotados\", \"unlimited\": \"Ilimitado\", \"up\": \"Subida\", \"used\": \"Usado\", \"wg\": \"WireGuard\", \"wgFile\": \"Descargar archivo\", \"wgHint\": \"Importe el archivo en la app oficial de WireGuard o escanee el QR.\"}, \"fa\": {\"active\": \"فعال\", \"add\": \"افزودن به برنامه\", \"apps\": \"برنامه‌ها\", \"configs\": \"کانفیگ‌ها\", \"copied\": \"کپی شد\", \"copy\": \"کپی\", \"days\": \"روز\", \"down\": \"دانلود\", \"download\": \"دانلود\", \"expired\": \"منقضی شده\", \"expiry\": \"انقضا\", \"langQ\": \"جستجو\", \"langT\": \"زبان\", \"left\": \"باقی‌مانده\", \"never\": \"بدون تاریخ انقضا\", \"none\": \"کانفیگ فعالی وجود ندارد.\", \"of\": \"از\", \"paused\": \"متوقف\", \"qr\": \"QR\", \"sni\": \"تحریم‌شکن بازی‌ها\", \"sniAct\": \"فعال‌سازی\", \"sniDNS\": \"دی‌ان‌اس\", \"sniHint\": \"برای بازی‌ها و سایت‌هایی که آی‌پی ایران را راه نمی‌دهند، بدون فیلترشکن. اول فیلترشکن را خاموش کنید و دکمه‌ی فعال‌سازی را بزنید، بعد دی‌ان‌اس گوشی یا کنسول را روی همین آدرس بگذارید. با عوض شدن اینترنت دوباره فعال کنید.\", \"sub\": \"لینک اشتراک\", \"subAlt\": \"آدرس‌های دیگر همین اشتراک (اگر لینک بالا باز نشد از یکی از این‌ها استفاده کنید):\", \"subHint\": \"این لینک را در برنامه اضافه کنید تا همه‌ی کانفیگ‌ها خودکار به‌روز شوند.\", \"theme\": \"تاریک / روشن\", \"title\": \"اشتراک\", \"today\": \"امروز\", \"traffic\": \"حجم تمام شده\", \"unlimited\": \"نامحدود\", \"up\": \"آپلود\", \"used\": \"مصرف شده\", \"wg\": \"وایرگارد\", \"wgFile\": \"دانلود فایل\", \"wgHint\": \"فایل را در برنامه‌ی رسمی WireGuard وارد کنید یا QR را اسکن کنید.\"}, \"ko\": {\"active\": \"활성\", \"add\": \"앱에 추가\", \"apps\": \"앱\", \"configs\": \"설정\", \"copied\": \"복사됨\", \"copy\": \"복사\", \"days\": \"일\", \"down\": \"다운로드\", \"download\": \"다운로드\", \"expired\": \"만료됨\", \"expiry\": \"만료일\", \"langQ\": \"검색\", \"langT\": \"언어\", \"left\": \"남음\", \"never\": \"만료일 없음\", \"none\": \"활성 설정이 없습니다.\", \"of\": \"/\", \"paused\": \"일시 중지됨\", \"qr\": \"QR\", \"sni\": \"게임 차단 해제\", \"sniAct\": \"활성화\", \"sniDNS\": \"DNS\", \"sniHint\": \"이란 주소를 거부하는 게임과 사이트를 VPN 없이 이용하기 위한 기능입니다. VPN을 끄고 활성화를 누른 다음, 휴대폰이나 콘솔의 DNS를 이 주소로 설정하세요. 인터넷 연결이 바뀔 때마다 다시 활성화하세요.\", \"sub\": \"구독 링크\", \"subAlt\": \"같은 구독의 다른 주소 (위 링크가 열리지 않으면 사용):\", \"subHint\": \"이 링크를 앱에 추가하면 모든 설정이 자동으로 업데이트됩니다.\", \"theme\": \"다크 / 라이트\", \"title\": \"구독\", \"today\": \"오늘\", \"traffic\": \"데이터 소진\", \"unlimited\": \"무제한\", \"up\": \"업로드\", \"used\": \"사용량\", \"wg\": \"WireGuard\", \"wgFile\": \"파일 다운로드\", \"wgHint\": \"공식 WireGuard 앱에서 파일을 가져오거나 QR을 스캔하세요.\"}, \"my\": {\"active\": \"အသက်ဝင်နေသည်\", \"add\": \"အက်ပ်ထဲ ထည့်ရန်\", \"apps\": \"အက်ပ်များ\", \"configs\": \"Config များ\", \"copied\": \"ကူးပြီး\", \"copy\": \"ကူးရန်\", \"days\": \"ရက်\", \"down\": \"ဒေါင်းလုဒ်\", \"download\": \"ဒေါင်းလုဒ်\", \"expired\": \"သက်တမ်းကုန်\", \"expiry\": \"သက်တမ်းကုန်ရက်\", \"langQ\": \"ရှာရန်\", \"langT\": \"ဘာသာစကား\", \"left\": \"ကျန်\", \"never\": \"သက်တမ်းကုန်ရက် မရှိ\", \"none\": \"အသက်ဝင်နေသော config မရှိပါ။\", \"of\": \"/\", \"paused\": \"ခဏရပ်ထား\", \"qr\": \"QR\", \"sni\": \"ဂိမ်း ပိတ်ဆို့မှုဖြေ\", \"sniAct\": \"Activate\", \"sniDNS\": \"DNS\", \"sniHint\": \"အီရန်လိပ်စာများကို လက်မခံသော ဂိမ်းများနှင့် ဆိုက်များအတွက်၊ VPN မလိုပါ။ VPN ကို ပိတ်ပြီး Activate ကို နှိပ်ကာ ဖုန်း သို့မဟုတ် ဂိမ်းစက်၏ DNS ကို ဤလိပ်စာသို့ သတ်မှတ်ပါ။ အင်တာနက် ပြောင်းတိုင်း ပြန် Activate လုပ်ပါ။\", \"sub\": \"Subscription လင့်ခ်\", \"subAlt\": \"တူညီသော subscription ၏ အခြားလိပ်စာများ (အပေါ်ရှိ link မဖွင့်ပါက တစ်ခုကို သုံးပါ):\", \"subHint\": \"Config အားလုံး အလိုအလျောက် အပ်ဒိတ်ဖြစ်စေရန် ဤလင့်ခ်ကို သင့်အက်ပ်ထဲ ထည့်ပါ။\", \"theme\": \"အမှောင် / အလင်း\", \"title\": \"Subscription\", \"today\": \"ယနေ့\", \"traffic\": \"ဒေတာ ကုန်သွားပြီ\", \"unlimited\": \"အကန့်အသတ်မဲ့\", \"up\": \"အပ်လုဒ်\", \"used\": \"သုံးပြီး\", \"wg\": \"WireGuard\", \"wgFile\": \"ဖိုင် ဒေါင်းလုဒ်\", \"wgHint\": \"ဖိုင်ကို တရားဝင် WireGuard အက်ပ်ထဲ import လုပ်ပါ၊ သို့မဟုတ် QR ကို စကင်ဖတ်ပါ။\"}, \"ru\": {\"active\": \"Активна\", \"add\": \"Добавить в приложение\", \"apps\": \"Приложения\", \"configs\": \"Конфигурации\", \"copied\": \"Скопировано\", \"copy\": \"Копировать\", \"days\": \"дн.\", \"down\": \"Загрузка\", \"download\": \"Скачать\", \"expired\": \"Истекла\", \"expiry\": \"Истекает\", \"langQ\": \"Поиск\", \"langT\": \"Язык\", \"left\": \"осталось\", \"never\": \"Бессрочно\", \"none\": \"Нет активных конфигураций.\", \"of\": \"из\", \"paused\": \"Приостановлена\", \"qr\": \"QR\", \"sni\": \"Разблокировщик игр\", \"sniAct\": \"Активировать\", \"sniDNS\": \"DNS\", \"sniHint\": \"Для игр и сайтов, которые не принимают иранские адреса, без VPN. Выключите VPN, нажмите «Активировать», затем укажите этот адрес в DNS телефона или консоли. Активируйте заново при каждой смене интернета.\", \"sub\": \"Ссылка подписки\", \"subAlt\": \"Другие адреса этой подписки (если ссылка выше не открывается):\", \"subHint\": \"Добавьте эту ссылку в приложение, чтобы все конфигурации обновлялись автоматически.\", \"theme\": \"Тёмная / Светлая\", \"title\": \"Подписка\", \"today\": \"сегодня\", \"traffic\": \"Трафик исчерпан\", \"unlimited\": \"Без ограничений\", \"up\": \"Отдача\", \"used\": \"Использовано\", \"wg\": \"WireGuard\", \"wgFile\": \"Скачать файл\", \"wgHint\": \"Импортируйте файл в официальное приложение WireGuard или отсканируйте QR.\"}, \"ti\": {\"active\": \"ንቑሕ\", \"add\": \"ናብ ኣፕ ወስኽ\", \"apps\": \"ኣፕታት\", \"configs\": \"ኮንፊግታት\", \"copied\": \"ተቐዲሑ\", \"copy\": \"ቅዳሕ\", \"days\": \"መዓልቲ\", \"down\": \"ምውራድ\", \"download\": \"ኣውርድ\", \"expired\": \"ግዜኡ ሓሊፉ\", \"expiry\": \"ዝውዳእሉ\", \"langQ\": \"ድለ\", \"langT\": \"ቋንቋ\", \"left\": \"ተሪፉ\", \"never\": \"ዕለት ውድቀት የብሉን\", \"none\": \"ንቑሕ ኮንፊግ የለን።\", \"of\": \"ካብ\", \"paused\": \"ተኣጊዱ\", \"qr\": \"QR\", \"sni\": \"ከፋቲ ጸወታታት\", \"sniAct\": \"ኣንቅሕ\", \"sniDNS\": \"DNS\", \"sniHint\": \"ንጸወታታትን ሳይታትን ኣድራሻታት ኢራን ዝነጽጉ፣ ብዘይ VPN። VPN ኣጥፊእካ ኣንቅሕ ጸቐጥ፣ ድሕሪኡ DNS ተሌፎንካ ወይ ኮንሶልካ ናብዚ ኣድራሻ ኣቐምጦ። ኢንተርነትካ ምስ ዝቕየር ዳግም ኣንቅሕ።\", \"sub\": \"ሊንክ ምዝገባ\", \"subAlt\": \"ካልኦት ኣድራሻታት ናይ ተመሳሳሊ ምዝገባ (እቲ ላዕሊ ዘሎ መላግቦ እንተዘይተኸፊቱ ሓደ ተጠቐሙ):\", \"subHint\": \"ኩሉ ኮንፊግ ባዕሉ ምእንቲ ክሕደስ፣ ነዚ ሊንክ ናብ ኣፕካ ወስኾ።\", \"theme\": \"ጸልማት / ብርሃን\", \"title\": \"ምዝገባ\", \"today\": \"ሎሚ\", \"traffic\": \"ዳታ ተወዲኡ\", \"unlimited\": \"ደረት ዘይብሉ\", \"up\": \"ምልኣኽ\", \"used\": \"ዝተጠቐምካዮ\", \"wg\": \"WireGuard\", \"wgFile\": \"ፋይል ኣውርድ\", \"wgHint\": \"ፋይል ናብ ወግዓዊ ኣፕ WireGuard ኣእቱ፣ ወይ QR ስካን ግበር።\"}, \"tk\": {\"active\": \"Işjeň\", \"add\": \"Programma goş\", \"apps\": \"Programmalar\", \"configs\": \"Konfigler\", \"copied\": \"Göçürildi\", \"copy\": \"Göçür\", \"days\": \"gün\", \"down\": \"Alnan\", \"download\": \"Ýükläp al\", \"expired\": \"Möhleti geçdi\", \"expiry\": \"Möhleti\", \"langQ\": \"Gözleg\", \"langT\": \"Dil\", \"left\": \"galdy\", \"never\": \"Möhletsiz\", \"none\": \"Işjeň konfig ýok.\", \"of\": \"/\", \"paused\": \"Togtadyldy\", \"qr\": \"QR\", \"sni\": \"Oýun petik açyjysy\", \"sniAct\": \"Işjeňleşdir\", \"sniDNS\": \"DNS\", \"sniHint\": \"Eýran salgylaryny kabul etmeýän oýunlar we saýtlar üçin, VPN-siz. VPN-i öçüriň, Işjeňleşdir basyň, soňra telefonyňyzyň ýa-da konsolyňyzyň DNS-ini şu salga sazlaň. Internetiňiz üýtgände ýene işjeňleşdiriň.\", \"sub\": \"Abuna baglanyşygy\", \"subAlt\": \"Şol bir abunanyň beýleki salgylary (ýokardaky salgy açylmasa birini ulanyň):\", \"subHint\": \"Ähli konfigler özbaşdak täzelener ýaly bu baglanyşygy programmaňyza goşuň.\", \"theme\": \"Garaňky / Ýagty\", \"title\": \"Abuna\", \"today\": \"şu gün\", \"traffic\": \"Trafik gutardy\", \"unlimited\": \"Çäksiz\", \"up\": \"Iberilen\", \"used\": \"Ulanylan\", \"wg\": \"WireGuard\", \"wgFile\": \"Faýly ýükläp al\", \"wgHint\": \"Faýly resmi WireGuard programmasyna import ediň ýa-da QR-y skanirläň.\"}, \"tr\": {\"active\": \"Etkin\", \"add\": \"Uygulamaya ekle\", \"apps\": \"Uygulamalar\", \"configs\": \"Yapılandırmalar\", \"copied\": \"Kopyalandı\", \"copy\": \"Kopyala\", \"days\": \"gün\", \"down\": \"İndirme\", \"download\": \"İndir\", \"expired\": \"Süresi doldu\", \"expiry\": \"Bitiş tarihi\", \"langQ\": \"Ara\", \"langT\": \"Dil\", \"left\": \"kaldı\", \"never\": \"Süresiz\", \"none\": \"Etkin yapılandırma yok.\", \"of\": \"/\", \"paused\": \"Duraklatıldı\", \"qr\": \"QR\", \"sni\": \"Oyun engel aşıcı\", \"sniAct\": \"Etkinleştir\", \"sniDNS\": \"DNS\", \"sniHint\": \"VPN olmadan, İran adreslerini reddeden oyunlar ve siteler için. VPN'i kapatın, Etkinleştir'e basın, ardından telefonunuzun veya konsolunuzun DNS'ini bu adrese ayarlayın. İnternetiniz her değiştiğinde yeniden etkinleştirin.\", \"sub\": \"Abonelik bağlantısı\", \"subAlt\": \"Aynı aboneliğin diğer adresleri (yukarıdaki bağlantı açılmazsa birini kullanın):\", \"subHint\": \"Tüm yapılandırmaların kendiliğinden güncellenmesi için bu bağlantıyı uygulamanıza ekleyin.\", \"theme\": \"Koyu / Açık\", \"title\": \"Abonelik\", \"today\": \"bugün\", \"traffic\": \"Trafik bitti\", \"unlimited\": \"Sınırsız\", \"up\": \"Yükleme\", \"used\": \"Kullanılan\", \"wg\": \"WireGuard\", \"wgFile\": \"Dosyayı indir\", \"wgHint\": \"Dosyayı resmî WireGuard uygulamasına aktarın veya QR'ı tarayın.\"}, \"ur\": {\"active\": \"فعال\", \"add\": \"ایپ میں شامل کریں\", \"apps\": \"ایپس\", \"configs\": \"کنفیگز\", \"copied\": \"کاپی ہو گیا\", \"copy\": \"کاپی\", \"days\": \"دن\", \"down\": \"ڈاؤن لوڈ\", \"download\": \"ڈاؤن لوڈ\", \"expired\": \"میعاد ختم\", \"expiry\": \"میعاد\", \"langQ\": \"تلاش\", \"langT\": \"زبان\", \"left\": \"باقی\", \"never\": \"کوئی میعاد نہیں\", \"none\": \"کوئی فعال کنفیگ نہیں۔\", \"of\": \"میں سے\", \"paused\": \"معطل\", \"qr\": \"QR\", \"sni\": \"گیم ان بلاکر\", \"sniAct\": \"فعال کریں\", \"sniDNS\": \"DNS\", \"sniHint\": \"ان گیمز اور سائٹس کے لیے جو ایرانی پتوں کو قبول نہیں کرتیں، VPN کے بغیر۔ VPN بند کریں، \\\"فعال کریں\\\" دبائیں، پھر اپنے فون یا کنسول کا DNS اس پتے پر سیٹ کریں۔ جب بھی آپ کا انٹرنیٹ بدلے، دوبارہ فعال کریں۔\", \"sub\": \"سبسکرپشن لنک\", \"subAlt\": \"اسی سبسکرپشن کے دوسرے پتے (اگر اوپر والا لنک نہ کھلے تو ان میں سے ایک استعمال کریں):\", \"subHint\": \"یہ لنک اپنی ایپ میں شامل کریں تاکہ تمام کنفیگز خود بخود اپڈیٹ ہوں۔\", \"theme\": \"ڈارک / لائٹ\", \"title\": \"سبسکرپشن\", \"today\": \"آج\", \"traffic\": \"ڈیٹا ختم\", \"unlimited\": \"لامحدود\", \"up\": \"اپ لوڈ\", \"used\": \"استعمال شدہ\", \"wg\": \"WireGuard\", \"wgFile\": \"فائل ڈاؤن لوڈ کریں\", \"wgHint\": \"فائل کو WireGuard کی آفیشل ایپ میں امپورٹ کریں، یا QR اسکین کریں۔\"}, \"vi\": {\"active\": \"Đang hoạt động\", \"add\": \"Thêm vào ứng dụng\", \"apps\": \"Ứng dụng\", \"configs\": \"Cấu hình\", \"copied\": \"Đã sao chép\", \"copy\": \"Sao chép\", \"days\": \"ngày\", \"down\": \"Tải xuống\", \"download\": \"Tải xuống\", \"expired\": \"Đã hết hạn\", \"expiry\": \"Hết hạn\", \"langQ\": \"Tìm kiếm\", \"langT\": \"Ngôn ngữ\", \"left\": \"còn lại\", \"never\": \"Không có ngày hết hạn\", \"none\": \"Không có cấu hình nào đang hoạt động.\", \"of\": \"trên\", \"paused\": \"Tạm dừng\", \"qr\": \"QR\", \"sni\": \"Mở chặn game\", \"sniAct\": \"Kích hoạt\", \"sniDNS\": \"DNS\", \"sniHint\": \"Dành cho game và trang web từ chối địa chỉ Iran, không cần VPN. Tắt VPN, nhấn Kích hoạt, rồi đặt DNS của điện thoại hoặc máy chơi game thành địa chỉ này. Hãy kích hoạt lại mỗi khi kết nối internet thay đổi.\", \"sub\": \"Liên kết đăng ký\", \"subAlt\": \"Các địa chỉ khác của cùng gói đăng ký (dùng nếu liên kết trên không mở được):\", \"subHint\": \"Thêm liên kết này vào ứng dụng để mọi cấu hình tự cập nhật.\", \"theme\": \"Tối / Sáng\", \"title\": \"Gói đăng ký\", \"today\": \"hôm nay\", \"traffic\": \"Đã hết dữ liệu\", \"unlimited\": \"Không giới hạn\", \"up\": \"Tải lên\", \"used\": \"Đã dùng\", \"wg\": \"WireGuard\", \"wgFile\": \"Tải tệp\", \"wgHint\": \"Nhập tệp vào ứng dụng WireGuard chính thức, hoặc quét mã QR.\"}, \"zh\": {\"active\": \"有效\", \"add\": \"添加到应用\", \"apps\": \"应用\", \"configs\": \"配置\", \"copied\": \"已复制\", \"copy\": \"复制\", \"days\": \"天\", \"down\": \"下载\", \"download\": \"下载\", \"expired\": \"已过期\", \"expiry\": \"到期时间\", \"langQ\": \"搜索\", \"langT\": \"语言\", \"left\": \"剩余\", \"never\": \"无到期日\", \"none\": \"没有有效的配置。\", \"of\": \"/\", \"paused\": \"已暂停\", \"qr\": \"QR\", \"sni\": \"游戏解锁\", \"sniAct\": \"激活\", \"sniDNS\": \"DNS\", \"sniHint\": \"适用于拒绝伊朗地址的游戏和网站，无需 VPN。请关闭 VPN，点击“激活”，然后将手机或游戏机的 DNS 设为此地址。每当网络发生变化时，请重新激活。\", \"sub\": \"订阅链接\", \"subAlt\": \"同一订阅的其他地址（上面的链接打不开时使用）：\", \"subHint\": \"将此链接添加到应用中，所有配置都会自动更新。\", \"theme\": \"深色 / 浅色\", \"title\": \"订阅\", \"today\": \"今天\", \"traffic\": \"流量已用完\", \"unlimited\": \"不限\", \"up\": \"上传\", \"used\": \"已用\", \"wg\": \"WireGuard\", \"wgFile\": \"下载文件\", \"wgHint\": \"将文件导入官方 WireGuard 应用，或扫描 QR。\"}}"
+ 
+ const i18nAct = "{\"am\": {\"badMsg\": \"ይህ የማግበሪያ ሊንክ ልክ አይደለም፣ ወይም ምዝገባዎ ንቁ አይደለም።\", \"badTitle\": \"ልክ ያልሆነ ሊንክ\", \"okHint\": \"ኢንተርኔትዎ ወይም ሲም ካርድዎ በተቀየረ ቁጥር ወይም ጊዜው ሲያልቅ ይህን ሊንክ እንደገና ይክፈቱ።\", \"okMsg\": \"ይህ የኢንተርኔት ግንኙነት ለ{h} ሰዓታት ንቁ ነው። የስልክዎን ወይም የኮንሶልዎን DNS ወደዚህ አድራሻ ያዘጋጁ፦\", \"okTitle\": \"ነቅቷል\"}, \"ar\": {\"badMsg\": \"رابط التفعيل هذا غير صالح، أو أن اشتراكك غير نشط.\", \"badTitle\": \"رابط غير صالح\", \"okHint\": \"افتح هذا الرابط مجددًا كلما تغيّر اتصالك بالإنترنت أو شريحة SIM، أو عند انتهاء المدة.\", \"okMsg\": \"اتصال الإنترنت هذا مفعّل لمدة {h} ساعة. اضبط DNS هاتفك أو جهاز الألعاب على هذا العنوان:\", \"okTitle\": \"تم التفعيل\"}, \"be\": {\"badMsg\": \"Гэта спасылка для актывацыі несапраўдная, або ваша падпіска не актыўная.\", \"badTitle\": \"Несапраўдная спасылка\", \"okHint\": \"Адкрыйце гэту спасылку зноў, калі зменіцца ваш інтэрнэт або SIM-картка ці калі скончыцца час.\", \"okMsg\": \"Гэта інтэрнэт-злучэнне актыўнае на {h} гадз. Укажыце гэты адрас як DNS на тэлефоне або кансолі:\", \"okTitle\": \"Актывавана\"}, \"en\": {\"badMsg\": \"This activation link is not valid, or your subscription is not active.\", \"badTitle\": \"Invalid link\", \"okHint\": \"Open this link again whenever your internet or SIM card changes, or when the time runs out.\", \"okMsg\": \"This internet connection is active for {h} hours. Set your phone's or console's DNS to this address:\", \"okTitle\": \"Activated\"}, \"es\": {\"badMsg\": \"Este enlace de activación no es válido o su suscripción no está activa.\", \"badTitle\": \"Enlace no válido\", \"okHint\": \"Vuelva a abrir este enlace cada vez que cambie su conexión a internet o su tarjeta SIM, o cuando se agote el tiempo.\", \"okMsg\": \"Esta conexión a internet está activa durante {h} horas. Configure el DNS de su teléfono o consola con esta dirección:\", \"okTitle\": \"Activado\"}, \"fa\": {\"badMsg\": \"این لینک فعال‌سازی معتبر نیست یا اشتراک شما فعال نیست.\", \"badTitle\": \"لینک معتبر نیست\", \"okHint\": \"هر وقت اینترنت یا سیم‌کارت عوض شد، یا زمانش تمام شد، دوباره همین لینک را باز کنید.\", \"okMsg\": \"این اینترنت برای {h} ساعت فعال شد. دی‌ان‌اس گوشی یا کنسول را روی این آدرس بگذارید:\", \"okTitle\": \"فعال شد\"}, \"ko\": {\"badMsg\": \"이 활성화 링크가 유효하지 않거나 구독이 활성 상태가 아닙니다.\", \"badTitle\": \"잘못된 링크\", \"okHint\": \"인터넷 연결이나 SIM 카드가 바뀌거나 시간이 만료되면 이 링크를 다시 여세요.\", \"okMsg\": \"이 인터넷 연결은 {h}시간 동안 활성화됩니다. 휴대폰이나 콘솔의 DNS를 다음 주소로 설정하세요:\", \"okTitle\": \"활성화됨\"}, \"my\": {\"badMsg\": \"ဤ activation လင့်ခ် မမှန်ကန်ပါ၊ သို့မဟုတ် သင့် subscription အသက်မဝင်ပါ။\", \"badTitle\": \"လင့်ခ် မမှန်ကန်ပါ\", \"okHint\": \"အင်တာနက် သို့မဟုတ် SIM ကတ် ပြောင်းတိုင်း၊ သို့မဟုတ် အချိန်ကုန်သွားသည့်အခါ ဤလင့်ခ်ကို ပြန်ဖွင့်ပါ။\", \"okMsg\": \"ဤအင်တာနက်ချိတ်ဆက်မှုသည် {h} နာရီ အသက်ဝင်နေမည်။ ဖုန်း သို့မဟုတ် ဂိမ်းစက်၏ DNS ကို ဤလိပ်စာသို့ သတ်မှတ်ပါ-\", \"okTitle\": \"Activate လုပ်ပြီး\"}, \"ru\": {\"badMsg\": \"Эта ссылка активации недействительна, или ваша подписка неактивна.\", \"badTitle\": \"Недействительная ссылка\", \"okHint\": \"Откройте эту ссылку снова при смене интернета или SIM-карты, а также когда время истечёт.\", \"okMsg\": \"Это интернет-подключение активно на {h} ч. Укажите этот адрес в DNS телефона или консоли:\", \"okTitle\": \"Активировано\"}, \"ti\": {\"badMsg\": \"እዚ ሊንክ ምንቃሕ ቅቡል ኣይኮነን፣ ወይ ምዝገባኻ ንቑሕ ኣይኮነን።\", \"badTitle\": \"ዘይቅቡል ሊንክ\", \"okHint\": \"ኢንተርነትካ ወይ SIM ካርድካ ምስ ዝቕየር፣ ወይ ግዜ ምስ ዝውዳእ፣ ነዚ ሊንክ ደጊምካ ክፈቶ።\", \"okMsg\": \"እዚ ምትእስሳር ኢንተርነት ን{h} ሰዓታት ንቑሕ እዩ። DNS ተሌፎንካ ወይ ኮንሶልካ ናብዚ ኣድራሻ ኣቐምጦ፦\", \"okTitle\": \"ነቒሑ\"}, \"tk\": {\"badMsg\": \"Bu işjeňleşdiriş baglanyşygy nädogry ýa-da abunaňyz işjeň däl.\", \"badTitle\": \"Nädogry baglanyşyk\", \"okHint\": \"Internetiňiz ýa-da SIM kartyňyz üýtgände ýa-da wagt gutaranda bu baglanyşygy ýene açyň.\", \"okMsg\": \"Bu internet birikmesi {h} sagat işjeň. Telefonyňyzyň ýa-da konsolyňyzyň DNS-ini şu salga sazlaň:\", \"okTitle\": \"Işjeňleşdirildi\"}, \"tr\": {\"badMsg\": \"Bu etkinleştirme bağlantısı geçerli değil veya aboneliğiniz etkin değil.\", \"badTitle\": \"Geçersiz bağlantı\", \"okHint\": \"İnternetiniz veya SIM kartınız değiştiğinde ya da süre dolduğunda bu bağlantıyı yeniden açın.\", \"okMsg\": \"Bu internet bağlantısı {h} saat boyunca etkin. Telefonunuzun veya konsolunuzun DNS'ini şu adrese ayarlayın:\", \"okTitle\": \"Etkinleştirildi\"}, \"ur\": {\"badMsg\": \"یہ ایکٹیویشن لنک درست نہیں، یا آپ کی سبسکرپشن فعال نہیں۔\", \"badTitle\": \"غلط لنک\", \"okHint\": \"جب بھی آپ کا انٹرنیٹ یا SIM کارڈ بدلے، یا وقت ختم ہو جائے، یہ لنک دوبارہ کھولیں۔\", \"okMsg\": \"یہ انٹرنیٹ کنکشن {h} گھنٹے کے لیے فعال ہے۔ اپنے فون یا کنسول کا DNS اس پتے پر سیٹ کریں:\", \"okTitle\": \"فعال ہو گیا\"}, \"vi\": {\"badMsg\": \"Liên kết kích hoạt này không hợp lệ, hoặc gói đăng ký của bạn không còn hoạt động.\", \"badTitle\": \"Liên kết không hợp lệ\", \"okHint\": \"Mở lại liên kết này mỗi khi internet hoặc SIM thay đổi, hoặc khi hết thời gian.\", \"okMsg\": \"Kết nối internet này đã được kích hoạt trong {h} giờ. Hãy đặt DNS của điện thoại hoặc máy chơi game thành địa chỉ này:\", \"okTitle\": \"Đã kích hoạt\"}, \"zh\": {\"badMsg\": \"此激活链接无效，或您的订阅未生效。\", \"badTitle\": \"链接无效\", \"okHint\": \"每当网络或 SIM 卡变更，或时间到期时，请重新打开此链接。\", \"okMsg\": \"此网络连接已激活 {h} 小时。请将手机或游戏机的 DNS 设为此地址：\", \"okTitle\": \"已激活\"}}"
+diff --git a/main.go b/main.go
+index e7c548e..4452027 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.22.0"
++var version = "0.23.0"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+@@ -84,6 +84,7 @@ func serve(dir string) {
+ 	go app.tunnelsOnStart()
+ 	speeds.open(dir)
+ 	go app.traffic.loop()
++	app.subListenApply()
+ 	cfg := app.store.Cfg
+ 	srv := &http.Server{Addr: cfg.Listen, ReadHeaderTimeout: 10 * time.Second}
+ 	if cfg.CertFile != "" && cfg.KeyFile != "" {
+diff --git a/state.go b/state.go
+index d0337e9..7bc441c 100644
+--- a/state.go
++++ b/state.go
+@@ -44,6 +44,11 @@ type PanelConfig struct {
+ 	Managed    bool   `json:"managed"` // certificate issued and renewed by XRay One
+ 	AcmeEmail  string `json:"acmeEmail"`
+ 	LiveOff    bool   `json:"liveOff,omitempty"` // no live per-inbound/client speed reads
++	// subscription mirrors (submirror.go): more addresses shown with each
++	// subscription, and a subscription-only listener (for Cloudflare)
++	SubExtra  string `json:"subExtra,omitempty"`  // comma-separated base addresses
++	SubListen string `json:"subListen,omitempty"` // ":2053"
++	SubCFOnly bool   `json:"subCFOnly,omitempty"` // that listener answers Cloudflare's addresses only
+ }
+ 
+ type Store struct {
+diff --git a/submirror.go b/submirror.go
+new file mode 100644
+index 0000000..c88825f
+--- /dev/null
++++ b/submirror.go
+@@ -0,0 +1,635 @@
++package main
++
++// Subscription mirror (0.23.0).
++//
++// A middle server inside the country can serve the subscription links of the
++// main panel under its own domain: `https://sub.example.ir:2096/sub/<token>`.
++// The agent opens a small HTTPS listener that answers only /sub/<token>, and
++// fetches each answer from the panel through the tunnel, so the panel's own
++// domain or IP being filtered does not matter. The last good answer of each
++// link is kept, and served while the tunnel is down.
++//
++// Set it up from the middle server's SSH menu (`xray-one`, option 6): it asks
++// for the domain and port, gets a Let's Encrypt certificate, and the panel
++// learns the mirror address from the next heartbeat.
++//
++// The panel side can also open a listener that answers only /sub/ (for a
++// Cloudflare proxied subdomain): Settings → subListen, subCFOnly.
++
++import (
++	"bytes"
++	"context"
++	"crypto/tls"
++	"crypto/x509"
++	"encoding/pem"
++	"errors"
++	"fmt"
++	"io"
++	"log"
++	"net"
++	"net/http"
++	"net/url"
++	"os"
++	"path/filepath"
++	"regexp"
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++)
++
++const subMirrorDefPort = 2096
++
++// headers carried from the panel's answer to the app or browser
++var subPassHeaders = []string{"Content-Type", "Cache-Control", "Content-Security-Policy", "Profile-Title",
++	"Profile-Update-Interval", "Subscription-Userinfo", "XO-Unblock", "XO-Unblock-Hours", "XO-Subs"}
++
++var subTokRe = regexp.MustCompile(`^[A-Za-z0-9_-]{6,128}$`)
++
++// one certificate request at a time on this server (port 80)
++var certMu sync.Mutex
++
++// subMirrorURL: the mirror's own base address ("" when off).
++func subMirrorURL(st agentState) string {
++	if st.SubDomain == "" {
++		return ""
++	}
++	p := st.SubPort
++	if p == 0 {
++		p = subMirrorDefPort
++	}
++	if p == 443 {
++		return "https://" + st.SubDomain
++	}
++	return "https://" + st.SubDomain + ":" + strconv.Itoa(p)
++}
++
++func subCertFiles(d string) (string, string) {
++	dir := filepath.Join(agentDir, "certs", d)
++	return filepath.Join(dir, "fullchain.pem"), filepath.Join(dir, "privkey.pem")
++}
++
++// certExpiry reads the end date of a PEM certificate file (0 when unreadable).
++func certEnd(f string) int64 {
++	b, err := os.ReadFile(f)
++	if err != nil {
++		return 0
++	}
++	blk, _ := pem.Decode(b)
++	if blk == nil {
++		return 0
++	}
++	c, err := x509.ParseCertificate(blk.Bytes)
++	if err != nil {
++		return 0
++	}
++	return c.NotAfter.Unix()
++}
++
++// ---------- the agent's mirror ----------
++
++type subCached struct {
++	hdr  http.Header
++	body []byte
++	at   time.Time
++}
++
++type subMirror struct {
++	st      agentState
++	clients []*http.Client // forward path, then reverse path
++	mu      sync.Mutex
++	cache   map[string]subCached
++	hits    map[string][]time.Time // remote IP -> recent requests
++	bad     map[string]int         // remote IP -> unknown tokens this hour
++	badAt   time.Time
++}
++
++const (
++	subCacheKeep = 14 * 24 * time.Hour
++	subPerMin    = 30
++	subBadMax    = 20
++)
++
++// startSubMirror runs the mirror for the life of the agent; it returns at
++// once when no domain is set.
++func startSubMirror(st agentState, clients ...*http.Client) {
++	if st.SubDomain == "" {
++		return
++	}
++	m := &subMirror{st: st, clients: clients, cache: map[string]subCached{}, hits: map[string][]time.Time{}, bad: map[string]int{}}
++	go m.renewLoop()
++	go func() {
++		for {
++			err := m.serve()
++			fmt.Println("subscription mirror:", err)
++			time.Sleep(30 * time.Second)
++		}
++	}()
++}
++
++func (m *subMirror) serve() error {
++	cf, kf := subCertFiles(m.st.SubDomain)
++	if _, err := os.Stat(cf); err != nil {
++		return fmt.Errorf("no certificate for %s yet (run `xray-one`, option 6)", m.st.SubDomain)
++	}
++	port := m.st.SubPort
++	if port == 0 {
++		port = subMirrorDefPort
++	}
++	r := &certReloader{certFile: cf, keyFile: kf}
++	srv := &http.Server{Addr: ":" + strconv.Itoa(port), Handler: m, ReadHeaderTimeout: 10 * time.Second,
++		ReadTimeout: 20 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second,
++		TLSConfig: &tls.Config{GetCertificate: r.Get, MinVersion: tls.VersionTLS12},
++		ErrorLog:  log.New(io.Discard, "", 0)}
++	fmt.Println("subscription mirror on", subMirrorURL(m.st))
++	return srv.ListenAndServeTLS("", "")
++}
++
++// renewLoop renews the mirror's certificate 30 days before it runs out.
++func (m *subMirror) renewLoop() {
++	for {
++		cf, _ := subCertFiles(m.st.SubDomain)
++		if exp := certEnd(cf); exp > 0 && time.Until(time.Unix(exp, 0)) < 30*24*time.Hour {
++			if _, err := obtainCertAgent(m.st.SubDomain); err != nil {
++				fmt.Println("subscription mirror certificate:", err)
++			}
++		}
++		time.Sleep(12 * time.Hour)
++	}
++}
++
++func remoteIP(r *http.Request) string {
++	h, _, err := net.SplitHostPort(r.RemoteAddr)
++	if err != nil {
++		return r.RemoteAddr
++	}
++	return h
++}
++
++// allow: at most subPerMin requests a minute per address, and an address
++// that asked for many unknown links is turned away for the hour.
++func (m *subMirror) allow(ip string) bool {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	now := time.Now()
++	if now.Sub(m.badAt) > time.Hour {
++		m.bad, m.badAt = map[string]int{}, now
++	}
++	if m.bad[ip] >= subBadMax {
++		return false
++	}
++	l := m.hits[ip]
++	k := 0
++	for _, t := range l {
++		if now.Sub(t) < time.Minute {
++			l[k] = t
++			k++
++		}
++	}
++	l = l[:k]
++	if len(l) >= subPerMin {
++		m.hits[ip] = l
++		return false
++	}
++	m.hits[ip] = append(l, now)
++	if len(m.hits) > 5000 { // forget idle addresses
++		for a, v := range m.hits {
++			if len(v) == 0 || now.Sub(v[len(v)-1]) > time.Minute {
++				delete(m.hits, a)
++			}
++		}
++	}
++	return true
++}
++
++func (m *subMirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	w.Header().Set("Server", "nginx")
++	tok, ok := strings.CutPrefix(r.URL.Path, "/sub/")
++	if r.Method != http.MethodGet || !ok || !subTokRe.MatchString(tok) {
++		http.NotFound(w, r)
++		return
++	}
++	ip := remoteIP(r)
++	if !m.allow(ip) {
++		http.Error(w, "too many requests", http.StatusTooManyRequests)
++		return
++	}
++	page := wantsSubPage(r)
++	key := tok
++	if page {
++		key += "#page"
++	}
++	q := url.Values{}
++	if page {
++		q.Set("page", "1")
++	} else {
++		q.Set("raw", "1")
++	}
++	target := strings.TrimSuffix(m.st.Join.Panel, "/") + "/sub/" + tok + "?" + q.Encode()
++	var lastErr error
++	for _, c := range m.clients {
++		req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
++		req.Header.Set("User-Agent", r.UserAgent())
++		req.Header.Set("Accept", r.Header.Get("Accept"))
++		req.Header.Set("Accept-Language", r.Header.Get("Accept-Language"))
++		req.Header.Set("X-Agent-ID", m.st.Join.ID)
++		req.Header.Set("X-Agent-Token", orDefault(m.st.Token, m.st.Join.Join))
++		req.Header.Set("X-XO-Mirror", subMirrorURL(m.st))
++		resp, err := c.Do(req)
++		if err != nil {
++			lastErr = err
++			continue
++		}
++		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
++		resp.Body.Close()
++		if err != nil {
++			lastErr = err
++			continue
++		}
++		switch {
++		case resp.StatusCode == http.StatusNotFound:
++			m.mu.Lock()
++			m.bad[ip]++
++			delete(m.cache, tok)
++			delete(m.cache, tok+"#page")
++			m.mu.Unlock()
++			http.NotFound(w, r)
++			return
++		case resp.StatusCode != http.StatusOK:
++			lastErr = fmt.Errorf("panel answered %d", resp.StatusCode)
++			continue
++		}
++		h := http.Header{}
++		for _, k := range subPassHeaders {
++			if v := resp.Header.Get(k); v != "" {
++				h.Set(k, v)
++			}
++		}
++		m.mu.Lock()
++		m.cache[key] = subCached{hdr: h, body: body, at: time.Now()}
++		m.mu.Unlock()
++		m.write(w, h, body)
++		return
++	}
++	m.mu.Lock()
++	c, ok := m.cache[key]
++	m.mu.Unlock()
++	if ok && time.Since(c.at) < subCacheKeep {
++		m.write(w, c.hdr, c.body)
++		return
++	}
++	fmt.Println("subscription mirror: panel unreachable:", lastErr)
++	http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
++}
++
++func (m *subMirror) write(w http.ResponseWriter, h http.Header, body []byte) {
++	for k, v := range h {
++		w.Header()[k] = v
++	}
++	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
++	_, _ = io.Copy(w, bytes.NewReader(body))
++}
++
++// ---------- SSH menu (middle server) ----------
++
++// agentSubMenu: menu option 6, turn the mirror on (domain + certificate) or off.
++func agentSubMenu() {
++	insts := agentInsts()
++	if len(insts) == 0 {
++		fmt.Println("Connect to a main server first (option 1).")
++		return
++	}
++	setAgentInst(insts[0])
++	st, err := loadAgent()
++	if err != nil {
++		fmt.Println("Error:", err)
++		return
++	}
++	if st.SubDomain != "" {
++		fmt.Println("Subscription mirror now:", subMirrorURL(st)+"/sub/…")
++		cf, _ := subCertFiles(st.SubDomain)
++		if exp := certEnd(cf); exp > 0 {
++			fmt.Println("Certificate valid until", time.Unix(exp, 0).Format("2006-01-02"))
++		}
++	} else {
++		fmt.Println("Subscription mirror: off.")
++		fmt.Println("Clients load their subscription from this server's domain; it is fetched from")
++		fmt.Println("the main panel through the tunnel. Point an A record (DNS only, not proxied)")
++		fmt.Println("for a subdomain to this server's IP first. Port 80 must be open for Let's Encrypt.")
++	}
++	d := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(ask("Domain (example sub.example.ir; \"off\" turns it off; Enter keeps it): "))), ".")
++	switch {
++	case d == "":
++		return
++	case d == "off":
++		st.SubDomain, st.SubPort = "", 0
++		if err := saveAgent(st); err != nil {
++			fmt.Println("Error:", err)
++			return
++		}
++		_, _ = run(30*time.Second, "systemctl", "restart", agentUnit)
++		fmt.Println("Subscription mirror turned off.")
++		return
++	case !hostRe.MatchString(d):
++		fmt.Println("This does not look like a domain.")
++		return
++	}
++	port := st.SubPort
++	if port == 0 {
++		port = subMirrorDefPort
++	}
++	if s := strings.TrimSpace(ask(fmt.Sprintf("HTTPS port [%d]: ", port))); s != "" {
++		p, err := strconv.Atoi(s)
++		if err != nil || p < 1 || p > 65535 || p == 80 {
++			fmt.Println("Not a usable port.")
++			return
++		}
++		port = p
++	}
++	if (d != st.SubDomain || port != st.SubPort) && !portFree(port) {
++		u, n := portHolder(port)
++		fmt.Printf("Port %d is in use here (%s). Pick another one.\n", port, orDefault(u, orDefault(n, "another program")))
++		return
++	}
++	if err := subCheckDNS(d); err != nil {
++		fmt.Println(err)
++		return
++	}
++	cf, _ := subCertFiles(d)
++	if time.Until(time.Unix(certEnd(cf), 0)) < 30*24*time.Hour {
++		fmt.Println("Requesting a Let's Encrypt certificate for", d, "...")
++		// the agent's own unblocker entry may hold port 80: pause the agent
++		// for the minute it takes (it is restarted below either way)
++		if !portFree(80) {
++			if u, _ := portHolder(80); u == agentUnit || strings.HasPrefix(u, agentUnit) {
++				_, _ = run(30*time.Second, "systemctl", "stop", agentUnit)
++				defer run(30*time.Second, "systemctl", "start", agentUnit)
++				for i := 0; i < 30 && !portFree(80); i++ {
++					time.Sleep(200 * time.Millisecond)
++				}
++			}
++		}
++		if _, err := obtainCertAgent(d); err != nil {
++			fmt.Println("Certificate failed:", err)
++			return
++		}
++	}
++	st.SubDomain, st.SubPort = d, port
++	if err := saveAgent(st); err != nil {
++		fmt.Println("Error:", err)
++		return
++	}
++	_, _ = run(30*time.Second, "systemctl", "restart", agentUnit)
++	fmt.Println("Done. Subscription links on this server:")
++	fmt.Println("  " + subMirrorURL(st) + "/sub/<token>")
++	fmt.Println("The panel shows this address after the next heartbeat. Open the port in the firewall if one runs.")
++}
++
++// subCheckDNS: the domain resolves to one of this server's addresses.
++func subCheckDNS(d string) error {
++	ips, err := net.LookupHost(d)
++	if err != nil || len(ips) == 0 {
++		return fmt.Errorf("%s is not in DNS yet: add an A record to this server's IP and try again in a few minutes", d)
++	}
++	mine := map[string]bool{}
++	if v := publicIP(); v != "" {
++		mine[v] = true
++	}
++	if as, err := net.InterfaceAddrs(); err == nil {
++		for _, a := range as {
++			if n, ok := a.(*net.IPNet); ok {
++				mine[n.IP.String()] = true
++			}
++		}
++	}
++	for _, ip := range ips {
++		if mine[ip] {
++			return nil
++		}
++	}
++	return fmt.Errorf("%s points to %s, not to this server: fix the A record (and turn the Cloudflare proxy off for it)", d, strings.Join(ips, ", "))
++}
++
++// ---------- panel side ----------
++
++// subMirrorBase: the base address for a request a middle server's mirror
++// forwarded (the agent is checked); "" for every other request.
++func (a *App) subMirrorBase(r *http.Request) string {
++	m := r.Header.Get("X-XO-Mirror")
++	if m == "" || !a.agentOK(r) {
++		return ""
++	}
++	u, err := url.Parse(m)
++	if err != nil || u.Scheme != "https" || !hostRe.MatchString(u.Hostname()) {
++		return ""
++	}
++	return strings.TrimRight(m, "/")
++}
++
++// subMirrors: every subscription address besides the main one: the middle
++// servers' mirrors and the Cloudflare listener.
++func (a *App) subMirrors() []string {
++	var out []string
++	seen := map[string]bool{}
++	add := func(s string) {
++		s = strings.TrimRight(strings.TrimSpace(s), "/")
++		if s != "" && !seen[s] {
++			seen[s] = true
++			out = append(out, s)
++		}
++	}
++	add(a.store.Cfg.SubBase)
++	servers, _, _ := a.store.TunnelsCopy()
++	for _, s := range servers {
++		if !s.Pending {
++			add(s.SubURL)
++		}
++	}
++	for _, s := range strings.Split(a.store.Cfg.SubExtra, ",") {
++		add(s)
++	}
++	if len(out) > 0 && out[0] == strings.TrimRight(a.store.Cfg.SubBase, "/") {
++		out = out[1:]
++	}
++	return out
++}
++
++// subAuto: the mirrors the middle servers reported.
++func (a *App) subAuto() []string {
++	var out []string
++	servers, _, _ := a.store.TunnelsCopy()
++	for _, s := range servers {
++		if !s.Pending && s.SubURL != "" {
++			out = append(out, s.SubURL)
++		}
++	}
++	return out
++}
++
++// noteSubMirror records the mirror address a heartbeat reported; the first
++// one becomes the main subscription address when none is set.
++func (a *App) noteSubMirror(s *TunnelServer, u string) {
++	if u != "" {
++		if p, err := url.Parse(u); err != nil || p.Scheme != "https" || !hostRe.MatchString(p.Hostname()) {
++			u = ""
++		}
++	}
++	s.SubURL = u
++	if u != "" && a.store.Cfg.SubBase == "" {
++		// called with the store locked: save once it is free
++		go func() {
++			a.store.mu.Lock()
++			set := a.store.Cfg.SubBase == ""
++			if set {
++				a.store.Cfg.SubBase = u
++			}
++			a.store.mu.Unlock()
++			if set {
++				_ = a.store.SaveCfg()
++			}
++		}()
++	}
++}
++
++// ---------- Cloudflare listener on the panel ----------
++
++// Cloudflare's published ranges (https://www.cloudflare.com/ips/).
++var cfRanges = func() []*net.IPNet {
++	var out []*net.IPNet
++	for _, s := range []string{
++		"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18",
++		"108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17",
++		"162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
++		"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
++		"2a06:98c0::/29", "2c0f:f248::/32"} {
++		if _, n, err := net.ParseCIDR(s); err == nil {
++			out = append(out, n)
++		}
++	}
++	return out
++}()
++
++func fromCloudflare(ip string) bool {
++	p := net.ParseIP(ip)
++	if p == nil {
++		return false
++	}
++	for _, n := range cfRanges {
++		if n.Contains(p) {
++			return true
++		}
++	}
++	return false
++}
++
++// subOnlyHandler answers /sub/{token} and nothing else.
++func (a *App) subOnlyHandler(cfOnly bool) http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /sub/{token}", func(w http.ResponseWriter, r *http.Request) {
++		if cfOnly && !fromCloudflare(remoteIP(r)) {
++			http.NotFound(w, r)
++			return
++		}
++		r.Header.Del("X-XO-Mirror")
++		a.handleSub(w, r.WithContext(withSubOnly(r.Context())))
++	})
++	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Server", "nginx")
++		http.NotFound(w, r)
++	})
++	return mux
++}
++
++type subOnlyKey struct{}
++
++func withSubOnly(ctx context.Context) context.Context {
++	return context.WithValue(ctx, subOnlyKey{}, true)
++}
++
++func isSubOnly(r *http.Request) bool { v, _ := r.Context().Value(subOnlyKey{}).(bool); return v }
++
++// subLinkHost: the server address written into a subscription's configs.
++// Behind the Cloudflare listener the request's Host is the proxied name,
++// never a server address.
++func (a *App) subLinkHost(r *http.Request) string {
++	// a mirror's request reaches us on 127.0.0.1 through the tunnel
++	if isSubOnly(r) || a.subMirrorBase(r) != "" {
++		if h := a.store.Cfg.PublicHost; h != "" {
++			return h
++		}
++		return a.store.Cfg.Domain
++	}
++	return a.host(r)
++}
++
++// subBaseFor: the subscription address the person asked through.
++func (a *App) subBaseFor(r *http.Request) string {
++	if m := a.subMirrorBase(r); m != "" {
++		return m
++	}
++	if isSubOnly(r) && hostRe.MatchString(strings.ToLower(hostOnly(r.Host))) {
++		return "https://" + r.Host
++	}
++	return ""
++}
++
++func hostOnly(h string) string {
++	if x, _, err := net.SplitHostPort(h); err == nil {
++		return x
++	}
++	return h
++}
++
++// the panel's subscription-only listener; subListenApply (re)starts it
++// with the current settings.
++var subLn struct {
++	mu  sync.Mutex
++	srv *http.Server
++}
++
++func (a *App) subListenApply() {
++	subLn.mu.Lock()
++	defer subLn.mu.Unlock()
++	if subLn.srv != nil {
++		_ = subLn.srv.Close()
++		subLn.srv = nil
++	}
++	c := a.store.Cfg
++	if c.SubListen == "" {
++		return
++	}
++	if c.CertFile == "" || c.KeyFile == "" {
++		log.Printf("subscription listener %s: the panel has no certificate", c.SubListen)
++		return
++	}
++	r := &certReloader{certFile: c.CertFile, keyFile: c.KeyFile}
++	srv := &http.Server{Addr: c.SubListen, Handler: a.subOnlyHandler(c.SubCFOnly), ReadHeaderTimeout: 10 * time.Second,
++		TLSConfig: &tls.Config{GetCertificate: r.Get, MinVersion: tls.VersionTLS12}, ErrorLog: log.New(io.Discard, "", 0)}
++	subLn.srv = srv
++	log.Printf("subscription-only listener on %s (Cloudflare only: %v)", c.SubListen, c.SubCFOnly)
++	go func() {
++		for {
++			err := srv.ListenAndServeTLS("", "")
++			if errors.Is(err, http.ErrServerClosed) {
++				return
++			}
++			log.Printf("subscription listener: %v", err)
++			time.Sleep(30 * time.Second)
++			subLn.mu.Lock()
++			cur := subLn.srv == srv
++			subLn.mu.Unlock()
++			if !cur {
++				return
++			}
++		}
++	}()
++}
++
++// subAllURLs: every address a subscription loads from, the main one first.
++func (a *App) subAllURLs(tok string) []string {
++	out := []string{a.subPublicURL(tok)}
++	for _, b := range a.subMirrors() {
++		out = append(out, b+"/sub/"+tok)
++	}
++	return out
++}
+diff --git a/submirror_test.go b/submirror_test.go
+new file mode 100644
+index 0000000..9c15e5b
+--- /dev/null
++++ b/submirror_test.go
+@@ -0,0 +1,142 @@
++package main
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++func TestFromCloudflare(t *testing.T) {
++	for ip, want := range map[string]bool{"104.16.1.1": true, "172.67.1.1": true, "2606:4700::1": true, "8.8.8.8": false, "bad": false} {
++		if got := fromCloudflare(ip); got != want {
++			t.Errorf("%s: %v", ip, got)
++		}
++	}
++}
++
++func TestSubMirrorURL(t *testing.T) {
++	if u := subMirrorURL(agentState{SubDomain: "s.example.ir"}); u != "https://s.example.ir:2096" {
++		t.Fatal(u)
++	}
++	if u := subMirrorURL(agentState{SubDomain: "s.example.ir", SubPort: 443}); u != "https://s.example.ir" {
++		t.Fatal(u)
++	}
++	if subMirrorURL(agentState{}) != "" {
++		t.Fatal("off")
++	}
++}
++
++// the mirror forwards /sub/<token> with the agent's credentials, passes the
++// subscription headers, refuses other paths, and serves its copy while the
++// panel is unreachable
++func TestSubMirrorServe(t *testing.T) {
++	var down atomic.Bool
++	var gotMirror, gotID string
++	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if down.Load() {
++			hj, _ := w.(http.Hijacker)
++			c, _, _ := hj.Hijack()
++			c.Close()
++			return
++		}
++		gotMirror, gotID = r.Header.Get("X-XO-Mirror"), r.Header.Get("X-Agent-ID")
++		if r.URL.Path != "/sub/goodtoken" {
++			http.NotFound(w, r)
++			return
++		}
++		w.Header().Set("Subscription-Userinfo", "upload=1")
++		w.Header().Set("Set-Cookie", "x=1")
++		io.WriteString(w, "BODY")
++	}))
++	defer panel.Close()
++	st := agentState{Join: joinInfo{ID: "mid1", Panel: panel.URL, Join: "j"}, Token: "tok", SubDomain: "s.example.ir"}
++	m := &subMirror{st: st, clients: []*http.Client{panel.Client()}, cache: map[string]subCached{}, hits: map[string][]time.Time{}, bad: map[string]int{}}
++
++	get := func(path string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest("GET", path, nil)
++		r.Header.Set("User-Agent", "v2rayNG/1.9")
++		w := httptest.NewRecorder()
++		m.ServeHTTP(w, r)
++		return w
++	}
++	w := get("/sub/goodtoken")
++	if w.Code != 200 || w.Body.String() != "BODY" || w.Header().Get("Subscription-Userinfo") != "upload=1" || w.Header().Get("Set-Cookie") != "" {
++		t.Fatalf("first: %d %q %v", w.Code, w.Body.String(), w.Header())
++	}
++	if gotMirror != "https://s.example.ir:2096" || gotID != "mid1" {
++		t.Fatalf("headers to panel: %q %q", gotMirror, gotID)
++	}
++	if w := get("/api/status"); w.Code != 404 {
++		t.Fatal("other paths must not pass", w.Code)
++	}
++	if w := get("/sub/unknowntoken"); w.Code != 404 {
++		t.Fatal("unknown token", w.Code)
++	}
++	down.Store(true)
++	if w := get("/sub/goodtoken"); w.Code != 200 || w.Body.String() != "BODY" {
++		t.Fatalf("cached copy while down: %d %q", w.Code, w.Body.String())
++	}
++	if w := get("/sub/othertoken1"); w.Code != 503 {
++		t.Fatal("no copy, down: want 503, got", w.Code)
++	}
++}
++
++func TestSubMirrorRateLimit(t *testing.T) {
++	m := &subMirror{cache: map[string]subCached{}, hits: map[string][]time.Time{}, bad: map[string]int{}}
++	for i := 0; i < subPerMin; i++ {
++		if !m.allow("1.2.3.4") {
++			t.Fatal("blocked too early", i)
++		}
++	}
++	if m.allow("1.2.3.4") {
++		t.Fatal("not limited")
++	}
++	if !m.allow("5.6.7.8") {
++		t.Fatal("other address limited")
++	}
++	m.bad["9.9.9.9"] = subBadMax
++	if m.allow("9.9.9.9") {
++		t.Fatal("token guesser not blocked")
++	}
++}
++
++func TestSubOnlyHandler(t *testing.T) {
++	a := &App{store: &Store{}}
++	h := a.subOnlyHandler(true)
++	r := httptest.NewRequest("GET", "/sub/abcdef", nil)
++	r.RemoteAddr = "8.8.8.8:1234"
++	w := httptest.NewRecorder()
++	h.ServeHTTP(w, r)
++	if w.Code != 404 {
++		t.Fatal("non-Cloudflare address answered", w.Code)
++	}
++	r = httptest.NewRequest("GET", "/api/status", nil)
++	r.RemoteAddr = "104.16.0.1:1234"
++	w = httptest.NewRecorder()
++	h.ServeHTTP(w, r)
++	if w.Code != 404 || strings.Contains(w.Body.String(), "core") {
++		t.Fatal("panel API reachable on the subscription listener")
++	}
++}
++
++func TestSubMirrorBaseNeedsAgent(t *testing.T) {
++	a := &App{store: &Store{Tunnels: []*TunnelServer{{ID: "mid1", Token: "tok"}}}}
++	r := httptest.NewRequest("GET", "/sub/x", nil)
++	r.Header.Set("X-XO-Mirror", "https://s.example.ir:2096")
++	if a.subMirrorBase(r) != "" {
++		t.Fatal("accepted without agent token")
++	}
++	r.Header.Set("X-Agent-ID", "mid1")
++	r.Header.Set("X-Agent-Token", "tok")
++	if b := a.subMirrorBase(r); b != "https://s.example.ir:2096" {
++		t.Fatal(b)
++	}
++	r.Header.Set("X-XO-Mirror", "javascript:alert(1)")
++	if a.subMirrorBase(r) != "" {
++		t.Fatal("bad base accepted")
++	}
++}
+diff --git a/subpage.go b/subpage.go
+index 5bcac23..612bb75 100644
+--- a/subpage.go
++++ b/subpage.go
+@@ -82,6 +82,7 @@ type subView struct {
+ 	Today                     bool
+ 	Never                     bool
+ 	SubURL, SubQR             string
++	SubAlt                    []string
+ 	Configs                   []subCfg
+ 	WG                        []subWG
+ 	Apps                      []subApp
+@@ -246,6 +247,14 @@ func (a *App) serveSubPage(w http.ResponseWriter, r *http.Request, m *ClientMeta
+ 		}
+ 	}
+ 	v.SubURL = a.subPublicURL(m.SubToken)
++	if b := a.subBaseFor(r); b != "" {
++		v.SubURL = b + "/sub/" + m.SubToken
++	}
++	for _, u := range a.subAllURLs(m.SubToken) {
++		if u != v.SubURL {
++			v.SubAlt = append(v.SubAlt, u)
++		}
++	}
+ 	v.SubQR = qrData(v.SubURL)
+ 	for _, l := range links {
+ 		if strings.HasPrefix(l, "wireguard://") {
+diff --git a/subpage.html b/subpage.html
+index be4cb31..9ae9041 100644
+--- a/subpage.html
++++ b/subpage.html
+@@ -93,6 +93,8 @@ h2{font-size:13px;font-weight:600;color:var(--mut);margin:22px 4px 8px;letter-sp
+     <div class="row"><div class="url">{{.SubURL}}</div><button class="btn pri" data-copy="{{.SubURL}}"><span data-t="copy">{{.T.copy}}</span></button></div>
+     <div class="btns"><button class="btn" data-qr="subqr"><span data-t="qr">{{.T.qr}}</span></button></div>
+     <img class="qr" id="subqr" alt="QR" src="{{safeURL .SubQR}}">
++    {{if .SubAlt}}<p class="muted" style="margin-top:12px"><span data-t="subAlt">{{.T.subAlt}}</span></p>
++    {{range .SubAlt}}<div class="row"><div class="url">{{.}}</div><button class="btn" data-copy="{{.}}"><span data-t="copy">{{$.T.copy}}</span></button></div>{{end}}{{end}}
+   </div>
+ 
+   {{end}}
+diff --git a/tunnel.go b/tunnel.go
+index f9efc35..ea37c2e 100644
+--- a/tunnel.go
++++ b/tunnel.go
+@@ -159,6 +159,8 @@ type TunnelServer struct {
+ 	SniOn  bool   `json:"sniOn,omitempty"`
+ 	SniErr string `json:"sniErr,omitempty"`
+ 	SniN   int    `json:"sniN,omitempty"`
++	// subscription mirror on this middle server (submirror.go)
++	SubURL string `json:"subURL,omitempty"`
+ }
+ 
+ // agentHub wakes held heartbeats (long-poll) and lets a manual test wait for
+@@ -1436,6 +1438,7 @@ type beatReq struct {
+ 	CertErr   string               `json:"certErr,omitempty"`
+ 	CertBusy  bool                 `json:"certBusy,omitempty"`
+ 	CertFor   string               `json:"certFor,omitempty"`   // domain the last certificate try was for (0.8.2+)
++	SubURL    string               `json:"subURL,omitempty"`    // its subscription mirror (0.23.0+)
+ 	CState    map[string]string    `json:"cstate,omitempty"`    // carrier method -> error, "" ok (0.9.0+)
+ 	SSHHost   string               `json:"sshHost,omitempty"`   // the agent's SSH host key (0.9.0+)
+ 	Ded       map[string]dedReport `json:"dedicated,omitempty"` // check through each dedicated tunnel (0.6.8+)
+@@ -1516,6 +1519,9 @@ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
+ 			}
+ 			s.CState = req.CState
+ 		}
++		if s.SubURL != req.SubURL {
++			a.noteSubMirror(s, req.SubURL)
++		}
+ 		if s.GREBusy != req.GREBusy {
+ 			s.GREBusy = req.GREBusy
+ 			defer pokeCarriers()
+diff --git a/web.go b/web.go
+index d5f0d0e..ba8c388 100644
+--- a/web.go
++++ b/web.go
+@@ -11,6 +11,7 @@ import (
+ 	"log"
+ 	"net"
+ 	"net/http"
++	"net/url"
+ 	"os"
+ 	"path/filepath"
+ 	"strconv"
+@@ -290,7 +291,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
+ 	cfg := a.store.Cfg
+ 	writeJSONResp(w, 200, map[string]any{
+ 		"core": DetectCore(), "version": version, "job": a.job.Snapshot(),
+-		"settings": map[string]string{"publicHost": cfg.PublicHost, "subBase": cfg.SubBase, "liveDetail": strconv.FormatBool(!cfg.LiveOff), "domain": cfg.Domain, "listen": cfg.Listen, "panelURL": a.PanelURL()},
++		"settings": map[string]string{"publicHost": cfg.PublicHost, "subBase": cfg.SubBase, "subExtra": cfg.SubExtra, "subListen": cfg.SubListen, "subCFOnly": strconv.FormatBool(cfg.SubCFOnly), "subMirrors": strings.Join(a.subMirrors(), ","), "subAuto": strings.Join(a.subAuto(), ","), "liveDetail": strconv.FormatBool(!cfg.LiveOff), "domain": cfg.Domain, "listen": cfg.Listen, "panelURL": a.PanelURL()},
+ 	})
+ }
+ 
+@@ -641,8 +642,55 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
+-	var body struct{ PublicHost, SubBase string }
++	var body struct {
++		PublicHost, SubBase string
++		SubExtra, SubListen *string
++		SubCFOnly           *bool
++	}
+ 	_ = json.NewDecoder(r.Body).Decode(&body)
++	if body.SubExtra != nil {
++		var keep []string
++		for _, s := range strings.FieldsFunc(*body.SubExtra, func(r rune) bool { return r == ',' || r == '\n' || r == ' ' }) {
++			s = strings.TrimRight(s, "/")
++			if u, err := url.Parse(s); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
++				fail(w, 400, fmt.Errorf("not an address: %s (example https://sub.example.com:2096)", s))
++				return
++			}
++			keep = append(keep, s)
++		}
++		a.store.Cfg.SubExtra = strings.Join(keep, ",")
++	}
++	restart := false
++	if body.SubListen != nil {
++		l := strings.TrimSpace(*body.SubListen)
++		if l != "" && !strings.Contains(l, ":") {
++			l = ":" + l
++		}
++		if l != "" {
++			p, err := strconv.Atoi(portOf(l)[1:])
++			if err != nil || p < 1 || p > 65535 || l == a.store.Cfg.Listen || portOf(l) == portOf(a.store.Cfg.Listen) {
++				fail(w, 400, errors.New("pick a free port that is not the panel's own (Cloudflare proxies 443, 2053, 2083, 2087, 2096, 8443)"))
++				return
++			}
++			if l != a.store.Cfg.SubListen && !portFree(p) {
++				fail(w, 400, fmt.Errorf("port %d is in use", p))
++				return
++			}
++			if a.store.Cfg.CertFile == "" {
++				fail(w, 400, errors.New("the panel needs a certificate (domain + SSL) first"))
++				return
++			}
++		}
++		restart = l != a.store.Cfg.SubListen
++		a.store.Cfg.SubListen = l
++	}
++	if body.SubCFOnly != nil {
++		restart = restart || *body.SubCFOnly != a.store.Cfg.SubCFOnly
++		a.store.Cfg.SubCFOnly = *body.SubCFOnly
++	}
++	if restart {
++		defer a.subListenApply()
++	}
+ 	a.store.Cfg.PublicHost = strings.TrimSpace(body.PublicHost)
+ 	a.store.Cfg.SubBase = strings.TrimRight(strings.TrimSpace(body.SubBase), "/")
+ 	if err := a.store.SaveCfg(); err != nil {
+@@ -682,12 +730,16 @@ func (a *App) handleSub(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	var links []string
+ 	if !m.Disabled {
+-		links = a.userLinks(root, m.Email, a.host(r))
++		links = a.userLinks(root, m.Email, a.subLinkHost(r))
+ 	}
+ 	if wantsSubPage(r) {
+ 		a.serveSubPage(w, r, m, links)
+ 		return
+ 	}
++	// for the XRay One app: every address this subscription loads from
++	if all := a.subAllURLs(m.SubToken); len(all) > 1 {
++		w.Header().Set("XO-Subs", strings.Join(all, ","))
++	}
+ 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+ 	w.Header().Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte("XRay One · "+m.Email)))
+ 	w.Header().Set("Profile-Update-Interval", "12")
+diff --git a/web/app.js b/web/app.js
+index 0f55c67..6bf3aef 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -576,6 +576,11 @@ function openAddClient(ib) {
+ function subURL(m) {
+   return baseURL() + "/sub/" + m.subToken;
+ }
++// the same subscription on the mirrors (middle servers, Cloudflare)
++function subAltURLs(m) {
++  const s = (state.status && state.status.settings) || {};
++  return (s.subMirrors || "").split(",").filter(Boolean).map((b) => b.replace(/\/$/, "") + "/sub/" + m.subToken).filter((u) => u !== subURL(m));
++}
+ 
+ function copyRow(val) {
+   return `<div class="copy"><input readonly value="${esc(val)}"><button class="btn small" data-copy="${esc(val)}">${t("copy")}</button></div>`;
+@@ -788,7 +793,7 @@ $("#userList").addEventListener("click", guard(async (e) => {
+     if (!confirm(t("confirmDelUser"))) return;
+     await api("DELETE", "api/users?email=" + encodeURIComponent(u.email)); toast(t("done")); loadUsers(); refreshInbounds();
+   } else if (b.dataset.u === "qr") {
+-    openModal(`<h3 class="mono">${esc(u.email)}</h3>${copyRow(subURL(u))}<img class="qr" alt="QR" src="api/qr?text=${encodeURIComponent(subURL(u))}"><div id="wgBox"></div><div class="actions"><button class="btn" data-close>${t("cancel")}</button></div>`);
++    openModal(`<h3 class="mono">${esc(u.email)}</h3>${copyRow(subURL(u))}<img class="qr" alt="QR" src="api/qr?text=${encodeURIComponent(subURL(u))}">${subAltURLs(u).map((x) => copyRow(x)).join("")}<div id="wgBox"></div><div class="actions"><button class="btn" data-close>${t("cancel")}</button></div>`);
+     wgFill($("#wgBox"), u.subToken);
+   } else openUser(u);
+ }));
+@@ -968,6 +973,10 @@ function bkTime(n) {
+ async function loadSettings() {
+   const s = state.status.settings, f = $("#settingsForm");
+   f.publicHost.value = s.publicHost || ""; f.subBase.value = s.subBase || "";
++  f.subExtra.value = (s.subExtra || "").split(",").filter(Boolean).join("\n"); f.subListen.value = s.subListen || "";
++  $("#subCFOnly").checked = s.subCFOnly === "true";
++  const auto = (s.subAuto || "").split(",").filter(Boolean);
++  $("#subAutoBox").textContent = auto.length ? t("subAuto") + " " + auto.join(" · ") : "";
+   $("#liveOpt").checked = s.liveDetail !== "false";
+   loadXray().catch(() => {});
+   const list = await api("GET", "api/backups");
+@@ -976,6 +985,7 @@ async function loadSettings() {
+ $("#settingsForm").addEventListener("submit", guard(async (e) => {
+   e.preventDefault();
+   const d = Object.fromEntries(new FormData(e.target));
++  d.subCFOnly = $("#subCFOnly").checked;
+   await api("POST", "api/settings", d); toast(t("saved")); await refreshStatus(); refreshInbounds();
+ }));
+ $("#liveOpt").addEventListener("change", guard(async (e) => {
+diff --git a/web/i18n.js b/web/i18n.js
+index fb30c1b..85ba914 100644
+--- a/web/i18n.js
++++ b/web/i18n.js
+@@ -350,7 +350,12 @@ const T = {
+ "stUnknown": "የቆየ ኤጀንት፤ የመጫኛ ትዕዛዙን እንደገና ያስኪዱ",
+ "stopped": "ቆሟል",
+ "sub": "ምዝገባ",
++"subAuto": "በመካከለኛ ሰርቨሮች ላይ የተገኙ:",
+ "subBase": "የምዝገባ መነሻ URL (አማራጭ)",
++"subCFOnly": "ለCloudflare አድራሻዎች ብቻ መልስ ስጥ",
++"subExtra": "ተጨማሪ የምዝገባ አድራሻዎች (በአንድ መስመር አንድ፤ ለተጠቃሚዎች እንደ ምትክ ይታያሉ)",
++"subListen": "ለምዝገባ ብቻ ወደብ (በCloudflare ፕሮክሲ ንዑስ ጎራ፤ ባዶ = ጠፍቷል)",
++"subListenHint": "ይህ ወደብ በፓነሉ ሰርተፊኬት /sub/ ብቻ ያቀርባል። ፕሮክሲ የተደረገ (ብርቱካናማ) Cloudflare ንዑስ ጎራ ወደዚህ ሰርቨር ያመልክቱ፣ SSL ሁነታ Full፣ Cloudflare የሚደግፈውን ወደብ ይጠቀሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። የመካከለኛ ሰርቨር መስታወት በSSH ምናሌው (አማራጭ 6) ይዘጋጃል።",
+ "system": "ሲስተም",
+ "tag": "መለያ (አማራጭ)",
+ "tbAdd": "ቱነል",
+@@ -785,7 +790,12 @@ const T = {
+ "stUnknown": "وكيل قديم؛ أعد تشغيل أمر التثبيت",
+ "stopped": "متوقف",
+ "sub": "الاشتراك",
++"subAuto": "وُجدت على الخوادم الوسيطة:",
+ "subBase": "عنوان URL الأساسي للاشتراك (اختياري)",
++"subCFOnly": "الرد على عناوين Cloudflare فقط",
++"subExtra": "عناوين اشتراك إضافية (واحد في كل سطر؛ تظهر للمستخدمين كاحتياط)",
++"subListen": "منفذ مخصص للاشتراك فقط (لنطاق فرعي عبر وكيل Cloudflare؛ فارغ = معطل)",
++"subListenHint": "هذا المنفذ يقدّم /sub/ فقط بشهادة اللوحة. وجّه نطاقًا فرعيًا عبر وكيل Cloudflare (برتقالي) إلى هذا الخادم، ووضع SSL على Full، واستخدم منفذًا يدعمه Cloudflare: 443، 2053، 2083، 2087، 2096، 8443. مرآة الخادم الوسيط تُضبط من قائمة SSH الخاصة به (الخيار 6).",
+ "system": "النظام",
+ "tag": "الوسم (اختياري)",
+ "tbAdd": "نفق",
+@@ -1220,7 +1230,12 @@ const T = {
+ "stUnknown": "стары агент; выканайце каманду ўсталявання зноў",
+ "stopped": "Спынена",
+ "sub": "Падпіска",
++"subAuto": "Знойдзена на прамежкавых серверах:",
+ "subBase": "Базавы URL падпіскі (неабавязкова)",
++"subCFOnly": "Адказваць толькі адрасам Cloudflare",
++"subExtra": "Дадатковыя адрасы падпіскі (па адным у радку; паказваюцца кліентам як запасныя)",
++"subListen": "Порт толькі для падпіскі (для паддамена праз проксі Cloudflare; пуста = выкл.)",
++"subListenHint": "Гэты порт аддае толькі /sub/ з сертыфікатам панэлі. Накіруйце праксіраваны (аранжавы) паддамен Cloudflare на гэты сервер, рэжым SSL Full, порт з падтрымліваемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Люстэрка на прамежкавым серверы наладжваецца ў яго SSH-меню (пункт 6).",
+ "system": "сістэмны",
+ "tag": "Тэг (неабавязкова)",
+ "tbAdd": "Тунэль",
+@@ -1655,7 +1670,12 @@ const T = {
+ "stUnknown": "old agent; rerun the install command",
+ "stopped": "Stopped",
+ "sub": "Subscription",
++"subAuto": "Found on middle servers:",
+ "subBase": "Subscription base URL (optional)",
++"subCFOnly": "Answer Cloudflare's addresses only",
++"subExtra": "More subscription addresses (one per line; shown to clients as backups)",
++"subListen": "Subscription-only listener port (for a Cloudflare proxied subdomain; empty = off)",
++"subListenHint": "This port serves only /sub/ with the panel's certificate. Point a proxied (orange) Cloudflare subdomain to this server, SSL mode Full, and use a port Cloudflare proxies: 443, 2053, 2083, 2087, 2096, 8443. A middle server's own mirror is set in its SSH menu (option 6).",
+ "system": "system",
+ "tag": "Tag (optional)",
+ "tbAdd": "Tunnel",
+@@ -2090,7 +2110,12 @@ const T = {
+ "stUnknown": "agente antiguo; vuelva a ejecutar el comando de instalación",
+ "stopped": "Detenido",
+ "sub": "Suscripción",
++"subAuto": "Encontradas en servidores intermedios:",
+ "subBase": "URL base de suscripción (opcional)",
++"subCFOnly": "Responder solo a direcciones de Cloudflare",
++"subExtra": "Más direcciones de suscripción (una por línea; se muestran a los clientes como respaldo)",
++"subListen": "Puerto solo para suscripciones (para un subdominio con proxy de Cloudflare; vacío = apagado)",
++"subListenHint": "Este puerto sirve solo /sub/ con el certificado del panel. Apunta un subdominio de Cloudflare con proxy (naranja) a este servidor, modo SSL Full, y usa un puerto que Cloudflare admite: 443, 2053, 2083, 2087, 2096, 8443. El espejo de un servidor intermedio se configura en su menú SSH (opción 6).",
+ "system": "sistema",
+ "tag": "Etiqueta (opcional)",
+ "tbAdd": "Tunelizar",
+@@ -2525,7 +2550,12 @@ const T = {
+ "stUnknown": "ایجنت قدیمی؛ دستور نصب را دوباره اجرا کنید",
+ "stopped": "متوقف",
+ "sub": "سابسکریپشن",
++"subAuto": "پیداشده روی سرورهای واسط:",
+ "subBase": "آدرس پایه‌ی سابسکریپشن (اختیاری)",
++"subCFOnly": "فقط به آدرس‌های Cloudflare جواب بده",
++"subExtra": "آدرس‌های بیشتر برای اشتراک (هر خط یکی؛ به‌عنوان پشتیبان به کاربر نشان داده می‌شود)",
++"subListen": "پورت شنونده‌ی فقط اشتراک (برای ساب‌دامنه‌ی پروکسی‌شده‌ی Cloudflare؛ خالی = خاموش)",
++"subListenHint": "این پورت فقط /sub/ را با گواهی پنل سرو می‌کند. یک ساب‌دامنه‌ی Cloudflare با ابر نارنجی به این سرور بدهید، حالت SSL روی Full، و پورتی که Cloudflare پشتیبانی می‌کند: 443، 2053، 2083، 2087، 2096، 8443. آینه‌ی خود سرور واسط از منوی SSH آن (گزینه‌ی 6) تنظیم می‌شود.",
+ "system": "سیستمی",
+ "tag": "تگ (اختیاری)",
+ "tbAdd": "تانل کن",
+@@ -2960,7 +2990,12 @@ const T = {
+ "stUnknown": "구버전 에이전트. 설치 명령을 다시 실행하세요",
+ "stopped": "중지됨",
+ "sub": "구독",
++"subAuto": "중계 서버에서 발견됨:",
+ "subBase": "구독 기본 URL(선택)",
++"subCFOnly": "Cloudflare 주소에만 응답",
++"subExtra": "추가 구독 주소 (한 줄에 하나; 사용자에게 예비로 표시됨)",
++"subListen": "구독 전용 리스너 포트 (Cloudflare 프록시 서브도메인용; 비우면 끔)",
++"subListenHint": "이 포트는 패널 인증서로 /sub/만 제공합니다. 프록시(주황색) Cloudflare 서브도메인을 이 서버로 지정하고, SSL 모드 Full, Cloudflare가 지원하는 포트를 사용하세요: 443, 2053, 2083, 2087, 2096, 8443. 중계 서버 자체 미러는 그 서버의 SSH 메뉴(옵션 6)에서 설정합니다.",
+ "system": "시스템",
+ "tag": "태그(선택)",
+ "tbAdd": "터널",
+@@ -3395,7 +3430,12 @@ const T = {
+ "stUnknown": "agent ဗားရှင်းဟောင်း၊ install command ကို ပြန် run ပါ",
+ "stopped": "ရပ်ထားသည်",
+ "sub": "Subscription",
++"subAuto": "အလယ်ဆာဗာများပေါ်တွင် တွေ့ရှိသည်:",
+ "subBase": "Subscription base URL (မထည့်လည်းရ)",
++"subCFOnly": "Cloudflare လိပ်စာများကိုသာ ဖြေပါ",
++"subExtra": "နောက်ထပ် subscription လိပ်စာများ (တစ်ကြောင်းလျှင် တစ်ခု; အသုံးပြုသူများကို အရန်အဖြစ် ပြသည်)",
++"subListen": "Subscription သီးသန့် port (Cloudflare proxy subdomain အတွက်; အလွတ် = ပိတ်)",
++"subListenHint": "ဤ port သည် panel ၏ certificate ဖြင့် /sub/ ကိုသာ ပေးသည်။ Proxy (လိမ္မော်ရောင်) Cloudflare subdomain ကို ဤဆာဗာသို့ ညွှန်ပါ၊ SSL mode Full၊ Cloudflare ပံ့ပိုးသော port ကို သုံးပါ: 443, 2053, 2083, 2087, 2096, 8443။ အလယ်ဆာဗာ၏ ကိုယ်ပိုင် mirror ကို ၎င်း၏ SSH menu (option 6) တွင် သတ်မှတ်သည်။",
+ "system": "စနစ်",
+ "tag": "Tag (မထည့်လည်းရ)",
+ "tbAdd": "Tunnel",
+@@ -3830,7 +3870,12 @@ const T = {
+ "stUnknown": "старый агент; повторите команду установки",
+ "stopped": "Остановлено",
+ "sub": "Подписка",
++"subAuto": "Найдено на промежуточных серверах:",
+ "subBase": "Базовый URL подписки (необязательно)",
++"subCFOnly": "Отвечать только адресам Cloudflare",
++"subExtra": "Дополнительные адреса подписки (по одному в строке; показываются клиентам как запасные)",
++"subListen": "Порт только для подписки (для поддомена через прокси Cloudflare; пусто = выкл.)",
++"subListenHint": "Этот порт отдаёт только /sub/ с сертификатом панели. Направьте проксируемый (оранжевый) поддомен Cloudflare на этот сервер, режим SSL Full, порт из поддерживаемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Зеркало на промежуточном сервере настраивается в его SSH-меню (пункт 6).",
+ "system": "системное",
+ "tag": "Тег (необязательно)",
+ "tbAdd": "Туннель",
+@@ -4265,7 +4310,12 @@ const T = {
+ "stUnknown": "ኣረጊት ኤጀንት፤ ትእዛዝ ምጽዓን ደጊምካ ኣኺድ",
+ "stopped": "ደው ኢሉ",
+ "sub": "ምዝገባ",
++"subAuto": "ኣብ ማእከላይ ሰርቨራት ዝተረኽቡ:",
+ "subBase": "መሰረታዊ URL ምዝገባ (ኣማራጺ)",
++"subCFOnly": "ንኣድራሻታት Cloudflare ጥራይ መልሲ ሃብ",
++"subExtra": "ተወሳኺ ኣድራሻታት ምዝገባ (ኣብ ሓደ መስመር ሓደ፤ ንተጠቀምቲ ከም መተካእታ ይርአዩ)",
++"subListen": "ንምዝገባ ጥራይ ወደብ (ንCloudflare ፕሮክሲ ንኡስ ዶሜን፤ ባዶ = ጠፊኡ)",
++"subListenHint": "እዚ ወደብ ብሰርቲፊኬት ፓነል /sub/ ጥራይ የቕርብ። ፕሮክሲ ዝተገብረ (ብርቱኳናዊ) Cloudflare ንኡስ ዶሜን ናብዚ ሰርቨር ኣመልክቱ፣ SSL ኩነታት Full፣ Cloudflare ዝድግፎ ወደብ ተጠቐሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። መስተዋት ማእከላይ ሰርቨር ካብ ናይ SSH ዝርዝሩ (ምርጫ 6) ይዳሎ።",
+ "system": "ስርዓት",
+ "tag": "ታግ (ኣማራጺ)",
+ "tbAdd": "ቶነል",
+@@ -4700,7 +4750,12 @@ const T = {
+ "stUnknown": "köne agent; gurnama buýrugyny täzeden işlediň",
+ "stopped": "Duruzyldy",
+ "sub": "Abuna",
++"subAuto": "Aralyk serwerlerde tapyldy:",
+ "subBase": "Abunanyň esasy URL-i (hökmany däl)",
++"subCFOnly": "Diňe Cloudflare salgylaryna jogap ber",
++"subExtra": "Goşmaça abuna salgylary (her setirde bir; ulanyjylara ätiýaçlyk hökmünde görkezilýär)",
++"subListen": "Diňe abuna üçin port (Cloudflare proksili subdomen üçin; boş = öçük)",
++"subListenHint": "Bu port paneliň sertifikaty bilen diňe /sub/ berýär. Proksili (mämişi) Cloudflare subdomenini bu serwere gönükdiriň, SSL tertibi Full, Cloudflare goldaýan port ulanyň: 443, 2053, 2083, 2087, 2096, 8443. Aralyk serweriň öz aýnasy onuň SSH menýusyndan (6-njy saýlaw) sazlanýar.",
+ "system": "ulgam",
+ "tag": "Teg (hökmany däl)",
+ "tbAdd": "Tunel",
+@@ -5135,7 +5190,12 @@ const T = {
+ "stUnknown": "eski ajan; kurulum komutunu yeniden çalıştırın",
+ "stopped": "Durduruldu",
+ "sub": "Abonelik",
++"subAuto": "Ara sunucularda bulunanlar:",
+ "subBase": "Abonelik temel URL'si (isteğe bağlı)",
++"subCFOnly": "Yalnızca Cloudflare adreslerine yanıt ver",
++"subExtra": "Ek abonelik adresleri (satır başına bir; kullanıcılara yedek olarak gösterilir)",
++"subListen": "Yalnızca abonelik dinleyici portu (Cloudflare proxy alt alan adı için; boş = kapalı)",
++"subListenHint": "Bu port panelin sertifikasıyla yalnızca /sub/ sunar. Proxy'li (turuncu) bir Cloudflare alt alan adını bu sunucuya yönlendirin, SSL modu Full, Cloudflare'in desteklediği bir port kullanın: 443, 2053, 2083, 2087, 2096, 8443. Ara sunucunun kendi aynası SSH menüsünden (seçenek 6) ayarlanır.",
+ "system": "sistem",
+ "tag": "Etiket (isteğe bağlı)",
+ "tbAdd": "Tünelle",
+@@ -5570,7 +5630,12 @@ const T = {
+ "stUnknown": "پرانا ایجنٹ؛ انسٹال کمانڈ دوبارہ چلائیں",
+ "stopped": "رکا ہوا",
+ "sub": "سبسکرپشن",
++"subAuto": "درمیانی سرورز پر ملے:",
+ "subBase": "سبسکرپشن کا بنیادی URL (اختیاری)",
++"subCFOnly": "صرف Cloudflare کے پتوں کو جواب دیں",
++"subExtra": "مزید سبسکرپشن پتے (ہر لائن میں ایک؛ صارفین کو بیک اپ کے طور پر دکھائے جاتے ہیں)",
++"subListen": "صرف سبسکرپشن کا پورٹ (Cloudflare پراکسی سب ڈومین کے لیے؛ خالی = بند)",
++"subListenHint": "یہ پورٹ پینل کے سرٹیفکیٹ کے ساتھ صرف /sub/ دیتا ہے۔ Cloudflare کا پراکسی (نارنجی) سب ڈومین اس سرور کی طرف کریں، SSL موڈ Full، اور Cloudflare کا معاون پورٹ استعمال کریں: 443، 2053، 2083، 2087، 2096، 8443۔ درمیانی سرور کا اپنا آئینہ اس کے SSH مینو (آپشن 6) سے سیٹ ہوتا ہے۔",
+ "system": "سسٹم",
+ "tag": "ٹیگ (اختیاری)",
+ "tbAdd": "ٹنل",
+@@ -6005,7 +6070,12 @@ const T = {
+ "stUnknown": "agent cũ; hãy chạy lại lệnh cài đặt",
+ "stopped": "Đã dừng",
+ "sub": "Gói đăng ký",
++"subAuto": "Tìm thấy trên máy chủ trung gian:",
+ "subBase": "URL gốc của gói đăng ký (tùy chọn)",
++"subCFOnly": "Chỉ trả lời địa chỉ của Cloudflare",
++"subExtra": "Thêm địa chỉ đăng ký (mỗi dòng một; hiển thị cho người dùng làm dự phòng)",
++"subListen": "Cổng chỉ dành cho đăng ký (cho tên miền phụ qua proxy Cloudflare; trống = tắt)",
++"subListenHint": "Cổng này chỉ phục vụ /sub/ bằng chứng chỉ của bảng điều khiển. Trỏ một tên miền phụ Cloudflare có proxy (màu cam) về máy chủ này, chế độ SSL Full, dùng cổng Cloudflare hỗ trợ: 443, 2053, 2083, 2087, 2096, 8443. Bản sao trên máy chủ trung gian được đặt trong menu SSH của nó (tùy chọn 6).",
+ "system": "hệ thống",
+ "tag": "Tag (tùy chọn)",
+ "tbAdd": "Tạo đường hầm",
+@@ -6440,7 +6510,12 @@ const T = {
+ "stUnknown": "代理程序版本过旧；请重新运行安装命令",
+ "stopped": "已停止",
+ "sub": "订阅",
++"subAuto": "在中转服务器上发现：",
+ "subBase": "订阅基础 URL（可选）",
++"subCFOnly": "只响应 Cloudflare 的地址",
++"subExtra": "更多订阅地址（每行一个；作为备用显示给用户）",
++"subListen": "仅订阅监听端口（用于 Cloudflare 代理子域名；留空 = 关闭）",
++"subListenHint": "此端口只用面板证书提供 /sub/。将开启代理（橙色云）的 Cloudflare 子域名指向此服务器，SSL 模式选 Full，并使用 Cloudflare 支持的端口：443、2053、2083、2087、2096、8443。中转服务器自己的镜像在其 SSH 菜单（选项 6）中设置。",
+ "system": "系统",
+ "tag": "标签（可选）",
+ "tbAdd": "隧道",
+diff --git a/web/index.html b/web/index.html
+index 2d9ee75..6f4497c 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -145,6 +145,11 @@
+         <form id="settingsForm" class="form">
+           <label><span data-t="publicHost"></span><input name="publicHost" placeholder="example.com"></label>
+           <label><span data-t="subBase"></span><input name="subBase" placeholder="https://sub.example.com:2096/secret"></label>
++          <label><span data-t="subExtra"></span><textarea name="subExtra" rows="2" dir="ltr" placeholder="https://sub.example.ir:2096, https://cf.example.com:2053"></textarea></label>
++          <p class="muted small" id="subAutoBox"></p>
++          <label><span data-t="subListen"></span><input name="subListen" dir="ltr" placeholder=":2053"></label>
++          <label class="inrow"><input type="checkbox" id="subCFOnly"> <span data-t="subCFOnly"></span></label>
++          <p class="muted small" data-t="subListenHint"></p>
+           <button class="btn primary" data-t="save"></button>
+         </form>
+         <p class="muted" data-t="sslHint"></p>

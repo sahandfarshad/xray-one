@@ -576,6 +576,11 @@ function openAddClient(ib) {
 function subURL(m) {
   return baseURL() + "/sub/" + m.subToken;
 }
+// the same subscription on the mirrors (middle servers, Cloudflare)
+function subAltURLs(m) {
+  const s = (state.status && state.status.settings) || {};
+  return (s.subMirrors || "").split(",").filter(Boolean).map((b) => b.replace(/\/$/, "") + "/sub/" + m.subToken).filter((u) => u !== subURL(m));
+}
 
 function copyRow(val) {
   return `<div class="copy"><input readonly value="${esc(val)}"><button class="btn small" data-copy="${esc(val)}">${t("copy")}</button></div>`;
@@ -788,7 +793,7 @@ $("#userList").addEventListener("click", guard(async (e) => {
     if (!confirm(t("confirmDelUser"))) return;
     await api("DELETE", "api/users?email=" + encodeURIComponent(u.email)); toast(t("done")); loadUsers(); refreshInbounds();
   } else if (b.dataset.u === "qr") {
-    openModal(`<h3 class="mono">${esc(u.email)}</h3>${copyRow(subURL(u))}<img class="qr" alt="QR" src="api/qr?text=${encodeURIComponent(subURL(u))}"><div id="wgBox"></div><div class="actions"><button class="btn" data-close>${t("cancel")}</button></div>`);
+    openModal(`<h3 class="mono">${esc(u.email)}</h3>${copyRow(subURL(u))}<img class="qr" alt="QR" src="api/qr?text=${encodeURIComponent(subURL(u))}">${subAltURLs(u).map((x) => copyRow(x)).join("")}<div id="wgBox"></div><div class="actions"><button class="btn" data-close>${t("cancel")}</button></div>`);
     wgFill($("#wgBox"), u.subToken);
   } else openUser(u);
 }));
@@ -968,6 +973,10 @@ function bkTime(n) {
 async function loadSettings() {
   const s = state.status.settings, f = $("#settingsForm");
   f.publicHost.value = s.publicHost || ""; f.subBase.value = s.subBase || "";
+  f.subExtra.value = (s.subExtra || "").split(",").filter(Boolean).join("\n"); f.subListen.value = s.subListen || "";
+  $("#subCFOnly").checked = s.subCFOnly === "true";
+  const auto = (s.subAuto || "").split(",").filter(Boolean);
+  $("#subAutoBox").textContent = auto.length ? t("subAuto") + " " + auto.join(" · ") : "";
   $("#liveOpt").checked = s.liveDetail !== "false";
   loadXray().catch(() => {});
   const list = await api("GET", "api/backups");
@@ -976,6 +985,7 @@ async function loadSettings() {
 $("#settingsForm").addEventListener("submit", guard(async (e) => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(e.target));
+  d.subCFOnly = $("#subCFOnly").checked;
   await api("POST", "api/settings", d); toast(t("saved")); await refreshStatus(); refreshInbounds();
 }));
 $("#liveOpt").addEventListener("change", guard(async (e) => {

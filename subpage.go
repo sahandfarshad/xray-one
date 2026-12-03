@@ -82,6 +82,7 @@ type subView struct {
 	Today                     bool
 	Never                     bool
 	SubURL, SubQR             string
+	SubAlt                    []string
 	Configs                   []subCfg
 	WG                        []subWG
 	Apps                      []subApp
@@ -246,6 +247,14 @@ func (a *App) serveSubPage(w http.ResponseWriter, r *http.Request, m *ClientMeta
 		}
 	}
 	v.SubURL = a.subPublicURL(m.SubToken)
+	if b := a.subBaseFor(r); b != "" {
+		v.SubURL = b + "/sub/" + m.SubToken
+	}
+	for _, u := range a.subAllURLs(m.SubToken) {
+		if u != v.SubURL {
+			v.SubAlt = append(v.SubAlt, u)
+		}
+	}
 	v.SubQR = qrData(v.SubURL)
 	for _, l := range links {
 		if strings.HasPrefix(l, "wireguard://") {

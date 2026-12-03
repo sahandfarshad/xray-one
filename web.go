@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -290,7 +291,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	cfg := a.store.Cfg
 	writeJSONResp(w, 200, map[string]any{
 		"core": DetectCore(), "version": version, "job": a.job.Snapshot(),
-		"settings": map[string]string{"publicHost": cfg.PublicHost, "subBase": cfg.SubBase, "liveDetail": strconv.FormatBool(!cfg.LiveOff), "domain": cfg.Domain, "listen": cfg.Listen, "panelURL": a.PanelURL()},
+		"settings": map[string]string{"publicHost": cfg.PublicHost, "subBase": cfg.SubBase, "subExtra": cfg.SubExtra, "subListen": cfg.SubListen, "subCFOnly": strconv.FormatBool(cfg.SubCFOnly), "subMirrors": strings.Join(a.subMirrors(), ","), "subAuto": strings.Join(a.subAuto(), ","), "liveDetail": strconv.FormatBool(!cfg.LiveOff), "domain": cfg.Domain, "listen": cfg.Listen, "panelURL": a.PanelURL()},
 	})
 }
 
@@ -641,8 +642,55 @@ func (a *App) handleRestore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
-	var body struct{ PublicHost, SubBase string }
+	var body struct {
+		PublicHost, SubBase string
+		SubExtra, SubListen *string
+		SubCFOnly           *bool
+	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.SubExtra != nil {
+		var keep []string
+		for _, s := range strings.FieldsFunc(*body.SubExtra, func(r rune) bool { return r == ',' || r == '\n' || r == ' ' }) {
+			s = strings.TrimRight(s, "/")
+			if u, err := url.Parse(s); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+				fail(w, 400, fmt.Errorf("not an address: %s (example https://sub.example.com:2096)", s))
+				return
+			}
+			keep = append(keep, s)
+		}
+		a.store.Cfg.SubExtra = strings.Join(keep, ",")
+	}
+	restart := false
+	if body.SubListen != nil {
+		l := strings.TrimSpace(*body.SubListen)
+		if l != "" && !strings.Contains(l, ":") {
+			l = ":" + l
+		}
+		if l != "" {
+			p, err := strconv.Atoi(portOf(l)[1:])
+			if err != nil || p < 1 || p > 65535 || l == a.store.Cfg.Listen || portOf(l) == portOf(a.store.Cfg.Listen) {
+				fail(w, 400, errors.New("pick a free port that is not the panel's own (Cloudflare proxies 443, 2053, 2083, 2087, 2096, 8443)"))
+				return
+			}
+			if l != a.store.Cfg.SubListen && !portFree(p) {
+				fail(w, 400, fmt.Errorf("port %d is in use", p))
+				return
+			}
+			if a.store.Cfg.CertFile == "" {
+				fail(w, 400, errors.New("the panel needs a certificate (domain + SSL) first"))
+				return
+			}
+		}
+		restart = l != a.store.Cfg.SubListen
+		a.store.Cfg.SubListen = l
+	}
+	if body.SubCFOnly != nil {
+		restart = restart || *body.SubCFOnly != a.store.Cfg.SubCFOnly
+		a.store.Cfg.SubCFOnly = *body.SubCFOnly
+	}
+	if restart {
+		defer a.subListenApply()
+	}
 	a.store.Cfg.PublicHost = strings.TrimSpace(body.PublicHost)
 	a.store.Cfg.SubBase = strings.TrimRight(strings.TrimSpace(body.SubBase), "/")
 	if err := a.store.SaveCfg(); err != nil {
@@ -682,11 +730,15 @@ func (a *App) handleSub(w http.ResponseWriter, r *http.Request) {
 	}
 	var links []string
 	if !m.Disabled {
-		links = a.userLinks(root, m.Email, a.host(r))
+		links = a.userLinks(root, m.Email, a.subLinkHost(r))
 	}
 	if wantsSubPage(r) {
 		a.serveSubPage(w, r, m, links)
 		return
+	}
+	// for the XRay One app: every address this subscription loads from
+	if all := a.subAllURLs(m.SubToken); len(all) > 1 {
+		w.Header().Set("XO-Subs", strings.Join(all, ","))
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Profile-Title", "base64:"+base64.StdEncoding.EncodeToString([]byte("XRay One · "+m.Email)))

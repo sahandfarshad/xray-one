@@ -14,6 +14,20 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.23.0
+
+- Subscription mirror on a middle server: SSH menu on the middle server (`xray-one`) → option 6 asks for a domain (A record to the middle server, not proxied) and a port (default 2096), gets a Let's Encrypt certificate and serves `https://<domain>:<port>/sub/<token>`. Every answer is fetched from the panel through the tunnel, so a filtered panel domain or IP does not stop updates; the last good answer is kept for 14 days and served while the tunnel is down. Only `/sub/` is answered, with a per-address rate limit. The certificate renews by itself.
+- The panel learns the mirror from the heartbeat. It becomes the main subscription address when none is set; otherwise it is listed under Settings and on the subscription page as a backup address. The client's token is the same everywhere.
+- Settings: more subscription addresses (one per line), and a subscription-only listener port for a Cloudflare proxied subdomain (panel certificate, SSL mode Full, optional "Cloudflare addresses only"). Configs inside the subscription keep the server domain, never the Cloudflare name.
+- Plain answers carry `XO-Subs` (every address of that subscription) for the X1 app.
+- آینه‌ی اشتراک: روی سرور واسط، منوی SSH گزینه‌ی 6 دامنه و پورت می‌گیرد، گواهی Let's Encrypt می‌گیرد و `/sub/` را از داخل تانل از پنل می‌آورد؛ اگر دامنه یا آی‌پی پنل فیلتر شود، به‌روزرسانی از این آدرس ادامه دارد. در تنظیمات پنل هم آدرس‌های پشتیبان و پورت مخصوص Cloudflare اضافه شد.
+
+## v0.22.0
+
+- Presets cut to 17 (VLESS REALITY, VLESS TLS, VLESS Encryption, Hysteria2, SS-2022, SOCKS, HTTP, WireGuard). VMess, Trojan, plain VLESS and legacy Shadowsocks presets are gone; existing inbounds stay.
+- Tunnel VLESS outbounds use the flat form (address/port/id) instead of `vnext`, which new Xray removes. Re-arm tunnels after updating.
+- Clients can be renamed (their subscription link stays the same).
+
 ## v0.21.1
 
 - Browser check page for the X1 app: `http://<entry-ip>/xo-check` on each unblocker entry opens a page that tests whether the browser really uses the entry's DNS (it fetches `check.xray-one`). If it does not, the page says how to turn off Secure DNS / DNS over HTTPS in Chrome and Firefox and Private DNS on the phone.

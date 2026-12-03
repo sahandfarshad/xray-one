@@ -93,6 +93,8 @@ h2{font-size:13px;font-weight:600;color:var(--mut);margin:22px 4px 8px;letter-sp
     <div class="row"><div class="url">{{.SubURL}}</div><button class="btn pri" data-copy="{{.SubURL}}"><span data-t="copy">{{.T.copy}}</span></button></div>
     <div class="btns"><button class="btn" data-qr="subqr"><span data-t="qr">{{.T.qr}}</span></button></div>
     <img class="qr" id="subqr" alt="QR" src="{{safeURL .SubQR}}">
+    {{if .SubAlt}}<p class="muted" style="margin-top:12px"><span data-t="subAlt">{{.T.subAlt}}</span></p>
+    {{range .SubAlt}}<div class="row"><div class="url">{{.}}</div><button class="btn" data-copy="{{.}}"><span data-t="copy">{{$.T.copy}}</span></button></div>{{end}}{{end}}
   </div>
 
   {{end}}

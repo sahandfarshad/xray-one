@@ -400,6 +400,7 @@ func agentMenu() {
 		fmt.Println("   3) Ports in use on this server")
 		fmt.Println("   4) Restart services")
 		fmt.Println("   5) Recent log")
+		fmt.Println("   6) Subscription mirror (own domain + SSL, works when the panel is filtered)")
 		fmt.Println("   9) Uninstall everything (start fresh)")
 		fmt.Println("   0) Exit")
 		switch ask("  › Choose: ") {
@@ -447,6 +448,8 @@ func agentMenu() {
 				out, _ := run(10*time.Second, "journalctl", "-u", agentUnit, "-n", "15", "--no-pager")
 				fmt.Printf("--- %s ---\n%s\n", instLabel(n), out)
 			}
+		case "6":
+			agentSubMenu()
 		case "9":
 			agentPurge(false)
 			if len(agentInsts()) == 0 {

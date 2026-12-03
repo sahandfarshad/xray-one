@@ -471,5 +471,11 @@
  "panel.peAskDr": "Các máy chủ trung gian dùng Trực tiếp sẽ kết nối lại ở cổng mới {p} (gián đoạn vài giây). Tiếp tục?",
  "panel.mStartHint": "Chưa kết nối? Chọn thẻ của phương thức khác để bắt đầu lại với nó: bạn nhận lệnh cài đặt mới, không cần xóa máy chủ.",
  "panel.mAskStart": "Bắt đầu lại máy chủ trung gian này với \"{m}\"? Lệnh cài đặt sẽ đổi; chạy lệnh mới trên máy chủ trung gian (cài lại tại chỗ).",
- "panel.mAskIP": "Địa chỉ IP công khai của máy chủ trung gian (phương thức này cần):"
+ "panel.mAskIP": "Địa chỉ IP công khai của máy chủ trung gian (phương thức này cần):",
+ "sub.subAlt": "Các địa chỉ khác của cùng gói đăng ký (dùng nếu liên kết trên không mở được):",
+ "panel.subExtra": "Thêm địa chỉ đăng ký (mỗi dòng một; hiển thị cho người dùng làm dự phòng)",
+ "panel.subAuto": "Tìm thấy trên máy chủ trung gian:",
+ "panel.subListen": "Cổng chỉ dành cho đăng ký (cho tên miền phụ qua proxy Cloudflare; trống = tắt)",
+ "panel.subCFOnly": "Chỉ trả lời địa chỉ của Cloudflare",
+ "panel.subListenHint": "Cổng này chỉ phục vụ /sub/ bằng chứng chỉ của bảng điều khiển. Trỏ một tên miền phụ Cloudflare có proxy (màu cam) về máy chủ này, chế độ SSL Full, dùng cổng Cloudflare hỗ trợ: 443, 2053, 2083, 2087, 2096, 8443. Bản sao trên máy chủ trung gian được đặt trong menu SSH của nó (tùy chọn 6)."
 }

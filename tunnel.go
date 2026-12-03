@@ -159,6 +159,8 @@ type TunnelServer struct {
 	SniOn  bool   `json:"sniOn,omitempty"`
 	SniErr string `json:"sniErr,omitempty"`
 	SniN   int    `json:"sniN,omitempty"`
+	// subscription mirror on this middle server (submirror.go)
+	SubURL string `json:"subURL,omitempty"`
 }
 
 // agentHub wakes held heartbeats (long-poll) and lets a manual test wait for
@@ -1436,6 +1438,7 @@ type beatReq struct {
 	CertErr   string               `json:"certErr,omitempty"`
 	CertBusy  bool                 `json:"certBusy,omitempty"`
 	CertFor   string               `json:"certFor,omitempty"`   // domain the last certificate try was for (0.8.2+)
+	SubURL    string               `json:"subURL,omitempty"`    // its subscription mirror (0.23.0+)
 	CState    map[string]string    `json:"cstate,omitempty"`    // carrier method -> error, "" ok (0.9.0+)
 	SSHHost   string               `json:"sshHost,omitempty"`   // the agent's SSH host key (0.9.0+)
 	Ded       map[string]dedReport `json:"dedicated,omitempty"` // check through each dedicated tunnel (0.6.8+)
@@ -1515,6 +1518,9 @@ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
 				req.CState[k] = trimTo(v, 300)
 			}
 			s.CState = req.CState
+		}
+		if s.SubURL != req.SubURL {
+			a.noteSubMirror(s, req.SubURL)
 		}
 		if s.GREBusy != req.GREBusy {
 			s.GREBusy = req.GREBusy

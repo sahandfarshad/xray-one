@@ -44,6 +44,11 @@ type PanelConfig struct {
 	Managed    bool   `json:"managed"` // certificate issued and renewed by XRay One
 	AcmeEmail  string `json:"acmeEmail"`
 	LiveOff    bool   `json:"liveOff,omitempty"` // no live per-inbound/client speed reads
+	// subscription mirrors (submirror.go): more addresses shown with each
+	// subscription, and a subscription-only listener (for Cloudflare)
+	SubExtra  string `json:"subExtra,omitempty"`  // comma-separated base addresses
+	SubListen string `json:"subListen,omitempty"` // ":2053"
+	SubCFOnly bool   `json:"subCFOnly,omitempty"` // that listener answers Cloudflare's addresses only
 }
 
 type Store struct {

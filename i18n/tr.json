@@ -471,5 +471,11 @@
  "panel.peAskDr": "Doğrudan yöntemindeki ara sunucular yeni {p} portuna yeniden bağlanır (birkaç saniye kesinti). Devam edilsin mi?",
  "panel.mStartHint": "Henüz bağlanmadı mı? Baştan başlamak için başka bir yöntemin kartını seçin: yeni bir kurulum komutu alırsınız, sunucuyu silmeniz gerekmez.",
  "panel.mAskStart": "Bu ara sunucu \"{m}\" ile baştan başlatılsın mı? Kurulum komutu değişir; yenisini ara sunucuda çalıştırın (yerinde yeniden kurulur).",
- "panel.mAskIP": "Ara sunucunun genel IP adresi (bu yöntem için gerekli):"
+ "panel.mAskIP": "Ara sunucunun genel IP adresi (bu yöntem için gerekli):",
+ "sub.subAlt": "Aynı aboneliğin diğer adresleri (yukarıdaki bağlantı açılmazsa birini kullanın):",
+ "panel.subExtra": "Ek abonelik adresleri (satır başına bir; kullanıcılara yedek olarak gösterilir)",
+ "panel.subAuto": "Ara sunucularda bulunanlar:",
+ "panel.subListen": "Yalnızca abonelik dinleyici portu (Cloudflare proxy alt alan adı için; boş = kapalı)",
+ "panel.subCFOnly": "Yalnızca Cloudflare adreslerine yanıt ver",
+ "panel.subListenHint": "Bu port panelin sertifikasıyla yalnızca /sub/ sunar. Proxy'li (turuncu) bir Cloudflare alt alan adını bu sunucuya yönlendirin, SSL modu Full, Cloudflare'in desteklediği bir port kullanın: 443, 2053, 2083, 2087, 2096, 8443. Ara sunucunun kendi aynası SSH menüsünden (seçenek 6) ayarlanır."
 }

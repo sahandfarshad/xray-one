@@ -471,5 +471,11 @@
  "panel.peAskDr": "တိုက်ရိုက်နည်းရှိ ကြားဆာဗာများသည် port အသစ် {p} သို့ ပြန်ချိတ်မည် (စက္ကန့်အနည်းငယ် ပြတ်မည်)။ ဆက်လုပ်မလား?",
  "panel.mStartHint": "မချိတ်ဆက်ရသေးဘူးလား? အခြားနည်းလမ်း၏ ကတ်ကို ရွေးပြီး ပြန်စပါ- install command အသစ် ရမည်၊ ဆာဗာကို ဖျက်ရန် မလိုပါ။",
  "panel.mAskStart": "ဤကြားဆာဗာကို \"{m}\" ဖြင့် ပြန်စမလား? install command ပြောင်းမည်; အသစ်ကို ကြားဆာဗာပေါ်တွင် run ပါ (နေရာတွင်ပင် ပြန်ထည့်သွင်းမည်)။",
- "panel.mAskIP": "ကြားဆာဗာ၏ public IP လိပ်စာ (ဤနည်းလမ်းအတွက် လိုအပ်သည်):"
+ "panel.mAskIP": "ကြားဆာဗာ၏ public IP လိပ်စာ (ဤနည်းလမ်းအတွက် လိုအပ်သည်):",
+ "sub.subAlt": "တူညီသော subscription ၏ အခြားလိပ်စာများ (အပေါ်ရှိ link မဖွင့်ပါက တစ်ခုကို သုံးပါ):",
+ "panel.subExtra": "နောက်ထပ် subscription လိပ်စာများ (တစ်ကြောင်းလျှင် တစ်ခု; အသုံးပြုသူများကို အရန်အဖြစ် ပြသည်)",
+ "panel.subAuto": "အလယ်ဆာဗာများပေါ်တွင် တွေ့ရှိသည်:",
+ "panel.subListen": "Subscription သီးသန့် port (Cloudflare proxy subdomain အတွက်; အလွတ် = ပိတ်)",
+ "panel.subCFOnly": "Cloudflare လိပ်စာများကိုသာ ဖြေပါ",
+ "panel.subListenHint": "ဤ port သည် panel ၏ certificate ဖြင့် /sub/ ကိုသာ ပေးသည်။ Proxy (လိမ္မော်ရောင်) Cloudflare subdomain ကို ဤဆာဗာသို့ ညွှန်ပါ၊ SSL mode Full၊ Cloudflare ပံ့ပိုးသော port ကို သုံးပါ: 443, 2053, 2083, 2087, 2096, 8443။ အလယ်ဆာဗာ၏ ကိုယ်ပိုင် mirror ကို ၎င်း၏ SSH menu (option 6) တွင် သတ်မှတ်သည်။"
 }

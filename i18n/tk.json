@@ -471,5 +471,11 @@
  "panel.peAskDr": "Göni usuldaky aralyk serwerler täze {p} portuna gaýtadan birikýär (birnäçe sekunt kesilme). Dowam etmelimi?",
  "panel.mStartHint": "Entek birikmedimi? Täzeden başlamak üçin başga usulyň kartyny saýlaň: täze gurnama buýrugy alarsyňyz, serweri pozmak gerek däl.",
  "panel.mAskStart": "Bu aralyk serwer \"{m}\" bilen täzeden başlasynmy? Gurnama buýrugy üýtgeýär; täzesini aralyk serwerde işlediň (ýerinde täzeden gurnalýar).",
- "panel.mAskIP": "Aralyk serweriň umumy IP salgysy (bu usul üçin gerek):"
+ "panel.mAskIP": "Aralyk serweriň umumy IP salgysy (bu usul üçin gerek):",
+ "sub.subAlt": "Şol bir abunanyň beýleki salgylary (ýokardaky salgy açylmasa birini ulanyň):",
+ "panel.subExtra": "Goşmaça abuna salgylary (her setirde bir; ulanyjylara ätiýaçlyk hökmünde görkezilýär)",
+ "panel.subAuto": "Aralyk serwerlerde tapyldy:",
+ "panel.subListen": "Diňe abuna üçin port (Cloudflare proksili subdomen üçin; boş = öçük)",
+ "panel.subCFOnly": "Diňe Cloudflare salgylaryna jogap ber",
+ "panel.subListenHint": "Bu port paneliň sertifikaty bilen diňe /sub/ berýär. Proksili (mämişi) Cloudflare subdomenini bu serwere gönükdiriň, SSL tertibi Full, Cloudflare goldaýan port ulanyň: 443, 2053, 2083, 2087, 2096, 8443. Aralyk serweriň öz aýnasy onuň SSH menýusyndan (6-njy saýlaw) sazlanýar."
 }

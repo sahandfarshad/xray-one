@@ -145,6 +145,11 @@
         <form id="settingsForm" class="form">
           <label><span data-t="publicHost"></span><input name="publicHost" placeholder="example.com"></label>
           <label><span data-t="subBase"></span><input name="subBase" placeholder="https://sub.example.com:2096/secret"></label>
+          <label><span data-t="subExtra"></span><textarea name="subExtra" rows="2" dir="ltr" placeholder="https://sub.example.ir:2096, https://cf.example.com:2053"></textarea></label>
+          <p class="muted small" id="subAutoBox"></p>
+          <label><span data-t="subListen"></span><input name="subListen" dir="ltr" placeholder=":2053"></label>
+          <label class="inrow"><input type="checkbox" id="subCFOnly"> <span data-t="subCFOnly"></span></label>
+          <p class="muted small" data-t="subListenHint"></p>
           <button class="btn primary" data-t="save"></button>
         </form>
         <p class="muted" data-t="sslHint"></p>

@@ -471,5 +471,11 @@
  "panel.peAskDr": "Middle servers on the Direct method reconnect on the new port {p} (a few seconds of drop). Continue?",
  "panel.mStartHint": "Not connected yet? Pick another method's card to start over on it: you get a new install command, no need to delete the server.",
  "panel.mAskStart": "Start this middle server over on \"{m}\"? The install command changes; run the new one on the middle server (it reinstalls in place).",
- "panel.mAskIP": "The middle server's public IP address (this method needs it):"
+ "panel.mAskIP": "The middle server's public IP address (this method needs it):",
+ "sub.subAlt": "Other addresses for the same subscription (use one if the link above does not open):",
+ "panel.subExtra": "More subscription addresses (one per line; shown to clients as backups)",
+ "panel.subAuto": "Found on middle servers:",
+ "panel.subListen": "Subscription-only listener port (for a Cloudflare proxied subdomain; empty = off)",
+ "panel.subCFOnly": "Answer Cloudflare's addresses only",
+ "panel.subListenHint": "This port serves only /sub/ with the panel's certificate. Point a proxied (orange) Cloudflare subdomain to this server, SSL mode Full, and use a port Cloudflare proxies: 443, 2053, 2083, 2087, 2096, 8443. A middle server's own mirror is set in its SSH menu (option 6)."
 }

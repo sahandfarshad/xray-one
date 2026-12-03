@@ -471,5 +471,11 @@
  "panel.peAskDr": "Los servidores intermedios en Directo se reconectan en el nuevo puerto {p} (unos segundos de corte). ¿Continuar?",
  "panel.mStartHint": "¿Aún no se conecta? Elija la tarjeta de otro método para empezar de nuevo con él: obtendrá un comando de instalación nuevo, sin borrar el servidor.",
  "panel.mAskStart": "¿Empezar de nuevo este servidor intermedio con \"{m}\"? El comando de instalación cambia; ejecute el nuevo en el servidor intermedio (se reinstala en su lugar).",
- "panel.mAskIP": "La IP pública del servidor intermedio (este método la necesita):"
+ "panel.mAskIP": "La IP pública del servidor intermedio (este método la necesita):",
+ "sub.subAlt": "Otras direcciones de la misma suscripción (usa una si el enlace de arriba no abre):",
+ "panel.subExtra": "Más direcciones de suscripción (una por línea; se muestran a los clientes como respaldo)",
+ "panel.subAuto": "Encontradas en servidores intermedios:",
+ "panel.subListen": "Puerto solo para suscripciones (para un subdominio con proxy de Cloudflare; vacío = apagado)",
+ "panel.subCFOnly": "Responder solo a direcciones de Cloudflare",
+ "panel.subListenHint": "Este puerto sirve solo /sub/ con el certificado del panel. Apunta un subdominio de Cloudflare con proxy (naranja) a este servidor, modo SSL Full, y usa un puerto que Cloudflare admite: 443, 2053, 2083, 2087, 2096, 8443. El espejo de un servidor intermedio se configura en su menú SSH (opción 6)."
 }

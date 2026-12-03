@@ -62,6 +62,9 @@ type agentState struct {
 	CertErr    string `json:"certErr,omitempty"`
 	CertTried  string `json:"certTried,omitempty"`
 	CertTryAt  int64  `json:"certTryAt,omitempty"`
+	// subscription mirror (submirror.go)
+	SubDomain string `json:"subDomain,omitempty"`
+	SubPort   int    `json:"subPort,omitempty"`
 }
 
 // revertPending puts the previous wanted config back.
@@ -333,6 +336,7 @@ func agentRun() {
 	// heartbeats and a short one while searching
 	cl, clShort := client(st.Ctl, 75*time.Second), client(st.Ctl, 20*time.Second)
 	rv, rvShort := client(st.Ctl+1, 75*time.Second), client(st.Ctl+1, 12*time.Second)
+	startSubMirror(st, client(st.Ctl, 15*time.Second), client(st.Ctl+1, 15*time.Second))
 	probeDirect := false // just left the reverse path: one short, unheld try
 	clProbe := client(st.Ctl, probeLimit)
 	var probeAt time.Time
@@ -391,6 +395,9 @@ func agentRun() {
 				Wait: wait, Fails: fails, LastFail: lastFail, PortState: pstate, Rejected: st.Rejected, Pending: st.PendingAt > 0,
 				Mode: mode, Via: st.Via, CertDom: st.CertDomain, CertExp: st.CertExp, CertErr: st.CertErr, CertBusy: certBusy, CertFor: st.CertTried, CState: agentCarrierState(), SSHHost: agentHostPub(), GREBusy: greOther() != 0,
 				XrayVer: xrayVer, PortHint: portHint()}
+			if cf, _ := subCertFiles(st.SubDomain); st.SubDomain != "" && certEnd(cf) > time.Now().Unix() {
+				req.SubURL = subMirrorURL(st)
+			}
 			req.SniErr, req.SniList, req.SniSeen = sniSvc.Report()
 			req.SniN = len(req.SniList)
 			sniUsePend = sniAddUse(sniUsePend, sniSvc.TakeUsage())
@@ -1181,6 +1188,8 @@ func setPathRule(cfg []byte, tag string) []byte {
 // When a web server holds port 80, it is stopped for the moment it takes and
 // started again; tunnel programs are never stopped.
 func obtainCertAgent(d string) (string, error) {
+	certMu.Lock()
+	defer certMu.Unlock()
 	back, err := pauseWeb80(func(f string, a ...any) { fmt.Printf(f+"\n", a...) })
 	if err != nil {
 		return "", err
