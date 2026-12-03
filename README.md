@@ -14,6 +14,11 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.24.1
+
+- Fix: the panel froze (login went back to the login page, lists never loaded) once a middle server reported unblocker traffic. The heartbeat counted that traffic while it held the panel's data lock, and counting needs the same lock. It is now counted after the lock is released.
+- رفع اشکال: وقتی سرور میانی ترافیک تحریم‌شکن را گزارش می‌داد، پنل قفل می‌شد (بعد از ورود به صفحهٔ ورود برمی‌گشت). حالا شمارش بعد از آزاد شدن قفل انجام می‌شود.
+
 ## v0.24.0
 
 - Moving to a new main server without changing anyone's link. Settings → Backups → "Moving to a new main server": one backup file with inbounds, users (subscription tokens, quotas, dates, folders), which inbounds go through the middle server and on which port, and the unblocker settings. Panel login, domain, SSL and the middle server list stay with each server.

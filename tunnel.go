@@ -1477,6 +1477,7 @@ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
 	}
 	var resp beatResp
 	var srv TunnelServer
+	countSni := false
 	err := a.store.EditTunnels(func() error {
 		s := a.store.tunnelByID(id)
 		if s == nil || tok == "" {
@@ -1514,7 +1515,7 @@ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
 		s.Mode, s.Via = req.Mode, req.Via
 		s.SniErr, s.SniN = trimTo(req.SniErr, 300), req.SniN
 		sniRemoteSet(s.ID, req.SniList, req.SniSeen)
-		sniCountUse(req.SniUse)
+		countSni = true // counted after the store lock is released (sniCountUse locks it)
 		if req.CState != nil {
 			for k, v := range req.CState {
 				req.CState[k] = trimTo(v, 300)
@@ -1550,6 +1551,9 @@ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(300 * time.Millisecond)
 		fail(w, 401, err)
 		return
+	}
+	if countSni {
+		sniCountUse(req.SniUse)
 	}
 	root, _, lerr := a.cfg.Load()
 	var fwd []fwdPort
