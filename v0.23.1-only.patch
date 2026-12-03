@@ -1,0 +1,50 @@
+diff --git a/README.md b/README.md
+index 84de8b8..6e187a0 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.23.1
++
++- Switching a middle server to another main server (menu option 1) now keeps its subscription mirror (domain, port, certificate), so friends' subscription links stay the same.
++
+ ## v0.23.0
+ 
+ - Subscription mirror on a middle server: SSH menu on the middle server (`xray-one`) → option 6 asks for a domain (A record to the middle server, not proxied) and a port (default 2096), gets a Let's Encrypt certificate and serves `https://<domain>:<port>/sub/<token>`. Every answer is fetched from the panel through the tunnel, so a filtered panel domain or IP does not stop updates; the last good answer is kept for 14 days and served while the tunnel is down. Only `/sub/` is answered, with a per-address rate limit. The certificate renews by itself.
+diff --git a/agent.go b/agent.go
+index 10d8c55..2b14bf5 100644
+--- a/agent.go
++++ b/agent.go
+@@ -197,9 +197,14 @@ func agentInstall(code string) error {
+ 		fmt.Println("      first method:", j.Method, "(the main server dials this server)")
+ 	}
+ 	st := agentState{Join: j}
+-	if old, err := loadAgent(); err == nil && old.Ctl > 0 {
+-		st.Ctl = old.Ctl
+-		_, _ = run(20*time.Second, "systemctl", "stop", agentRelay)
++	if old, err := loadAgent(); err == nil {
++		// switching main server keeps the subscription mirror: friends keep
++		// the same link on this middle server's domain
++		st.SubDomain, st.SubPort = old.SubDomain, old.SubPort
++		if old.Ctl > 0 {
++			st.Ctl = old.Ctl
++			_, _ = run(20*time.Second, "systemctl", "stop", agentRelay)
++		}
+ 	}
+ 	ctlOK := func(p int) bool {
+ 		c := otherClaims(false)
+diff --git a/main.go b/main.go
+index 4452027..a4067c8 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.23.0"
++var version = "0.23.1"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")

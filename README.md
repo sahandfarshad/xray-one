@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.23.1
+
+- Switching a middle server to another main server (menu option 1) now keeps its subscription mirror (domain, port, certificate), so friends' subscription links stay the same.
+
 ## v0.23.0
 
 - Subscription mirror on a middle server: SSH menu on the middle server (`xray-one`) → option 6 asks for a domain (A record to the middle server, not proxied) and a port (default 2096), gets a Let's Encrypt certificate and serves `https://<domain>:<port>/sub/<token>`. Every answer is fetched from the panel through the tunnel, so a filtered panel domain or IP does not stop updates; the last good answer is kept for 14 days and served while the tunnel is down. Only `/sub/` is answered, with a per-address rate limit. The certificate renews by itself.

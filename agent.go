@@ -197,9 +197,14 @@ func agentInstall(code string) error {
 		fmt.Println("      first method:", j.Method, "(the main server dials this server)")
 	}
 	st := agentState{Join: j}
-	if old, err := loadAgent(); err == nil && old.Ctl > 0 {
-		st.Ctl = old.Ctl
-		_, _ = run(20*time.Second, "systemctl", "stop", agentRelay)
+	if old, err := loadAgent(); err == nil {
+		// switching main server keeps the subscription mirror: friends keep
+		// the same link on this middle server's domain
+		st.SubDomain, st.SubPort = old.SubDomain, old.SubPort
+		if old.Ctl > 0 {
+			st.Ctl = old.Ctl
+			_, _ = run(20*time.Second, "systemctl", "stop", agentRelay)
+		}
 	}
 	ctlOK := func(p int) bool {
 		c := otherClaims(false)
