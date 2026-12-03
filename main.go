@@ -13,7 +13,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version = "0.23.1"
+var version = "0.24.0"
 
 func main() {
 	dir := os.Getenv("XRAY_ONE_DIR")
@@ -59,10 +59,28 @@ func main() {
 			return
 		}
 		uninstall(dir)
+	case "backup":
+		f := ""
+		if len(os.Args) > 2 {
+			f = os.Args[2]
+		}
+		if err := cliBackup(dir, f); err != nil {
+			fmt.Println("Backup failed:", err)
+			os.Exit(1)
+		}
+	case "restore":
+		if len(os.Args) < 3 {
+			fmt.Println("usage: xray-one restore FILE")
+			os.Exit(2)
+		}
+		if err := cliRestore(dir, os.Args[2]); err != nil {
+			fmt.Println("Restore failed:", err)
+			os.Exit(1)
+		}
 	case "version", "-v", "--version":
 		fmt.Println("XRay One", version)
 	default:
-		fmt.Println("usage: xray-one [menu|serve|update|install-xray|uninstall|detect|version]\n       on a middle server: xray-one [menu|uninstall [-y]|agent status]")
+		fmt.Println("usage: xray-one [menu|serve|update|install-xray|backup [FILE]|restore FILE|uninstall|detect|version]\n       on a middle server: xray-one [menu|uninstall [-y]|agent status]")
 	}
 }
 

@@ -477,5 +477,22 @@
  "panel.subAuto": "Aralyk serwerlerde tapyldy:",
  "panel.subListen": "Diňe abuna üçin port (Cloudflare proksili subdomen üçin; boş = öçük)",
  "panel.subCFOnly": "Diňe Cloudflare salgylaryna jogap ber",
- "panel.subListenHint": "Bu port paneliň sertifikaty bilen diňe /sub/ berýär. Proksili (mämişi) Cloudflare subdomenini bu serwere gönükdiriň, SSL tertibi Full, Cloudflare goldaýan port ulanyň: 443, 2053, 2083, 2087, 2096, 8443. Aralyk serweriň öz aýnasy onuň SSH menýusyndan (6-njy saýlaw) sazlanýar."
+ "panel.subListenHint": "Bu port paneliň sertifikaty bilen diňe /sub/ berýär. Proksili (mämişi) Cloudflare subdomenini bu serwere gönükdiriň, SSL tertibi Full, Cloudflare goldaýan port ulanyň: 443, 2053, 2083, 2087, 2096, 8443. Aralyk serweriň öz aýnasy onuň SSH menýusyndan (6-njy saýlaw) sazlanýar.",
+ "panel.snapTitle": "Täze esasy serwere geçmek",
+ "panel.snapHint": "Ulanyjylaryň baglanyşyklaryna gerek zatlaryň hemmesi bir faýlda: inboundlar, ulanyjylar, abuna baglanyşyklary, çäkler, bukjalar we haýsy inboundlaryň aralyk serwerden geçýändigi. Panel girişi, domen we SSL her serweriň özünde galýar.",
+ "panel.snapDl": "Ätiýaçlyk nusgany ýükle",
+ "panel.snapUp": "Faýldan dikelt",
+ "panel.snapHowT": "Täze esasy serwere nädip geçmeli (ädimme-ädim)",
+ "panel.snapHow1": "Bu paneli we aralyk serweri 0.24.0 ýa-da täze wersiýada saklaň. Şonda aralyk serwer bu ätiýaçlyk nusganyň täze göçürmesini özi saklaýar (takmynan her sagatda).",
+ "panel.snapHow2": "Täze esasy serwerde: XRay One guruň, SSH menýusyndan SSL düzüň, paneli açyň, Tunel bölüminde aralyk serweri goşuň we onuň gurnama buýrugyny göçüriň.",
+ "panel.snapHow3": "Aralyk serwerde: xray-one işlediň, 1-i saýlaň, buýrugy goýuň we y diýip jogap beriň. Ol öz göçürmesini täze panele berýär.",
+ "panel.snapHow4": "Täze paneliň ýokarsynda dikeltmegi soraýan zolak çykar. Dikelt düwmesine basyň. Ulanyjylar, baglanyşyklar we portlar yzyna gelýär; dostlaryňyz diňe abunany täzelemeli.",
+ "panel.snapHowNote": "Aralyk serwer ýokmy ýa-da täzeden guruldymy? Şu ýerde Ätiýaçlyk nusgany ýükle (ýa-da SSH menýusynyň 11-nji bölümi) we täze panelde Faýldan dikelt (ýa-da xray-one restore FILE) ulanyň. Aralyk serwerde 9-njy bölümi (aýyrmak) ulanmaň: ol göçürmäni we abuna aýnasyny pozýar.",
+ "panel.snapOffer": "Öňki esasy serwer {from} üçin ätiýaçlyk nusga bar ({n} ulanyjy, {when}). Ony şu serwerde dikeltmelimi?",
+ "panel.snapOfferYes": "Dikelt",
+ "panel.snapOfferNo": "Ýatyr",
+ "panel.snapDone": "{n} ulanyjy dikeldildi.",
+ "panel.snapConfirm": "Bu paneliň ulanyjylaryny we inboundlaryny ätiýaçlyk nusga bilen çalyşmalymy? (häzirki Xray sazlamasy ilki ätiýaçlanýar)",
+ "panel.snapDismiss": "Bu ätiýaçlyk nusgany taşlamalymy? Aralyk serwer ony ýene teklip etmez.",
+ "panel.snapBad": "Bu XRay One ätiýaçlyk faýly däl."
 }

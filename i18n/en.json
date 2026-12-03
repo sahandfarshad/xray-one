@@ -477,5 +477,22 @@
  "panel.subAuto": "Found on middle servers:",
  "panel.subListen": "Subscription-only listener port (for a Cloudflare proxied subdomain; empty = off)",
  "panel.subCFOnly": "Answer Cloudflare's addresses only",
- "panel.subListenHint": "This port serves only /sub/ with the panel's certificate. Point a proxied (orange) Cloudflare subdomain to this server, SSL mode Full, and use a port Cloudflare proxies: 443, 2053, 2083, 2087, 2096, 8443. A middle server's own mirror is set in its SSH menu (option 6)."
+ "panel.subListenHint": "This port serves only /sub/ with the panel's certificate. Point a proxied (orange) Cloudflare subdomain to this server, SSL mode Full, and use a port Cloudflare proxies: 443, 2053, 2083, 2087, 2096, 8443. A middle server's own mirror is set in its SSH menu (option 6).",
+ "panel.snapTitle": "Moving to a new main server",
+ "panel.snapHint": "One file with everything your users' links need: inbounds, users, subscription links, quotas, folders, and which inbounds go through the middle server. The panel login, domain and SSL stay with each server.",
+ "panel.snapDl": "Download backup",
+ "panel.snapUp": "Restore from file",
+ "panel.snapHowT": "How to move to a new main server (step by step)",
+ "panel.snapHow1": "Keep this panel and the middle server on version 0.24.0 or newer. The middle server then keeps a fresh copy of this backup by itself (about every hour).",
+ "panel.snapHow2": "On the new main server: install XRay One, set its SSL in the SSH menu, open the panel, add the middle server in the Tunnel tab and copy its install command.",
+ "panel.snapHow3": "On the middle server: run xray-one, choose 1, paste the command and answer y. It hands its copy to the new panel.",
+ "panel.snapHow4": "In the new panel a bar at the top asks to restore. Press Restore. Users, links and ports come back; friends only update their subscription.",
+ "panel.snapHowNote": "No middle server, or it was reinstalled? Use Download backup here (or SSH menu option 11) and Restore from file on the new panel (or xray-one restore FILE). Do not use option 9 (uninstall) on the middle server: it deletes its copy and the subscription mirror.",
+ "panel.snapOffer": "A backup of the old main server {from} ({n} users, {when}) is here. Restore it on this server?",
+ "panel.snapOfferYes": "Restore",
+ "panel.snapOfferNo": "Dismiss",
+ "panel.snapDone": "Restored {n} users.",
+ "panel.snapConfirm": "Replace this panel's users and inbounds with the backup? (the current Xray config is backed up first)",
+ "panel.snapDismiss": "Drop this backup? The middle server will not offer it again.",
+ "panel.snapBad": "This is not an XRay One backup file."
 }

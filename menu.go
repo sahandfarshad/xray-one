@@ -244,6 +244,8 @@ func runMenu(dir string) {
 		case "10":
 			uninstall(dir)
 			return
+		case "11":
+			backupMenu(dir)
 		case "0", "q", "exit":
 			clearScreen()
 			return
@@ -335,6 +337,7 @@ func drawMenu(app *App, c Core) {
 	item("7", "Restart panel")
 	item("8", "Logs")
 	item("9", "Update XRay One")
+	item("11", "Backup / restore (moving to a new server)")
 	item("10", cRed+"Uninstall XRay One"+cReset)
 	fmt.Println()
 	item("0", dim("Exit"))

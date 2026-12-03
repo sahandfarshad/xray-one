@@ -548,6 +548,11 @@ func agentRun() {
 			agentStartRCheck(br.RCheck, st)
 			agentCarriers(br.Carriers, st)
 			agentSni(br.Sni, st)
+			if st.Mode == "rev" {
+				agentSnapSync(rv, st, br)
+			} else {
+				agentSnapSync(cl, st, br)
+			}
 			newCfg := false
 			if wasPending && st.PendingAt > 0 { // reached the panel with the new config
 				st.PendingAt = 0

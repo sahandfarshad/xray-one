@@ -477,5 +477,22 @@
  "panel.subAuto": "Ara sunucularda bulunanlar:",
  "panel.subListen": "Yalnızca abonelik dinleyici portu (Cloudflare proxy alt alan adı için; boş = kapalı)",
  "panel.subCFOnly": "Yalnızca Cloudflare adreslerine yanıt ver",
- "panel.subListenHint": "Bu port panelin sertifikasıyla yalnızca /sub/ sunar. Proxy'li (turuncu) bir Cloudflare alt alan adını bu sunucuya yönlendirin, SSL modu Full, Cloudflare'in desteklediği bir port kullanın: 443, 2053, 2083, 2087, 2096, 8443. Ara sunucunun kendi aynası SSH menüsünden (seçenek 6) ayarlanır."
+ "panel.subListenHint": "Bu port panelin sertifikasıyla yalnızca /sub/ sunar. Proxy'li (turuncu) bir Cloudflare alt alan adını bu sunucuya yönlendirin, SSL modu Full, Cloudflare'in desteklediği bir port kullanın: 443, 2053, 2083, 2087, 2096, 8443. Ara sunucunun kendi aynası SSH menüsünden (seçenek 6) ayarlanır.",
+ "panel.snapTitle": "Yeni ana sunucuya taşınma",
+ "panel.snapHint": "Kullanıcı bağlantılarının ihtiyaç duyduğu her şey tek dosyada: inbound'lar, kullanıcılar, abonelik bağlantıları, kotalar, klasörler ve hangi inbound'ların ara sunucudan geçtiği. Panel girişi, alan adı ve SSL her sunucuda kalır.",
+ "panel.snapDl": "Yedeği indir",
+ "panel.snapUp": "Dosyadan geri yükle",
+ "panel.snapHowT": "Yeni ana sunucuya nasıl taşınılır (adım adım)",
+ "panel.snapHow1": "Bu paneli ve ara sunucuyu 0.24.0 veya daha yeni sürümde tutun. Ara sunucu bu yedeğin güncel bir kopyasını kendiliğinden saklar (yaklaşık saatte bir).",
+ "panel.snapHow2": "Yeni ana sunucuda: XRay One'ı kurun, SSH menüsünden SSL ayarlayın, paneli açın, Tünel sekmesinde ara sunucuyu ekleyin ve kurulum komutunu kopyalayın.",
+ "panel.snapHow3": "Ara sunucuda: xray-one çalıştırın, 1'i seçin, komutu yapıştırın ve y yanıtını verin. Kopyasını yeni panele verir.",
+ "panel.snapHow4": "Yeni panelde üstte bir çubuk geri yüklemeyi sorar. Geri yükle'ye basın. Kullanıcılar, bağlantılar ve portlar geri gelir; arkadaşlarınız yalnızca aboneliği günceller.",
+ "panel.snapHowNote": "Ara sunucu yok veya yeniden kuruldu mu? Burada Yedeği indir'i (veya SSH menüsü seçenek 11) ve yeni panelde Dosyadan geri yükle'yi (veya xray-one restore FILE) kullanın. Ara sunucuda 9. seçeneği (kaldırma) kullanmayın: kopyayı ve abonelik aynasını siler.",
+ "panel.snapOffer": "Eski ana sunucu {from} için bir yedek burada ({n} kullanıcı, {when}). Bu sunucuya geri yüklensin mi?",
+ "panel.snapOfferYes": "Geri yükle",
+ "panel.snapOfferNo": "Yoksay",
+ "panel.snapDone": "{n} kullanıcı geri yüklendi.",
+ "panel.snapConfirm": "Bu panelin kullanıcıları ve inbound'ları yedekle değiştirilsin mi? (mevcut Xray yapılandırması önce yedeklenir)",
+ "panel.snapDismiss": "Bu yedek bırakılsın mı? Ara sunucu bunu tekrar önermez.",
+ "panel.snapBad": "Bu bir XRay One yedek dosyası değil."
 }

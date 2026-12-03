@@ -14,6 +14,13 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.24.0
+
+- Moving to a new main server without changing anyone's link. Settings → Backups → "Moving to a new main server": one backup file with inbounds, users (subscription tokens, quotas, dates, folders), which inbounds go through the middle server and on which port, and the unblocker settings. Panel login, domain, SSL and the middle server list stay with each server.
+- Every middle server keeps a fresh copy by itself (about hourly, at `/etc/xray-one-mid-backup.json`). Switch it to the new panel (SSH menu option 1, paste the new install command): if the new panel has no users, the middle server hands the copy over and the panel shows a bar asking to restore it. Restoring keeps every inbound's port on the middle server, so links and subscription addresses stay the same; TLS inbounds take the new panel's certificate.
+- Without a middle server: Download backup / Restore from file in the panel, or `xray-one backup [FILE]` and `xray-one restore FILE` (SSH menu option 11). Works even when the old panel's web page is filtered.
+- A step-by-step guide sits under the backup card in the panel.
+
 ## v0.23.1
 
 - Switching a middle server to another main server (menu option 1) now keeps its subscription mirror (domain, port, certificate), so friends' subscription links stay the same.

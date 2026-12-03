@@ -1,0 +1,1767 @@
+diff --git a/README.md b/README.md
+index 6e187a0..eafbd05 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,13 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.24.0
++
++- Moving to a new main server without changing anyone's link. Settings → Backups → "Moving to a new main server": one backup file with inbounds, users (subscription tokens, quotas, dates, folders), which inbounds go through the middle server and on which port, and the unblocker settings. Panel login, domain, SSL and the middle server list stay with each server.
++- Every middle server keeps a fresh copy by itself (about hourly, at `/etc/xray-one-mid-backup.json`). Switch it to the new panel (SSH menu option 1, paste the new install command): if the new panel has no users, the middle server hands the copy over and the panel shows a bar asking to restore it. Restoring keeps every inbound's port on the middle server, so links and subscription addresses stay the same; TLS inbounds take the new panel's certificate.
++- Without a middle server: Download backup / Restore from file in the panel, or `xray-one backup [FILE]` and `xray-one restore FILE` (SSH menu option 11). Works even when the old panel's web page is filtered.
++- A step-by-step guide sits under the backup card in the panel.
++
+ ## v0.23.1
+ 
+ - Switching a middle server to another main server (menu option 1) now keeps its subscription mirror (domain, port, certificate), so friends' subscription links stay the same.
+diff --git a/agent.go b/agent.go
+index 2b14bf5..c7ea3a5 100644
+--- a/agent.go
++++ b/agent.go
+@@ -548,6 +548,11 @@ func agentRun() {
+ 			agentStartRCheck(br.RCheck, st)
+ 			agentCarriers(br.Carriers, st)
+ 			agentSni(br.Sni, st)
++			if st.Mode == "rev" {
++				agentSnapSync(rv, st, br)
++			} else {
++				agentSnapSync(cl, st, br)
++			}
+ 			newCfg := false
+ 			if wasPending && st.PendingAt > 0 { // reached the panel with the new config
+ 				st.PendingAt = 0
+diff --git a/agentinst.go b/agentinst.go
+index cab6eaf..af40956 100644
+--- a/agentinst.go
++++ b/agentinst.go
+@@ -344,6 +344,7 @@ func agentPurge(force bool) {
+ 	for _, d := range append(dirs, agentBaseDir, agentXrayDir) {
+ 		_ = os.RemoveAll(d)
+ 	}
++	_ = os.Remove(agentSnapFile)
+ 	_, _ = run(20*time.Second, "systemctl", "daemon-reload")
+ 	_, _ = run(20*time.Second, "systemctl", "reset-failed")
+ 	fmt.Printf("Removed %d services and all tunnel data.\n", len(units))
+diff --git a/i18n/am.json b/i18n/am.json
+index 9273628..08d442a 100644
+--- a/i18n/am.json
++++ b/i18n/am.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "በመካከለኛ ሰርቨሮች ላይ የተገኙ:",
+  "panel.subListen": "ለምዝገባ ብቻ ወደብ (በCloudflare ፕሮክሲ ንዑስ ጎራ፤ ባዶ = ጠፍቷል)",
+  "panel.subCFOnly": "ለCloudflare አድራሻዎች ብቻ መልስ ስጥ",
+- "panel.subListenHint": "ይህ ወደብ በፓነሉ ሰርተፊኬት /sub/ ብቻ ያቀርባል። ፕሮክሲ የተደረገ (ብርቱካናማ) Cloudflare ንዑስ ጎራ ወደዚህ ሰርቨር ያመልክቱ፣ SSL ሁነታ Full፣ Cloudflare የሚደግፈውን ወደብ ይጠቀሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። የመካከለኛ ሰርቨር መስታወት በSSH ምናሌው (አማራጭ 6) ይዘጋጃል።"
++ "panel.subListenHint": "ይህ ወደብ በፓነሉ ሰርተፊኬት /sub/ ብቻ ያቀርባል። ፕሮክሲ የተደረገ (ብርቱካናማ) Cloudflare ንዑስ ጎራ ወደዚህ ሰርቨር ያመልክቱ፣ SSL ሁነታ Full፣ Cloudflare የሚደግፈውን ወደብ ይጠቀሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። የመካከለኛ ሰርቨር መስታወት በSSH ምናሌው (አማራጭ 6) ይዘጋጃል።",
++ "panel.snapTitle": "ወደ አዲስ ዋና ሰርቨር መዛወር",
++ "panel.snapHint": "የተጠቃሚዎች ሊንኮች የሚፈልጉትን ሁሉ የያዘ አንድ ፋይል፦ ኢንባውንዶች፣ ተጠቃሚዎች፣ የምዝገባ ሊንኮች፣ ገደቦች፣ ፎልደሮች እና የትኞቹ ኢንባውንዶች በመካከለኛው ሰርቨር እንደሚያልፉ። የፓነል መግቢያ፣ ዶሜይን እና SSL ከእያንዳንዱ ሰርቨር ጋር ይቀራሉ።",
++ "panel.snapDl": "ምትኬ አውርድ",
++ "panel.snapUp": "ከፋይል መልስ",
++ "panel.snapHowT": "ወደ አዲስ ዋና ሰርቨር እንዴት መዛወር ይቻላል (በደረጃ)",
++ "panel.snapHow1": "ይህን ፓነልና መካከለኛውን ሰርቨር በስሪት 0.24.0 ወይም ከዚያ በላይ ያቆዩ። ከዚያ መካከለኛው ሰርቨር የዚህን ምትኬ አዲስ ቅጂ በራሱ ይይዛል (በግምት በየሰዓቱ)።",
++ "panel.snapHow2": "በአዲሱ ዋና ሰርቨር ላይ፦ XRay Oneን ይጫኑ፣ ከSSH ሜኑ SSL ያዘጋጁ፣ ፓነሉን ይክፈቱ፣ በዋሻ ትር መካከለኛውን ሰርቨር ያክሉ እና የመጫኛ ትዕዛዙን ይቅዱ።",
++ "panel.snapHow3": "በመካከለኛው ሰርቨር ላይ፦ xray-one ያሂዱ፣ 1ን ይምረጡ፣ ትዕዛዙን ይለጥፉ እና y ብለው ይመልሱ። ቅጂውን ለአዲሱ ፓነል ይሰጣል።",
++ "panel.snapHow4": "በአዲሱ ፓነል ላይ ከላይ አንድ አሞሌ መመለስ እንደሆነ ይጠይቃል። መልስ የሚለውን ይጫኑ። ተጠቃሚዎች፣ ሊንኮችና ፖርቶች ይመለሳሉ፤ ጓደኞችዎ ምዝገባውን ብቻ ያዘምናሉ።",
++ "panel.snapHowNote": "መካከለኛ ሰርቨር የለም ወይስ እንደገና ተጭኗል? እዚህ ምትኬ አውርድን (ወይም የSSH ሜኑ አማራጭ 11) እና በአዲሱ ፓነል ከፋይል መልስን (ወይም xray-one restore FILE) ይጠቀሙ። በመካከለኛው ሰርቨር ላይ አማራጭ 9ን (ማስወገድ) አይጠቀሙ፤ ቅጂውንና የምዝገባ መስታወቱን ይሰርዛል።",
++ "panel.snapOffer": "የቀድሞው ዋና ሰርቨር {from} ምትኬ እዚህ አለ ({n} ተጠቃሚዎች፣ {when})። በዚህ ሰርቨር ላይ ይመለስ?",
++ "panel.snapOfferYes": "መልስ",
++ "panel.snapOfferNo": "ተው",
++ "panel.snapDone": "{n} ተጠቃሚዎች ተመልሰዋል።",
++ "panel.snapConfirm": "የዚህን ፓነል ተጠቃሚዎችና ኢንባውንዶች በምትኬው ይተኩ? (የአሁኑ Xray ውቅር መጀመሪያ ይቀመጣል)",
++ "panel.snapDismiss": "ይህን ምትኬ ይተውት? መካከለኛው ሰርቨር ዳግም አያቀርበውም።",
++ "panel.snapBad": "ይህ የXRay One ምትኬ ፋይል አይደለም።"
+ }
+diff --git a/i18n/ar.json b/i18n/ar.json
+index 4cfb6c2..c0e02d8 100644
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "وُجدت على الخوادم الوسيطة:",
+  "panel.subListen": "منفذ مخصص للاشتراك فقط (لنطاق فرعي عبر وكيل Cloudflare؛ فارغ = معطل)",
+  "panel.subCFOnly": "الرد على عناوين Cloudflare فقط",
+- "panel.subListenHint": "هذا المنفذ يقدّم /sub/ فقط بشهادة اللوحة. وجّه نطاقًا فرعيًا عبر وكيل Cloudflare (برتقالي) إلى هذا الخادم، ووضع SSL على Full، واستخدم منفذًا يدعمه Cloudflare: 443، 2053، 2083، 2087، 2096، 8443. مرآة الخادم الوسيط تُضبط من قائمة SSH الخاصة به (الخيار 6)."
++ "panel.subListenHint": "هذا المنفذ يقدّم /sub/ فقط بشهادة اللوحة. وجّه نطاقًا فرعيًا عبر وكيل Cloudflare (برتقالي) إلى هذا الخادم، ووضع SSL على Full، واستخدم منفذًا يدعمه Cloudflare: 443، 2053، 2083، 2087، 2096، 8443. مرآة الخادم الوسيط تُضبط من قائمة SSH الخاصة به (الخيار 6).",
++ "panel.snapTitle": "الانتقال إلى خادم رئيسي جديد",
++ "panel.snapHint": "ملف واحد فيه كل ما تحتاجه روابط المستخدمين: الإدخالات، المستخدمون، روابط الاشتراك، الحصص، المجلدات، وأي الإدخالات تمر عبر الخادم الوسيط. بيانات دخول اللوحة والنطاق وSSL تبقى لكل خادم.",
++ "panel.snapDl": "تنزيل النسخة الاحتياطية",
++ "panel.snapUp": "استعادة من ملف",
++ "panel.snapHowT": "كيف تنتقل إلى خادم رئيسي جديد (خطوة بخطوة)",
++ "panel.snapHow1": "أبقِ هذه اللوحة والخادم الوسيط على الإصدار 0.24.0 أو أحدث. عندها يحتفظ الخادم الوسيط بنسخة حديثة من هذه النسخة الاحتياطية تلقائيًا (كل ساعة تقريبًا).",
++ "panel.snapHow2": "على الخادم الرئيسي الجديد: ثبّت XRay One، واضبط SSL من قائمة SSH، وافتح اللوحة، وأضف الخادم الوسيط في تبويب النفق وانسخ أمر تثبيته.",
++ "panel.snapHow3": "على الخادم الوسيط: شغّل xray-one، واختر 1، والصق الأمر وأجب y. سيسلّم نسخته إلى اللوحة الجديدة.",
++ "panel.snapHow4": "في اللوحة الجديدة يسألك شريط في الأعلى عن الاستعادة. اضغط استعادة. يعود المستخدمون والروابط والمنافذ؛ ويكفي أن يحدّث أصدقاؤك الاشتراك.",
++ "panel.snapHowNote": "لا يوجد خادم وسيط أو أُعيد تثبيته؟ استخدم تنزيل النسخة الاحتياطية هنا (أو الخيار 11 في قائمة SSH) ثم استعادة من ملف في اللوحة الجديدة (أو xray-one restore FILE). لا تستخدم الخيار 9 (الإزالة) على الخادم الوسيط: فهو يحذف نسخته ومرآة الاشتراك.",
++ "panel.snapOffer": "توجد هنا نسخة احتياطية من الخادم الرئيسي السابق {from} ({n} مستخدم، {when}). هل تستعيدها على هذا الخادم؟",
++ "panel.snapOfferYes": "استعادة",
++ "panel.snapOfferNo": "تجاهل",
++ "panel.snapDone": "تمت استعادة {n} مستخدم.",
++ "panel.snapConfirm": "استبدال مستخدمي هذه اللوحة وإدخالاتها بالنسخة الاحتياطية؟ (يُحفظ إعداد Xray الحالي أولًا)",
++ "panel.snapDismiss": "تجاهل هذه النسخة؟ لن يعرضها الخادم الوسيط مرة أخرى.",
++ "panel.snapBad": "هذا ليس ملف نسخة احتياطية لـ XRay One."
+ }
+diff --git a/i18n/be.json b/i18n/be.json
+index 0a2d0a7..767c3e9 100644
+--- a/i18n/be.json
++++ b/i18n/be.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "Знойдзена на прамежкавых серверах:",
+  "panel.subListen": "Порт толькі для падпіскі (для паддамена праз проксі Cloudflare; пуста = выкл.)",
+  "panel.subCFOnly": "Адказваць толькі адрасам Cloudflare",
+- "panel.subListenHint": "Гэты порт аддае толькі /sub/ з сертыфікатам панэлі. Накіруйце праксіраваны (аранжавы) паддамен Cloudflare на гэты сервер, рэжым SSL Full, порт з падтрымліваемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Люстэрка на прамежкавым серверы наладжваецца ў яго SSH-меню (пункт 6)."
++ "panel.subListenHint": "Гэты порт аддае толькі /sub/ з сертыфікатам панэлі. Накіруйце праксіраваны (аранжавы) паддамен Cloudflare на гэты сервер, рэжым SSL Full, порт з падтрымліваемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Люстэрка на прамежкавым серверы наладжваецца ў яго SSH-меню (пункт 6).",
++ "panel.snapTitle": "Пераезд на новы асноўны сервер",
++ "panel.snapHint": "Адзін файл з усім, што патрэбна спасылкам карыстальнікаў: інбаўнды, карыстальнікі, спасылкі падпіскі, ліміты, папкі і якія інбаўнды ідуць праз прамежкавы сервер. Лагін панэлі, дамен і SSL застаюцца ў кожнага сервера свае.",
++ "panel.snapDl": "Спампаваць рэзервовую копію",
++ "panel.snapUp": "Аднавіць з файла",
++ "panel.snapHowT": "Як пераехаць на новы асноўны сервер (па кроках)",
++ "panel.snapHow1": "Трымайце гэтую панэль і прамежкавы сервер на версіі 0.24.0 або навейшай. Тады прамежкавы сервер сам захоўвае свежую копію (прыкладна раз на гадзіну).",
++ "panel.snapHow2": "На новым асноўным серверы: усталюйце XRay One, наладзьце SSL у меню SSH, адкрыйце панэль, дадайце прамежкавы сервер ва ўкладцы «Тунэль» і скапіруйце каманду ўсталёўкі.",
++ "panel.snapHow3": "На прамежкавым серверы: запусціце xray-one, выберыце 1, устаўце каманду і адкажыце y. Ён перадасць сваю копію новай панэлі.",
++ "panel.snapHow4": "У новай панэлі зверху з'явіцца прапанова аднавіць. Націсніце «Аднавіць». Карыстальнікі, спасылкі і парты вернуцца; сябрам трэба толькі абнавіць падпіску.",
++ "panel.snapHowNote": "Няма прамежкавага сервера або ён пераўсталяваны? Націсніце тут «Спампаваць рэзервовую копію» (або пункт 11 меню SSH), а ў новай панэлі «Аднавіць з файла» (або xray-one restore FILE). Не выкарыстоўвайце пункт 9 (выдаленне) на прамежкавым серверы: ён выдаляе копію і люстэрка падпіскі.",
++ "panel.snapOffer": "Тут ёсць рэзервовая копія ранейшага асноўнага сервера {from} ({n} карыстальнікаў, {when}). Аднавіць яе на гэтым серверы?",
++ "panel.snapOfferYes": "Аднавіць",
++ "panel.snapOfferNo": "Адхіліць",
++ "panel.snapDone": "Адноўлена карыстальнікаў: {n}.",
++ "panel.snapConfirm": "Замяніць карыстальнікаў і інбаўнды гэтай панэлі рэзервовай копіяй? (бягучы канфіг Xray спачатку захоўваецца)",
++ "panel.snapDismiss": "Адхіліць гэтую копію? Прамежкавы сервер больш не прапануе яе.",
++ "panel.snapBad": "Гэта не файл рэзервовай копіі XRay One."
+ }
+diff --git a/i18n/en.json b/i18n/en.json
+index 85797cc..6536f87 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "Found on middle servers:",
+  "panel.subListen": "Subscription-only listener port (for a Cloudflare proxied subdomain; empty = off)",
+  "panel.subCFOnly": "Answer Cloudflare's addresses only",
+- "panel.subListenHint": "This port serves only /sub/ with the panel's certificate. Point a proxied (orange) Cloudflare subdomain to this server, SSL mode Full, and use a port Cloudflare proxies: 443, 2053, 2083, 2087, 2096, 8443. A middle server's own mirror is set in its SSH menu (option 6)."
++ "panel.subListenHint": "This port serves only /sub/ with the panel's certificate. Point a proxied (orange) Cloudflare subdomain to this server, SSL mode Full, and use a port Cloudflare proxies: 443, 2053, 2083, 2087, 2096, 8443. A middle server's own mirror is set in its SSH menu (option 6).",
++ "panel.snapTitle": "Moving to a new main server",
++ "panel.snapHint": "One file with everything your users' links need: inbounds, users, subscription links, quotas, folders, and which inbounds go through the middle server. The panel login, domain and SSL stay with each server.",
++ "panel.snapDl": "Download backup",
++ "panel.snapUp": "Restore from file",
++ "panel.snapHowT": "How to move to a new main server (step by step)",
++ "panel.snapHow1": "Keep this panel and the middle server on version 0.24.0 or newer. The middle server then keeps a fresh copy of this backup by itself (about every hour).",
++ "panel.snapHow2": "On the new main server: install XRay One, set its SSL in the SSH menu, open the panel, add the middle server in the Tunnel tab and copy its install command.",
++ "panel.snapHow3": "On the middle server: run xray-one, choose 1, paste the command and answer y. It hands its copy to the new panel.",
++ "panel.snapHow4": "In the new panel a bar at the top asks to restore. Press Restore. Users, links and ports come back; friends only update their subscription.",
++ "panel.snapHowNote": "No middle server, or it was reinstalled? Use Download backup here (or SSH menu option 11) and Restore from file on the new panel (or xray-one restore FILE). Do not use option 9 (uninstall) on the middle server: it deletes its copy and the subscription mirror.",
++ "panel.snapOffer": "A backup of the old main server {from} ({n} users, {when}) is here. Restore it on this server?",
++ "panel.snapOfferYes": "Restore",
++ "panel.snapOfferNo": "Dismiss",
++ "panel.snapDone": "Restored {n} users.",
++ "panel.snapConfirm": "Replace this panel's users and inbounds with the backup? (the current Xray config is backed up first)",
++ "panel.snapDismiss": "Drop this backup? The middle server will not offer it again.",
++ "panel.snapBad": "This is not an XRay One backup file."
+ }
+diff --git a/i18n/es.json b/i18n/es.json
+index f55128c..0f8ea74 100644
+--- a/i18n/es.json
++++ b/i18n/es.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "Encontradas en servidores intermedios:",
+  "panel.subListen": "Puerto solo para suscripciones (para un subdominio con proxy de Cloudflare; vacío = apagado)",
+  "panel.subCFOnly": "Responder solo a direcciones de Cloudflare",
+- "panel.subListenHint": "Este puerto sirve solo /sub/ con el certificado del panel. Apunta un subdominio de Cloudflare con proxy (naranja) a este servidor, modo SSL Full, y usa un puerto que Cloudflare admite: 443, 2053, 2083, 2087, 2096, 8443. El espejo de un servidor intermedio se configura en su menú SSH (opción 6)."
++ "panel.subListenHint": "Este puerto sirve solo /sub/ con el certificado del panel. Apunta un subdominio de Cloudflare con proxy (naranja) a este servidor, modo SSL Full, y usa un puerto que Cloudflare admite: 443, 2053, 2083, 2087, 2096, 8443. El espejo de un servidor intermedio se configura en su menú SSH (opción 6).",
++ "panel.snapTitle": "Mudarse a un nuevo servidor principal",
++ "panel.snapHint": "Un archivo con todo lo que necesitan los enlaces de los usuarios: inbounds, usuarios, enlaces de suscripción, cuotas, carpetas y qué inbounds pasan por el servidor intermedio. El acceso al panel, el dominio y el SSL se quedan en cada servidor.",
++ "panel.snapDl": "Descargar copia",
++ "panel.snapUp": "Restaurar desde archivo",
++ "panel.snapHowT": "Cómo mudarse a un nuevo servidor principal (paso a paso)",
++ "panel.snapHow1": "Mantén este panel y el servidor intermedio en la versión 0.24.0 o posterior. El servidor intermedio guardará por sí solo una copia reciente (más o menos cada hora).",
++ "panel.snapHow2": "En el nuevo servidor principal: instala XRay One, configura su SSL en el menú SSH, abre el panel, añade el servidor intermedio en la pestaña Túnel y copia su comando de instalación.",
++ "panel.snapHow3": "En el servidor intermedio: ejecuta xray-one, elige 1, pega el comando y responde y. Entregará su copia al nuevo panel.",
++ "panel.snapHow4": "En el nuevo panel, una barra arriba pregunta si restaurar. Pulsa Restaurar. Vuelven los usuarios, enlaces y puertos; tus amigos solo actualizan la suscripción.",
++ "panel.snapHowNote": "¿Sin servidor intermedio o reinstalado? Usa Descargar copia aquí (u opción 11 del menú SSH) y Restaurar desde archivo en el nuevo panel (o xray-one restore FILE). No uses la opción 9 (desinstalar) en el servidor intermedio: borra su copia y el espejo de suscripción.",
++ "panel.snapOffer": "Aquí hay una copia del servidor principal anterior {from} ({n} usuarios, {when}). ¿Restaurarla en este servidor?",
++ "panel.snapOfferYes": "Restaurar",
++ "panel.snapOfferNo": "Descartar",
++ "panel.snapDone": "{n} usuarios restaurados.",
++ "panel.snapConfirm": "¿Reemplazar los usuarios e inbounds de este panel con la copia? (la configuración actual de Xray se guarda antes)",
++ "panel.snapDismiss": "¿Descartar esta copia? El servidor intermedio no la ofrecerá otra vez.",
++ "panel.snapBad": "Este no es un archivo de copia de XRay One."
+ }
+diff --git a/i18n/fa.json b/i18n/fa.json
+index 9b02555..9aa2060 100644
+--- a/i18n/fa.json
++++ b/i18n/fa.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "پیداشده روی سرورهای واسط:",
+  "panel.subListen": "پورت شنونده‌ی فقط اشتراک (برای ساب‌دامنه‌ی پروکسی‌شده‌ی Cloudflare؛ خالی = خاموش)",
+  "panel.subCFOnly": "فقط به آدرس‌های Cloudflare جواب بده",
+- "panel.subListenHint": "این پورت فقط /sub/ را با گواهی پنل سرو می‌کند. یک ساب‌دامنه‌ی Cloudflare با ابر نارنجی به این سرور بدهید، حالت SSL روی Full، و پورتی که Cloudflare پشتیبانی می‌کند: 443، 2053، 2083، 2087، 2096، 8443. آینه‌ی خود سرور واسط از منوی SSH آن (گزینه‌ی 6) تنظیم می‌شود."
++ "panel.subListenHint": "این پورت فقط /sub/ را با گواهی پنل سرو می‌کند. یک ساب‌دامنه‌ی Cloudflare با ابر نارنجی به این سرور بدهید، حالت SSL روی Full، و پورتی که Cloudflare پشتیبانی می‌کند: 443، 2053، 2083، 2087، 2096، 8443. آینه‌ی خود سرور واسط از منوی SSH آن (گزینه‌ی 6) تنظیم می‌شود.",
++ "panel.snapTitle": "انتقال به سرور اصلی جدید",
++ "panel.snapHint": "یک فایل با همه‌ی چیزهایی که لینک‌های کاربران لازم دارند: اینباندها، کاربران، لینک‌های ساب، حجم و تاریخ، پوشه‌ها، و اینکه کدام اینباند از سرور میانی رد می‌شود. نام کاربری پنل، دامنه و SSL مال هر سرور است و منتقل نمی‌شود.",
++ "panel.snapDl": "دانلود بک‌آپ",
++ "panel.snapUp": "بازگردانی از فایل",
++ "panel.snapHowT": "روش انتقال به سرور اصلی جدید (قدم به قدم)",
++ "panel.snapHow1": "این پنل و سرور میانی را روی نسخه‌ی 0.24.0 یا جدیدتر نگه دار. آن وقت سرور میانی خودش هر حدود یک ساعت یک نسخه‌ی تازه از این بک‌آپ را نگه می‌دارد.",
++ "panel.snapHow2": "روی سرور اصلی جدید: XRay One را نصب کن، از منوی SSH برایش SSL بگیر، پنل را باز کن، در تب تونل سرور میانی را اضافه کن و دستور نصبش را کپی کن.",
++ "panel.snapHow3": "روی سرور میانی: xray-one را اجرا کن، گزینه‌ی 1 را بزن، دستور را paste کن و y بزن. سرور میانی نسخه‌ی خودش را به پنل جدید می‌دهد.",
++ "panel.snapHow4": "در پنل جدید، بالای صفحه نواری می‌پرسد که بازگردانی شود یا نه. «بازگردانی» را بزن. کاربران، لینک‌ها و پورت‌ها برمی‌گردند و دوستانت فقط ساب را آپدیت می‌کنند.",
++ "panel.snapHowNote": "سرور میانی نداری یا دوباره نصبش کرده‌ای؟ اینجا «دانلود بک‌آپ» را بزن (یا گزینه‌ی 11 منوی SSH) و در پنل جدید «بازگردانی از فایل» (یا xray-one restore FILE). گزینه‌ی 9 (حذف کامل) را روی سرور میانی نزن، چون نسخه‌ی بک‌آپ و آینه‌ی ساب را پاک می‌کند.",
++ "panel.snapOffer": "بک‌آپ سرور اصلی قبلی {from} ({n} کاربر، {when}) اینجاست. روی این سرور بازگردانی شود؟",
++ "panel.snapOfferYes": "بازگردانی",
++ "panel.snapOfferNo": "نادیده بگیر",
++ "panel.snapDone": "{n} کاربر بازگردانی شد.",
++ "panel.snapConfirm": "کاربران و اینباندهای این پنل با بک‌آپ جایگزین شوند؟ (اول از کانفیگ فعلی Xray بک‌آپ گرفته می‌شود)",
++ "panel.snapDismiss": "این بک‌آپ کنار گذاشته شود؟ سرور میانی دوباره پیشنهادش نمی‌دهد.",
++ "panel.snapBad": "این فایل بک‌آپ XRay One نیست."
+ }
+diff --git a/i18n/ko.json b/i18n/ko.json
+index ef49154..996c477 100644
+--- a/i18n/ko.json
++++ b/i18n/ko.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "중계 서버에서 발견됨:",
+  "panel.subListen": "구독 전용 리스너 포트 (Cloudflare 프록시 서브도메인용; 비우면 끔)",
+  "panel.subCFOnly": "Cloudflare 주소에만 응답",
+- "panel.subListenHint": "이 포트는 패널 인증서로 /sub/만 제공합니다. 프록시(주황색) Cloudflare 서브도메인을 이 서버로 지정하고, SSL 모드 Full, Cloudflare가 지원하는 포트를 사용하세요: 443, 2053, 2083, 2087, 2096, 8443. 중계 서버 자체 미러는 그 서버의 SSH 메뉴(옵션 6)에서 설정합니다."
++ "panel.subListenHint": "이 포트는 패널 인증서로 /sub/만 제공합니다. 프록시(주황색) Cloudflare 서브도메인을 이 서버로 지정하고, SSL 모드 Full, Cloudflare가 지원하는 포트를 사용하세요: 443, 2053, 2083, 2087, 2096, 8443. 중계 서버 자체 미러는 그 서버의 SSH 메뉴(옵션 6)에서 설정합니다.",
++ "panel.snapTitle": "새 메인 서버로 이전",
++ "panel.snapHint": "사용자 링크에 필요한 모든 것을 담은 파일 하나: 인바운드, 사용자, 구독 링크, 용량 제한, 폴더, 그리고 어떤 인바운드가 중계 서버를 거치는지. 패널 로그인, 도메인, SSL은 각 서버에 남습니다.",
++ "panel.snapDl": "백업 다운로드",
++ "panel.snapUp": "파일에서 복원",
++ "panel.snapHowT": "새 메인 서버로 이전하는 방법 (단계별)",
++ "panel.snapHow1": "이 패널과 중계 서버를 0.24.0 이상으로 유지하세요. 그러면 중계 서버가 이 백업의 최신 사본을 스스로 보관합니다 (약 1시간마다).",
++ "panel.snapHow2": "새 메인 서버에서: XRay One을 설치하고, SSH 메뉴에서 SSL을 설정하고, 패널을 열어 터널 탭에서 중계 서버를 추가한 뒤 설치 명령을 복사하세요.",
++ "panel.snapHow3": "중계 서버에서: xray-one을 실행하고 1을 선택한 뒤 명령을 붙여넣고 y로 답하세요. 사본을 새 패널에 넘겨줍니다.",
++ "panel.snapHow4": "새 패널 상단에 복원 여부를 묻는 막대가 나타납니다. 복원을 누르세요. 사용자, 링크, 포트가 돌아오고 친구들은 구독만 업데이트하면 됩니다.",
++ "panel.snapHowNote": "중계 서버가 없거나 다시 설치했나요? 여기서 백업 다운로드(또는 SSH 메뉴 11번)를 쓰고 새 패널에서 파일에서 복원(또는 xray-one restore FILE)을 쓰세요. 중계 서버에서 9번(제거)은 사용하지 마세요. 사본과 구독 미러가 삭제됩니다.",
++ "panel.snapOffer": "이전 메인 서버 {from}의 백업이 있습니다 ({n}명, {when}). 이 서버에 복원할까요?",
++ "panel.snapOfferYes": "복원",
++ "panel.snapOfferNo": "무시",
++ "panel.snapDone": "{n}명의 사용자를 복원했습니다.",
++ "panel.snapConfirm": "이 패널의 사용자와 인바운드를 백업으로 바꿀까요? (현재 Xray 설정은 먼저 백업됩니다)",
++ "panel.snapDismiss": "이 백업을 버릴까요? 중계 서버가 다시 제안하지 않습니다.",
++ "panel.snapBad": "XRay One 백업 파일이 아닙니다."
+ }
+diff --git a/i18n/my.json b/i18n/my.json
+index 669ce84..526d5dd 100644
+--- a/i18n/my.json
++++ b/i18n/my.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "အလယ်ဆာဗာများပေါ်တွင် တွေ့ရှိသည်:",
+  "panel.subListen": "Subscription သီးသန့် port (Cloudflare proxy subdomain အတွက်; အလွတ် = ပိတ်)",
+  "panel.subCFOnly": "Cloudflare လိပ်စာများကိုသာ ဖြေပါ",
+- "panel.subListenHint": "ဤ port သည် panel ၏ certificate ဖြင့် /sub/ ကိုသာ ပေးသည်။ Proxy (လိမ္မော်ရောင်) Cloudflare subdomain ကို ဤဆာဗာသို့ ညွှန်ပါ၊ SSL mode Full၊ Cloudflare ပံ့ပိုးသော port ကို သုံးပါ: 443, 2053, 2083, 2087, 2096, 8443။ အလယ်ဆာဗာ၏ ကိုယ်ပိုင် mirror ကို ၎င်း၏ SSH menu (option 6) တွင် သတ်မှတ်သည်။"
++ "panel.subListenHint": "ဤ port သည် panel ၏ certificate ဖြင့် /sub/ ကိုသာ ပေးသည်။ Proxy (လိမ္မော်ရောင်) Cloudflare subdomain ကို ဤဆာဗာသို့ ညွှန်ပါ၊ SSL mode Full၊ Cloudflare ပံ့ပိုးသော port ကို သုံးပါ: 443, 2053, 2083, 2087, 2096, 8443။ အလယ်ဆာဗာ၏ ကိုယ်ပိုင် mirror ကို ၎င်း၏ SSH menu (option 6) တွင် သတ်မှတ်သည်။",
++ "panel.snapTitle": "ပင်မဆာဗာအသစ်သို့ ပြောင်းရွှေ့ခြင်း",
++ "panel.snapHint": "အသုံးပြုသူလင့်ခ်များ လိုအပ်သမျှပါသော ဖိုင်တစ်ခု- inbound များ၊ အသုံးပြုသူများ၊ subscription လင့်ခ်များ၊ ကန့်သတ်ချက်များ၊ ဖိုဒါများ နှင့် မည်သည့် inbound များ အလယ်ဆာဗာမှတဆင့် သွားသည်။ panel login၊ domain နှင့် SSL တို့သည် ဆာဗာတစ်ခုစီတွင် ကျန်ရှိသည်။",
++ "panel.snapDl": "Backup ဒေါင်းလုဒ်",
++ "panel.snapUp": "ဖိုင်မှ ပြန်ယူရန်",
++ "panel.snapHowT": "ပင်မဆာဗာအသစ်သို့ ပြောင်းရွှေ့နည်း (အဆင့်လိုက်)",
++ "panel.snapHow1": "ဤ panel နှင့် အလယ်ဆာဗာကို ဗားရှင်း 0.24.0 သို့မဟုတ် ပိုသစ်တွင် ထားပါ။ ထိုအခါ အလယ်ဆာဗာသည် ဤ backup ၏ နောက်ဆုံးမိတ္တူကို ကိုယ်တိုင် သိမ်းထားသည် (နာရီတိုင်းခန့်)။",
++ "panel.snapHow2": "ပင်မဆာဗာအသစ်တွင်- XRay One ထည့်သွင်းပါ၊ SSH menu မှ SSL သတ်မှတ်ပါ၊ panel ဖွင့်ပါ၊ Tunnel tab တွင် အလယ်ဆာဗာ ထည့်ပြီး install command ကို ကူးယူပါ။",
++ "panel.snapHow3": "အလယ်ဆာဗာတွင်- xray-one ကို run ပါ၊ 1 ကို ရွေးပါ၊ command ကို paste လုပ်ပြီး y ဖြေပါ။ ၎င်းသည် မိတ္တူကို panel အသစ်ထံ ပေးသည်။",
++ "panel.snapHow4": "panel အသစ်၏ အပေါ်တွင် ပြန်ယူမလား မေးသော bar ပေါ်လာမည်။ ပြန်ယူရန် ကိုနှိပ်ပါ။ အသုံးပြုသူများ၊ လင့်ခ်များ နှင့် port များ ပြန်ရောက်လာပြီး သူငယ်ချင်းများသည် subscription ကိုသာ update လုပ်ရန်လိုသည်။",
++ "panel.snapHowNote": "အလယ်ဆာဗာ မရှိ သို့မဟုတ် ပြန်ထည့်သွင်းထားသလား? ဤနေရာတွင် Backup ဒေါင်းလုဒ် (သို့မဟုတ် SSH menu option 11) ကိုသုံးပြီး panel အသစ်တွင် ဖိုင်မှ ပြန်ယူရန် (သို့မဟုတ် xray-one restore FILE) ကိုသုံးပါ။ အလယ်ဆာဗာတွင် option 9 (uninstall) ကို မသုံးပါနှင့်- မိတ္တူနှင့် subscription mirror ကို ဖျက်ပစ်သည်။",
++ "panel.snapOffer": "ယခင်ပင်မဆာဗာ {from} ၏ backup ရှိသည် (အသုံးပြုသူ {n} ဦး၊ {when})။ ဤဆာဗာတွင် ပြန်ယူမလား?",
++ "panel.snapOfferYes": "ပြန်ယူရန်",
++ "panel.snapOfferNo": "ပယ်ရန်",
++ "panel.snapDone": "အသုံးပြုသူ {n} ဦး ပြန်ယူပြီး။",
++ "panel.snapConfirm": "ဤ panel ၏ အသုံးပြုသူများနှင့် inbound များကို backup ဖြင့် အစားထိုးမလား? (လက်ရှိ Xray config ကို အရင် backup လုပ်သည်)",
++ "panel.snapDismiss": "ဤ backup ကို ပယ်မလား? အလယ်ဆာဗာက ထပ်မပေးတော့ပါ။",
++ "panel.snapBad": "ဤဖိုင်သည် XRay One backup ဖိုင် မဟုတ်ပါ။"
+ }
+diff --git a/i18n/ru.json b/i18n/ru.json
+index aafecbe..7499302 100644
+--- a/i18n/ru.json
++++ b/i18n/ru.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "Найдено на промежуточных серверах:",
+  "panel.subListen": "Порт только для подписки (для поддомена через прокси Cloudflare; пусто = выкл.)",
+  "panel.subCFOnly": "Отвечать только адресам Cloudflare",
+- "panel.subListenHint": "Этот порт отдаёт только /sub/ с сертификатом панели. Направьте проксируемый (оранжевый) поддомен Cloudflare на этот сервер, режим SSL Full, порт из поддерживаемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Зеркало на промежуточном сервере настраивается в его SSH-меню (пункт 6)."
++ "panel.subListenHint": "Этот порт отдаёт только /sub/ с сертификатом панели. Направьте проксируемый (оранжевый) поддомен Cloudflare на этот сервер, режим SSL Full, порт из поддерживаемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Зеркало на промежуточном сервере настраивается в его SSH-меню (пункт 6).",
++ "panel.snapTitle": "Переезд на новый основной сервер",
++ "panel.snapHint": "Один файл со всем, что нужно ссылкам пользователей: инбаунды, пользователи, ссылки подписки, лимиты, папки и какие инбаунды идут через промежуточный сервер. Логин панели, домен и SSL остаются у каждого сервера свои.",
++ "panel.snapDl": "Скачать резервную копию",
++ "panel.snapUp": "Восстановить из файла",
++ "panel.snapHowT": "Как переехать на новый основной сервер (по шагам)",
++ "panel.snapHow1": "Держите эту панель и промежуточный сервер на версии 0.24.0 или новее. Тогда промежуточный сервер сам хранит свежую копию (примерно раз в час).",
++ "panel.snapHow2": "На новом основном сервере: установите XRay One, настройте SSL в меню SSH, откройте панель, добавьте промежуточный сервер во вкладке «Туннель» и скопируйте команду установки.",
++ "panel.snapHow3": "На промежуточном сервере: запустите xray-one, выберите 1, вставьте команду и ответьте y. Он передаст свою копию новой панели.",
++ "panel.snapHow4": "В новой панели сверху появится предложение восстановить. Нажмите «Восстановить». Пользователи, ссылки и порты вернутся; друзьям нужно только обновить подписку.",
++ "panel.snapHowNote": "Нет промежуточного сервера или он переустановлен? Нажмите здесь «Скачать резервную копию» (или пункт 11 меню SSH), а в новой панели «Восстановить из файла» (или xray-one restore FILE). Не используйте пункт 9 (удаление) на промежуточном сервере: он удаляет копию и зеркало подписки.",
++ "panel.snapOffer": "Здесь есть резервная копия прежнего основного сервера {from} ({n} пользователей, {when}). Восстановить её на этом сервере?",
++ "panel.snapOfferYes": "Восстановить",
++ "panel.snapOfferNo": "Отклонить",
++ "panel.snapDone": "Восстановлено пользователей: {n}.",
++ "panel.snapConfirm": "Заменить пользователей и инбаунды этой панели резервной копией? (текущий конфиг Xray сначала сохраняется)",
++ "panel.snapDismiss": "Отклонить эту копию? Промежуточный сервер больше не предложит её.",
++ "panel.snapBad": "Это не файл резервной копии XRay One."
+ }
+diff --git a/i18n/ti.json b/i18n/ti.json
+index 78bbe6b..3753860 100644
+--- a/i18n/ti.json
++++ b/i18n/ti.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "ኣብ ማእከላይ ሰርቨራት ዝተረኽቡ:",
+  "panel.subListen": "ንምዝገባ ጥራይ ወደብ (ንCloudflare ፕሮክሲ ንኡስ ዶሜን፤ ባዶ = ጠፊኡ)",
+  "panel.subCFOnly": "ንኣድራሻታት Cloudflare ጥራይ መልሲ ሃብ",
+- "panel.subListenHint": "እዚ ወደብ ብሰርቲፊኬት ፓነል /sub/ ጥራይ የቕርብ። ፕሮክሲ ዝተገብረ (ብርቱኳናዊ) Cloudflare ንኡስ ዶሜን ናብዚ ሰርቨር ኣመልክቱ፣ SSL ኩነታት Full፣ Cloudflare ዝድግፎ ወደብ ተጠቐሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። መስተዋት ማእከላይ ሰርቨር ካብ ናይ SSH ዝርዝሩ (ምርጫ 6) ይዳሎ።"
++ "panel.subListenHint": "እዚ ወደብ ብሰርቲፊኬት ፓነል /sub/ ጥራይ የቕርብ። ፕሮክሲ ዝተገብረ (ብርቱኳናዊ) Cloudflare ንኡስ ዶሜን ናብዚ ሰርቨር ኣመልክቱ፣ SSL ኩነታት Full፣ Cloudflare ዝድግፎ ወደብ ተጠቐሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። መስተዋት ማእከላይ ሰርቨር ካብ ናይ SSH ዝርዝሩ (ምርጫ 6) ይዳሎ።",
++ "panel.snapTitle": "ናብ ሓድሽ ቀንዲ ሰርቨር ምግዓዝ",
++ "panel.snapHint": "ሊንክታት ተጠቀምቲ ዘድልዮም ኩሉ ዝሓዘ ሓደ ፋይል፦ ኢንባውንድታት፣ ተጠቀምቲ፣ ሊንክታት ምዝገባ፣ ደረታት፣ ፎልደራት፣ ከምኡውን ኣየኖት ኢንባውንድታት ብማእከላይ ሰርቨር ከም ዝሓልፉ። መእተዊ ፓነል፣ ዶሜንን SSLን ምስ ነፍሲ ወከፍ ሰርቨር ይተርፉ።",
++ "panel.snapDl": "ባክኣፕ ኣውርድ",
++ "panel.snapUp": "ካብ ፋይል ምለስ",
++ "panel.snapHowT": "ናብ ሓድሽ ቀንዲ ሰርቨር ብኸመይ ትግዕዝ (ብደረጃ)",
++ "panel.snapHow1": "እዚ ፓነልን ማእከላይ ሰርቨርን ኣብ ስሪት 0.24.0 ወይ ሓድሽ ሓዝ። ሽዑ ማእከላይ ሰርቨር ሓድሽ ቅዳሕ ናይዚ ባክኣፕ ባዕሉ ይሕዝ (ኣስታት ኣብ ነፍሲ ወከፍ ሰዓት)።",
++ "panel.snapHow2": "ኣብ ሓድሽ ቀንዲ ሰርቨር፦ XRay One ኣቐምጥ፣ ካብ SSH ሜኑ SSL ኣዳሉ፣ ፓነል ክፈት፣ ኣብ ትር ዋሻ ማእከላይ ሰርቨር ወስኽ እሞ ትእዛዝ ምቕማጡ ቅዳሕ።",
++ "panel.snapHow3": "ኣብ ማእከላይ ሰርቨር፦ xray-one ኣሂድ፣ 1 ምረጽ፣ ትእዛዝ ለጥፍ እሞ y መልስ። ቅዳሑ ንሓድሽ ፓነል ይህብ።",
++ "panel.snapHow4": "ኣብ ሓድሽ ፓነል ላዕሊ ሓንቲ መስመር ምምላስ ትሓትት። ምለስ ጠውቕ። ተጠቀምቲ፣ ሊንክታትን ፖርትታትን ይምለሱ፤ ኣዕሩኽካ ምዝገባ ጥራይ የሐድሱ።",
++ "panel.snapHowNote": "ማእከላይ ሰርቨር የለን ወይስ ዳግማይ ተቐሚጡ? ኣብዚ ባክኣፕ ኣውርድ (ወይ ኣማራጺ 11 ናይ SSH ሜኑ) ኣብ ሓድሽ ፓነል ድማ ካብ ፋይል ምለስ (ወይ xray-one restore FILE) ተጠቐም። ኣብ ማእከላይ ሰርቨር ኣማራጺ 9 (ምእላይ) ኣይትጠቐም፤ ቅዳሑን መስተዋት ምዝገባን ይድምስስ።",
++ "panel.snapOffer": "ባክኣፕ ናይ ቀደም ቀንዲ ሰርቨር {from} ኣብዚ ኣሎ ({n} ተጠቀምቲ፣ {when})። ኣብዚ ሰርቨር ይመለስ ዶ?",
++ "panel.snapOfferYes": "ምለስ",
++ "panel.snapOfferNo": "ሕደጎ",
++ "panel.snapDone": "{n} ተጠቀምቲ ተመሊሶም።",
++ "panel.snapConfirm": "ተጠቀምትን ኢንባውንድታትን ናይዚ ፓነል ብባክኣፕ ይተካእ ዶ? (ህሉው ውቅር Xray ቅድም ይዕቀብ)",
++ "panel.snapDismiss": "እዚ ባክኣፕ ይሓደግ ዶ? ማእከላይ ሰርቨር ደጊሙ ኣየቕርቦን።",
++ "panel.snapBad": "እዚ ፋይል ባክኣፕ XRay One ኣይኮነን።"
+ }
+diff --git a/i18n/tk.json b/i18n/tk.json
+index f0994c3..ac8ca70 100644
+--- a/i18n/tk.json
++++ b/i18n/tk.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "Aralyk serwerlerde tapyldy:",
+  "panel.subListen": "Diňe abuna üçin port (Cloudflare proksili subdomen üçin; boş = öçük)",
+  "panel.subCFOnly": "Diňe Cloudflare salgylaryna jogap ber",
+- "panel.subListenHint": "Bu port paneliň sertifikaty bilen diňe /sub/ berýär. Proksili (mämişi) Cloudflare subdomenini bu serwere gönükdiriň, SSL tertibi Full, Cloudflare goldaýan port ulanyň: 443, 2053, 2083, 2087, 2096, 8443. Aralyk serweriň öz aýnasy onuň SSH menýusyndan (6-njy saýlaw) sazlanýar."
++ "panel.subListenHint": "Bu port paneliň sertifikaty bilen diňe /sub/ berýär. Proksili (mämişi) Cloudflare subdomenini bu serwere gönükdiriň, SSL tertibi Full, Cloudflare goldaýan port ulanyň: 443, 2053, 2083, 2087, 2096, 8443. Aralyk serweriň öz aýnasy onuň SSH menýusyndan (6-njy saýlaw) sazlanýar.",
++ "panel.snapTitle": "Täze esasy serwere geçmek",
++ "panel.snapHint": "Ulanyjylaryň baglanyşyklaryna gerek zatlaryň hemmesi bir faýlda: inboundlar, ulanyjylar, abuna baglanyşyklary, çäkler, bukjalar we haýsy inboundlaryň aralyk serwerden geçýändigi. Panel girişi, domen we SSL her serweriň özünde galýar.",
++ "panel.snapDl": "Ätiýaçlyk nusgany ýükle",
++ "panel.snapUp": "Faýldan dikelt",
++ "panel.snapHowT": "Täze esasy serwere nädip geçmeli (ädimme-ädim)",
++ "panel.snapHow1": "Bu paneli we aralyk serweri 0.24.0 ýa-da täze wersiýada saklaň. Şonda aralyk serwer bu ätiýaçlyk nusganyň täze göçürmesini özi saklaýar (takmynan her sagatda).",
++ "panel.snapHow2": "Täze esasy serwerde: XRay One guruň, SSH menýusyndan SSL düzüň, paneli açyň, Tunel bölüminde aralyk serweri goşuň we onuň gurnama buýrugyny göçüriň.",
++ "panel.snapHow3": "Aralyk serwerde: xray-one işlediň, 1-i saýlaň, buýrugy goýuň we y diýip jogap beriň. Ol öz göçürmesini täze panele berýär.",
++ "panel.snapHow4": "Täze paneliň ýokarsynda dikeltmegi soraýan zolak çykar. Dikelt düwmesine basyň. Ulanyjylar, baglanyşyklar we portlar yzyna gelýär; dostlaryňyz diňe abunany täzelemeli.",
++ "panel.snapHowNote": "Aralyk serwer ýokmy ýa-da täzeden guruldymy? Şu ýerde Ätiýaçlyk nusgany ýükle (ýa-da SSH menýusynyň 11-nji bölümi) we täze panelde Faýldan dikelt (ýa-da xray-one restore FILE) ulanyň. Aralyk serwerde 9-njy bölümi (aýyrmak) ulanmaň: ol göçürmäni we abuna aýnasyny pozýar.",
++ "panel.snapOffer": "Öňki esasy serwer {from} üçin ätiýaçlyk nusga bar ({n} ulanyjy, {when}). Ony şu serwerde dikeltmelimi?",
++ "panel.snapOfferYes": "Dikelt",
++ "panel.snapOfferNo": "Ýatyr",
++ "panel.snapDone": "{n} ulanyjy dikeldildi.",
++ "panel.snapConfirm": "Bu paneliň ulanyjylaryny we inboundlaryny ätiýaçlyk nusga bilen çalyşmalymy? (häzirki Xray sazlamasy ilki ätiýaçlanýar)",
++ "panel.snapDismiss": "Bu ätiýaçlyk nusgany taşlamalymy? Aralyk serwer ony ýene teklip etmez.",
++ "panel.snapBad": "Bu XRay One ätiýaçlyk faýly däl."
+ }
+diff --git a/i18n/tr.json b/i18n/tr.json
+index e2a5940..0caf745 100644
+--- a/i18n/tr.json
++++ b/i18n/tr.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "Ara sunucularda bulunanlar:",
+  "panel.subListen": "Yalnızca abonelik dinleyici portu (Cloudflare proxy alt alan adı için; boş = kapalı)",
+  "panel.subCFOnly": "Yalnızca Cloudflare adreslerine yanıt ver",
+- "panel.subListenHint": "Bu port panelin sertifikasıyla yalnızca /sub/ sunar. Proxy'li (turuncu) bir Cloudflare alt alan adını bu sunucuya yönlendirin, SSL modu Full, Cloudflare'in desteklediği bir port kullanın: 443, 2053, 2083, 2087, 2096, 8443. Ara sunucunun kendi aynası SSH menüsünden (seçenek 6) ayarlanır."
++ "panel.subListenHint": "Bu port panelin sertifikasıyla yalnızca /sub/ sunar. Proxy'li (turuncu) bir Cloudflare alt alan adını bu sunucuya yönlendirin, SSL modu Full, Cloudflare'in desteklediği bir port kullanın: 443, 2053, 2083, 2087, 2096, 8443. Ara sunucunun kendi aynası SSH menüsünden (seçenek 6) ayarlanır.",
++ "panel.snapTitle": "Yeni ana sunucuya taşınma",
++ "panel.snapHint": "Kullanıcı bağlantılarının ihtiyaç duyduğu her şey tek dosyada: inbound'lar, kullanıcılar, abonelik bağlantıları, kotalar, klasörler ve hangi inbound'ların ara sunucudan geçtiği. Panel girişi, alan adı ve SSL her sunucuda kalır.",
++ "panel.snapDl": "Yedeği indir",
++ "panel.snapUp": "Dosyadan geri yükle",
++ "panel.snapHowT": "Yeni ana sunucuya nasıl taşınılır (adım adım)",
++ "panel.snapHow1": "Bu paneli ve ara sunucuyu 0.24.0 veya daha yeni sürümde tutun. Ara sunucu bu yedeğin güncel bir kopyasını kendiliğinden saklar (yaklaşık saatte bir).",
++ "panel.snapHow2": "Yeni ana sunucuda: XRay One'ı kurun, SSH menüsünden SSL ayarlayın, paneli açın, Tünel sekmesinde ara sunucuyu ekleyin ve kurulum komutunu kopyalayın.",
++ "panel.snapHow3": "Ara sunucuda: xray-one çalıştırın, 1'i seçin, komutu yapıştırın ve y yanıtını verin. Kopyasını yeni panele verir.",
++ "panel.snapHow4": "Yeni panelde üstte bir çubuk geri yüklemeyi sorar. Geri yükle'ye basın. Kullanıcılar, bağlantılar ve portlar geri gelir; arkadaşlarınız yalnızca aboneliği günceller.",
++ "panel.snapHowNote": "Ara sunucu yok veya yeniden kuruldu mu? Burada Yedeği indir'i (veya SSH menüsü seçenek 11) ve yeni panelde Dosyadan geri yükle'yi (veya xray-one restore FILE) kullanın. Ara sunucuda 9. seçeneği (kaldırma) kullanmayın: kopyayı ve abonelik aynasını siler.",
++ "panel.snapOffer": "Eski ana sunucu {from} için bir yedek burada ({n} kullanıcı, {when}). Bu sunucuya geri yüklensin mi?",
++ "panel.snapOfferYes": "Geri yükle",
++ "panel.snapOfferNo": "Yoksay",
++ "panel.snapDone": "{n} kullanıcı geri yüklendi.",
++ "panel.snapConfirm": "Bu panelin kullanıcıları ve inbound'ları yedekle değiştirilsin mi? (mevcut Xray yapılandırması önce yedeklenir)",
++ "panel.snapDismiss": "Bu yedek bırakılsın mı? Ara sunucu bunu tekrar önermez.",
++ "panel.snapBad": "Bu bir XRay One yedek dosyası değil."
+ }
+diff --git a/i18n/ur.json b/i18n/ur.json
+index 6751550..cc18262 100644
+--- a/i18n/ur.json
++++ b/i18n/ur.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "درمیانی سرورز پر ملے:",
+  "panel.subListen": "صرف سبسکرپشن کا پورٹ (Cloudflare پراکسی سب ڈومین کے لیے؛ خالی = بند)",
+  "panel.subCFOnly": "صرف Cloudflare کے پتوں کو جواب دیں",
+- "panel.subListenHint": "یہ پورٹ پینل کے سرٹیفکیٹ کے ساتھ صرف /sub/ دیتا ہے۔ Cloudflare کا پراکسی (نارنجی) سب ڈومین اس سرور کی طرف کریں، SSL موڈ Full، اور Cloudflare کا معاون پورٹ استعمال کریں: 443، 2053، 2083، 2087، 2096، 8443۔ درمیانی سرور کا اپنا آئینہ اس کے SSH مینو (آپشن 6) سے سیٹ ہوتا ہے۔"
++ "panel.subListenHint": "یہ پورٹ پینل کے سرٹیفکیٹ کے ساتھ صرف /sub/ دیتا ہے۔ Cloudflare کا پراکسی (نارنجی) سب ڈومین اس سرور کی طرف کریں، SSL موڈ Full، اور Cloudflare کا معاون پورٹ استعمال کریں: 443، 2053، 2083، 2087، 2096، 8443۔ درمیانی سرور کا اپنا آئینہ اس کے SSH مینو (آپشن 6) سے سیٹ ہوتا ہے۔",
++ "panel.snapTitle": "نئے مرکزی سرور پر منتقلی",
++ "panel.snapHint": "ایک فائل جس میں صارفین کے لنکس کی ہر ضرورت ہے: اِن باؤنڈز، صارفین، سبسکرپشن لنکس، حدیں، فولڈرز، اور کون سے اِن باؤنڈز درمیانی سرور سے گزرتے ہیں۔ پینل لاگ اِن، ڈومین اور SSL ہر سرور کے اپنے رہتے ہیں۔",
++ "panel.snapDl": "بیک اپ ڈاؤن لوڈ کریں",
++ "panel.snapUp": "فائل سے بحال کریں",
++ "panel.snapHowT": "نئے مرکزی سرور پر کیسے منتقل ہوں (مرحلہ وار)",
++ "panel.snapHow1": "اس پینل اور درمیانی سرور کو ورژن 0.24.0 یا نئے پر رکھیں۔ پھر درمیانی سرور خود اس بیک اپ کی تازہ نقل رکھتا ہے (تقریباً ہر گھنٹے)۔",
++ "panel.snapHow2": "نئے مرکزی سرور پر: XRay One انسٹال کریں، SSH مینو سے SSL لگائیں، پینل کھولیں، ٹنل ٹیب میں درمیانی سرور شامل کریں اور اس کی انسٹال کمانڈ کاپی کریں۔",
++ "panel.snapHow3": "درمیانی سرور پر: xray-one چلائیں، 1 چنیں، کمانڈ پیسٹ کریں اور y جواب دیں۔ یہ اپنی نقل نئے پینل کو دے دیتا ہے۔",
++ "panel.snapHow4": "نئے پینل میں اوپر ایک پٹی بحالی کا پوچھتی ہے۔ بحال کریں دبائیں۔ صارفین، لنکس اور پورٹس واپس آ جاتے ہیں؛ دوست صرف سبسکرپشن اپ ڈیٹ کریں۔",
++ "panel.snapHowNote": "درمیانی سرور نہیں یا دوبارہ انسٹال ہوا؟ یہاں بیک اپ ڈاؤن لوڈ کریں (یا SSH مینو کا آپشن 11) اور نئے پینل میں فائل سے بحال کریں (یا xray-one restore FILE)۔ درمیانی سرور پر آپشن 9 (ان انسٹال) استعمال نہ کریں: یہ نقل اور سبسکرپشن آئینہ مٹا دیتا ہے۔",
++ "panel.snapOffer": "پرانے مرکزی سرور {from} کا بیک اپ یہاں ہے ({n} صارفین، {when})۔ اسے اس سرور پر بحال کریں؟",
++ "panel.snapOfferYes": "بحال کریں",
++ "panel.snapOfferNo": "نظر انداز کریں",
++ "panel.snapDone": "{n} صارفین بحال ہو گئے۔",
++ "panel.snapConfirm": "اس پینل کے صارفین اور اِن باؤنڈز کو بیک اپ سے بدل دیں؟ (موجودہ Xray کنفیگ پہلے محفوظ ہوتی ہے)",
++ "panel.snapDismiss": "یہ بیک اپ چھوڑ دیں؟ درمیانی سرور اسے دوبارہ پیش نہیں کرے گا۔",
++ "panel.snapBad": "یہ XRay One کی بیک اپ فائل نہیں ہے۔"
+ }
+diff --git a/i18n/vi.json b/i18n/vi.json
+index f100537..c19a58b 100644
+--- a/i18n/vi.json
++++ b/i18n/vi.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "Tìm thấy trên máy chủ trung gian:",
+  "panel.subListen": "Cổng chỉ dành cho đăng ký (cho tên miền phụ qua proxy Cloudflare; trống = tắt)",
+  "panel.subCFOnly": "Chỉ trả lời địa chỉ của Cloudflare",
+- "panel.subListenHint": "Cổng này chỉ phục vụ /sub/ bằng chứng chỉ của bảng điều khiển. Trỏ một tên miền phụ Cloudflare có proxy (màu cam) về máy chủ này, chế độ SSL Full, dùng cổng Cloudflare hỗ trợ: 443, 2053, 2083, 2087, 2096, 8443. Bản sao trên máy chủ trung gian được đặt trong menu SSH của nó (tùy chọn 6)."
++ "panel.subListenHint": "Cổng này chỉ phục vụ /sub/ bằng chứng chỉ của bảng điều khiển. Trỏ một tên miền phụ Cloudflare có proxy (màu cam) về máy chủ này, chế độ SSL Full, dùng cổng Cloudflare hỗ trợ: 443, 2053, 2083, 2087, 2096, 8443. Bản sao trên máy chủ trung gian được đặt trong menu SSH của nó (tùy chọn 6).",
++ "panel.snapTitle": "Chuyển sang máy chủ chính mới",
++ "panel.snapHint": "Một tệp chứa mọi thứ liên kết của người dùng cần: inbound, người dùng, liên kết đăng ký, hạn mức, thư mục và inbound nào đi qua máy chủ trung gian. Đăng nhập bảng điều khiển, tên miền và SSL ở lại với từng máy chủ.",
++ "panel.snapDl": "Tải bản sao lưu",
++ "panel.snapUp": "Khôi phục từ tệp",
++ "panel.snapHowT": "Cách chuyển sang máy chủ chính mới (từng bước)",
++ "panel.snapHow1": "Giữ bảng điều khiển này và máy chủ trung gian ở phiên bản 0.24.0 trở lên. Máy chủ trung gian sẽ tự giữ một bản sao mới của bản sao lưu này (khoảng mỗi giờ).",
++ "panel.snapHow2": "Trên máy chủ chính mới: cài XRay One, đặt SSL trong menu SSH, mở bảng điều khiển, thêm máy chủ trung gian ở tab Đường hầm và sao chép lệnh cài đặt.",
++ "panel.snapHow3": "Trên máy chủ trung gian: chạy xray-one, chọn 1, dán lệnh và trả lời y. Nó sẽ giao bản sao cho bảng điều khiển mới.",
++ "panel.snapHow4": "Trong bảng điều khiển mới, một thanh ở trên cùng hỏi có khôi phục không. Nhấn Khôi phục. Người dùng, liên kết và cổng trở lại; bạn bè chỉ cần cập nhật đăng ký.",
++ "panel.snapHowNote": "Không có máy chủ trung gian hoặc đã cài lại? Dùng Tải bản sao lưu ở đây (hoặc mục 11 menu SSH) và Khôi phục từ tệp ở bảng điều khiển mới (hoặc xray-one restore FILE). Đừng dùng mục 9 (gỡ cài đặt) trên máy chủ trung gian: nó xóa bản sao và gương đăng ký.",
++ "panel.snapOffer": "Có bản sao lưu của máy chủ chính cũ {from} ({n} người dùng, {when}). Khôi phục trên máy chủ này?",
++ "panel.snapOfferYes": "Khôi phục",
++ "panel.snapOfferNo": "Bỏ qua",
++ "panel.snapDone": "Đã khôi phục {n} người dùng.",
++ "panel.snapConfirm": "Thay người dùng và inbound của bảng điều khiển này bằng bản sao lưu? (cấu hình Xray hiện tại được sao lưu trước)",
++ "panel.snapDismiss": "Bỏ bản sao lưu này? Máy chủ trung gian sẽ không đề nghị lại.",
++ "panel.snapBad": "Đây không phải tệp sao lưu XRay One."
+ }
+diff --git a/i18n/zh.json b/i18n/zh.json
+index 0ce6694..7585e49 100644
+--- a/i18n/zh.json
++++ b/i18n/zh.json
+@@ -477,5 +477,22 @@
+  "panel.subAuto": "在中转服务器上发现：",
+  "panel.subListen": "仅订阅监听端口（用于 Cloudflare 代理子域名；留空 = 关闭）",
+  "panel.subCFOnly": "只响应 Cloudflare 的地址",
+- "panel.subListenHint": "此端口只用面板证书提供 /sub/。将开启代理（橙色云）的 Cloudflare 子域名指向此服务器，SSL 模式选 Full，并使用 Cloudflare 支持的端口：443、2053、2083、2087、2096、8443。中转服务器自己的镜像在其 SSH 菜单（选项 6）中设置。"
++ "panel.subListenHint": "此端口只用面板证书提供 /sub/。将开启代理（橙色云）的 Cloudflare 子域名指向此服务器，SSL 模式选 Full，并使用 Cloudflare 支持的端口：443、2053、2083、2087、2096、8443。中转服务器自己的镜像在其 SSH 菜单（选项 6）中设置。",
++ "panel.snapTitle": "迁移到新的主服务器",
++ "panel.snapHint": "一个文件包含用户链接所需的一切：入站、用户、订阅链接、流量和期限、文件夹，以及哪些入站经过中转服务器。面板登录、域名和 SSL 属于各自的服务器，不会迁移。",
++ "panel.snapDl": "下载备份",
++ "panel.snapUp": "从文件恢复",
++ "panel.snapHowT": "如何迁移到新的主服务器（分步说明）",
++ "panel.snapHow1": "让此面板和中转服务器保持 0.24.0 或更新版本。中转服务器会自动保存一份最新备份（约每小时一次）。",
++ "panel.snapHow2": "在新的主服务器上：安装 XRay One，在 SSH 菜单中设置 SSL，打开面板，在隧道页添加中转服务器并复制其安装命令。",
++ "panel.snapHow3": "在中转服务器上：运行 xray-one，选择 1，粘贴命令并回答 y。它会把备份交给新面板。",
++ "panel.snapHow4": "新面板顶部会询问是否恢复。点击“恢复”。用户、链接和端口都会回来，朋友们只需更新订阅。",
++ "panel.snapHowNote": "没有中转服务器或已重装？在这里点“下载备份”（或 SSH 菜单选项 11），然后在新面板点“从文件恢复”（或 xray-one restore FILE）。不要在中转服务器上用选项 9（卸载），它会删除备份和订阅镜像。",
++ "panel.snapOffer": "这里有旧主服务器 {from} 的备份（{n} 个用户，{when}）。要在此服务器上恢复吗？",
++ "panel.snapOfferYes": "恢复",
++ "panel.snapOfferNo": "忽略",
++ "panel.snapDone": "已恢复 {n} 个用户。",
++ "panel.snapConfirm": "用备份替换此面板的用户和入站吗？（会先备份当前 Xray 配置）",
++ "panel.snapDismiss": "放弃此备份？中转服务器不会再次提供。",
++ "panel.snapBad": "这不是 XRay One 备份文件。"
+ }
+diff --git a/main.go b/main.go
+index a4067c8..00f3ed5 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.23.1"
++var version = "0.24.0"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+@@ -59,10 +59,28 @@ func main() {
+ 			return
+ 		}
+ 		uninstall(dir)
++	case "backup":
++		f := ""
++		if len(os.Args) > 2 {
++			f = os.Args[2]
++		}
++		if err := cliBackup(dir, f); err != nil {
++			fmt.Println("Backup failed:", err)
++			os.Exit(1)
++		}
++	case "restore":
++		if len(os.Args) < 3 {
++			fmt.Println("usage: xray-one restore FILE")
++			os.Exit(2)
++		}
++		if err := cliRestore(dir, os.Args[2]); err != nil {
++			fmt.Println("Restore failed:", err)
++			os.Exit(1)
++		}
+ 	case "version", "-v", "--version":
+ 		fmt.Println("XRay One", version)
+ 	default:
+-		fmt.Println("usage: xray-one [menu|serve|update|install-xray|uninstall|detect|version]\n       on a middle server: xray-one [menu|uninstall [-y]|agent status]")
++		fmt.Println("usage: xray-one [menu|serve|update|install-xray|backup [FILE]|restore FILE|uninstall|detect|version]\n       on a middle server: xray-one [menu|uninstall [-y]|agent status]")
+ 	}
+ }
+ 
+diff --git a/menu.go b/menu.go
+index 69329e8..5dbb0b2 100644
+--- a/menu.go
++++ b/menu.go
+@@ -244,6 +244,8 @@ func runMenu(dir string) {
+ 		case "10":
+ 			uninstall(dir)
+ 			return
++		case "11":
++			backupMenu(dir)
+ 		case "0", "q", "exit":
+ 			clearScreen()
+ 			return
+@@ -335,6 +337,7 @@ func drawMenu(app *App, c Core) {
+ 	item("7", "Restart panel")
+ 	item("8", "Logs")
+ 	item("9", "Update XRay One")
++	item("11", "Backup / restore (moving to a new server)")
+ 	item("10", cRed+"Uninstall XRay One"+cReset)
+ 	fmt.Println()
+ 	item("0", dim("Exit"))
+diff --git a/snapshot.go b/snapshot.go
+new file mode 100644
+index 0000000..47c168d
+--- /dev/null
++++ b/snapshot.go
+@@ -0,0 +1,579 @@
++package main
++
++// Moving to a new main server (0.24.0).
++//
++// A snapshot is everything that makes the users' links: the Xray inbounds
++// (without this server's tunnel parts), the clients with their subscription
++// tokens, quotas and folders, which inbounds go through the middle server and
++// on which port, and the unblocker settings. It can be
++//   - downloaded from Settings → Backups and restored on the new panel, and
++//   - kept on every middle server: each one fetches it now and then, and when
++//     it is switched to a new, empty panel (SSH menu option 1) it hands the
++//     copy over; the new panel then offers to restore it.
++// The panel login, domain, certificate and middle server list are not in it:
++// those belong to the new server.
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"net/http"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const snapKind = "xray-one-backup"
++
++type panelSnapshot struct {
++	Kind       string                 `json:"kind"`
++	V          int                    `json:"v"`
++	Made       int64                  `json:"made"`
++	From       string                 `json:"from"` // the old panel's domain or address
++	Version    string                 `json:"version"`
++	Xray       json.RawMessage        `json:"xray"`
++	Clients    map[string]*ClientMeta `json:"clients"`
++	Relays     map[string][]Relay     `json:"relays,omitempty"`
++	TunnelUse  map[string][]TunnelUse `json:"tunnelUse,omitempty"`
++	Sni        SniSettings            `json:"sni"`
++	InFolders  []Folder               `json:"inFolders,omitempty"`
++	ClFolders  []Folder               `json:"clFolders,omitempty"`
++	InFolderOf map[string]string      `json:"inFolderOf,omitempty"`
++	SubExtra   string                 `json:"subExtra,omitempty"`
++	LiveOff    bool                   `json:"liveOff,omitempty"`
++}
++
++// snapOffer is a snapshot waiting on the new panel for the admin's yes.
++type snapOffer struct {
++	Via  string        `json:"via"` // middle server id, or "file"
++	At   int64         `json:"at"`
++	Snap panelSnapshot `json:"snap"`
++}
++
++// stripTunnelParts drops what only this server's tunnels need (the same
++// clean-up as removing the last middle server).
++func stripTunnelParts(root *OMap) {
++	var keep []any
++	for _, v := range asArr(root.Get("inbounds")) {
++		if !isTunnelTag(asStr(asMap(v).Get("tag"))) {
++			keep = append(keep, v)
++		}
++	}
++	if keep == nil {
++		keep = []any{}
++	}
++	root.Set("inbounds", keep)
++	setTunnelRules(root, nil)
++	setSniOutbound(root, false)
++	dropBridges(root)
++	dropDedOutbounds(root)
++}
++
++func (a *App) buildSnapshot() (*panelSnapshot, error) {
++	root, _, err := a.cfg.Load()
++	if err != nil {
++		return nil, err
++	}
++	stripTunnelParts(root)
++	s := a.store
++	s.mu.Lock()
++	b, _ := json.Marshal(struct {
++		Clients    map[string]*ClientMeta `json:"clients"`
++		Relays     map[string][]Relay     `json:"relays"`
++		TunnelUse  map[string][]TunnelUse `json:"tunnelUse"`
++		Sni        SniSettings            `json:"sni"`
++		InFolders  []Folder               `json:"inFolders"`
++		ClFolders  []Folder               `json:"clFolders"`
++		InFolderOf map[string]string      `json:"inFolderOf"`
++	}{s.Clients, s.Relays, s.TunnelUse, s.Sni, s.InFolders, s.ClFolders, s.InFolderOf})
++	s.mu.Unlock()
++	snap := &panelSnapshot{}
++	if err := json.Unmarshal(b, snap); err != nil {
++		return nil, err
++	}
++	snap.Kind, snap.V, snap.Made, snap.Version = snapKind, 1, time.Now().Unix(), version
++	snap.From = orDefault(s.Cfg.Domain, s.Cfg.PublicHost)
++	snap.Xray = json.RawMessage(EncodeIndent(root))
++	snap.SubExtra, snap.LiveOff = s.Cfg.SubExtra, s.Cfg.LiveOff
++	// relays a tunnel made are rebuilt from TunnelUse
++	for k, l := range snap.Relays {
++		var keep []Relay
++		for _, r := range l {
++			if r.Tunnel == "" {
++				keep = append(keep, r)
++			}
++		}
++		if len(keep) == 0 {
++			delete(snap.Relays, k)
++		} else {
++			snap.Relays[k] = keep
++		}
++	}
++	return snap, nil
++}
++
++// snapHash changes when anything but the time it was made changes.
++func snapHash(s *panelSnapshot) string {
++	c := *s
++	c.Made = 0
++	b, _ := json.Marshal(c)
++	sum := sha256.Sum256(b)
++	return fmt.Sprintf("%x", sum[:8])
++}
++
++func parseSnapshot(b []byte) (*panelSnapshot, error) {
++	var s panelSnapshot
++	if err := json.Unmarshal(b, &s); err != nil {
++		return nil, fmt.Errorf("not an XRay One backup: %v", err)
++	}
++	if s.Kind != snapKind || len(s.Xray) == 0 {
++		return nil, errors.New("not an XRay One backup file (Settings → Backups → Download)")
++	}
++	if s.Clients == nil {
++		s.Clients = map[string]*ClientMeta{}
++	}
++	return &s, nil
++}
++
++// fixSnapCerts: TLS inbounds of the old server name certificate files that are
++// not here. They take this panel's certificate (and its domain as the name
++// clients ask for, when they used the old panel's domain).
++func (a *App) fixSnapCerts(root *OMap, oldDom string) []string {
++	var warn []string
++	cf, kf := a.store.Cfg.CertFile, a.store.Cfg.KeyFile
++	dom := a.store.Cfg.Domain
++	var rcf, rkf string
++	if cf != "" && kf != "" {
++		rcf, rkf, _ = xrayReadableCert(cf, kf)
++	}
++	for i, v := range asArr(root.Get("inbounds")) {
++		ib := asMap(v)
++		ts := asMap(asMap(ib.Get("streamSettings")).Get("tlsSettings"))
++		if ts == nil {
++			continue
++		}
++		for _, c := range asArr(ts.Get("certificates")) {
++			cm := asMap(c)
++			f := asStr(cm.Get("certificateFile"))
++			if f == "" {
++				continue
++			}
++			if _, err := os.Stat(f); err == nil {
++				continue
++			}
++			if rcf == "" {
++				warn = append(warn, fmt.Sprintf("%s: certificate %s is not on this server (set the panel's SSL in the SSH menu, then restore again)", inboundID(ib, i), f))
++				continue
++			}
++			cm.Set("certificateFile", rcf)
++			cm.Set("keyFile", rkf)
++			if sn := asStr(ts.Get("serverName")); dom != "" && (sn == "" || strings.EqualFold(sn, oldDom)) {
++				ts.Set("serverName", dom)
++			}
++		}
++	}
++	return warn
++}
++
++// restoreSnapshot puts a snapshot in place. via names the middle server that
++// carried it: the old middle server ids in TunnelUse become this one (or the
++// only middle server here), so every inbound keeps its port there and the
++// users' links stay as they were.
++func (a *App) restoreSnapshot(snap *panelSnapshot, via string) (string, error) {
++	v, err := ParseOrdered(snap.Xray)
++	if err != nil {
++		return "", fmt.Errorf("backup's Xray config: %v", err)
++	}
++	root := asMap(v)
++	if root == nil {
++		return "", errors.New("backup's Xray config is not an object")
++	}
++	stripTunnelParts(root)
++	warns := a.fixSnapCerts(root, snap.From)
++	if err := a.cfg.RestoreRaw(EncodeIndent(root)); err != nil {
++		return "", err
++	}
++	servers, _, _ := a.store.TunnelsCopy()
++	target := ""
++	for _, s := range servers {
++		if s.ID == via {
++			target = via
++		}
++	}
++	if target == "" && len(servers) == 1 {
++		target = servers[0].ID
++	}
++	use := remapTunnelUse(snap.TunnelUse, target)
++	if target == "" && len(snap.TunnelUse) > 0 {
++		warns = append(warns, "no middle server here yet: tick the inbounds for it on its card")
++	}
++	s := a.store
++	s.mu.Lock()
++	s.Clients = snap.Clients
++	if snap.Relays != nil {
++		s.Relays = snap.Relays
++	} else {
++		s.Relays = map[string][]Relay{}
++	}
++	s.TunnelUse = use
++	s.Sni = snap.Sni
++	s.InFolders, s.ClFolders, s.InFolderOf = snap.InFolders, snap.ClFolders, snap.InFolderOf
++	err = s.saveLocked()
++	s.mu.Unlock()
++	if err != nil {
++		return "", err
++	}
++	s.Cfg.SubExtra, s.Cfg.LiveOff = snap.SubExtra, snap.LiveOff
++	_ = s.SaveCfg()
++	if err := a.cfg.Mutate(func(r *OMap) error {
++		if len(servers) == 0 {
++			return nil
++		}
++		if err := a.ensureTunnelSettings(r); err != nil {
++			return err
++		}
++		return a.applyTunnelConfig(r)
++	}); err != nil {
++		warns = append(warns, "the middle server could not be applied yet: "+err.Error())
++	}
++	_ = os.Remove(filepath.Join(s.dir, "restore-offer.json"))
++	go a.sniApplyMain()
++	pokeCarriers()
++	return strings.Join(warns, "; "), nil
++}
++
++// remapTunnelUse points every inbound the old main server sent through its
++// middle servers at this one, keeping each port there (no target: none).
++func remapTunnelUse(old map[string][]TunnelUse, target string) map[string][]TunnelUse {
++	use := map[string][]TunnelUse{}
++	if target == "" {
++		return use
++	}
++	for ib, l := range old {
++		for _, u := range l {
++			u.Server = target
++			dup := false
++			for _, x := range use[ib] {
++				dup = dup || x.Port == u.Port
++			}
++			if !dup {
++				use[ib] = append(use[ib], u)
++			}
++		}
++	}
++	return use
++}
++
++func (a *App) loadOffer() *snapOffer {
++	b, err := os.ReadFile(filepath.Join(a.store.dir, "restore-offer.json"))
++	if err != nil {
++		return nil
++	}
++	var o snapOffer
++	if json.Unmarshal(b, &o) != nil || o.Snap.Kind != snapKind {
++		return nil
++	}
++	return &o
++}
++
++func saveOffer(dir string, o snapOffer) error {
++	b, _ := json.Marshal(o)
++	return writeAtomic(filepath.Join(dir, "restore-offer.json"), b)
++}
++
++func (a *App) panelEmpty() bool {
++	a.store.mu.Lock()
++	defer a.store.mu.Unlock()
++	return len(a.store.Clients) == 0
++}
++
++// ---------- admin API ----------
++
++// GET /api/snapshot: download.
++func (a *App) handleSnapDownload(w http.ResponseWriter, r *http.Request) {
++	snap, err := a.buildSnapshot()
++	if err != nil {
++		fail(w, 500, err)
++		return
++	}
++	b, _ := json.MarshalIndent(snap, "", " ")
++	w.Header().Set("Content-Type", "application/json")
++	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="xray-one-backup-%s.json"`, time.Now().Format("2006-01-02")))
++	_, _ = w.Write(b)
++}
++
++// POST /api/snapshot/restore: a backup file as the body, or ?offer=1 for the
++// copy a middle server brought.
++func (a *App) handleSnapRestore(w http.ResponseWriter, r *http.Request) {
++	var snap *panelSnapshot
++	via := ""
++	if r.URL.Query().Get("offer") == "1" {
++		o := a.loadOffer()
++		if o == nil {
++			fail(w, 404, errors.New("no backup is waiting"))
++			return
++		}
++		snap, via = &o.Snap, o.Via
++	} else {
++		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
++		if err != nil {
++			fail(w, 400, err)
++			return
++		}
++		if snap, err = parseSnapshot(b); err != nil {
++			fail(w, 400, err)
++			return
++		}
++	}
++	warn, err := a.restoreSnapshot(snap, via)
++	if err != nil {
++		fail(w, 400, err)
++		return
++	}
++	writeJSONResp(w, 200, map[string]any{"ok": true, "warn": warn, "clients": len(snap.Clients)})
++}
++
++// GET /api/snapshot/offer: the waiting copy, if any. DELETE: drop it.
++func (a *App) handleSnapOffer(w http.ResponseWriter, r *http.Request) {
++	if r.Method == http.MethodDelete {
++		_ = os.Remove(filepath.Join(a.store.dir, "restore-offer.json"))
++		writeJSONResp(w, 200, map[string]bool{"ok": true})
++		return
++	}
++	o := a.loadOffer()
++	if o == nil {
++		writeJSONResp(w, 200, nil)
++		return
++	}
++	writeJSONResp(w, 200, map[string]any{"from": o.Snap.From, "made": o.Snap.Made, "clients": len(o.Snap.Clients), "via": o.Via})
++}
++
++// ---------- middle server API (agent token) ----------
++
++func (a *App) agentID(r *http.Request) string {
++	if !a.agentOK(r) {
++		return ""
++	}
++	return r.Header.Get("X-Agent-ID")
++}
++
++// GET /api/agent/snapshot: a middle server keeping its copy.
++func (a *App) handleAgentSnap(w http.ResponseWriter, r *http.Request) {
++	if a.agentID(r) == "" {
++		fail(w, 403, errors.New("unknown middle server"))
++		return
++	}
++	snap, err := a.buildSnapshot()
++	if err != nil {
++		fail(w, 500, err)
++		return
++	}
++	w.Header().Set("X-Snap-Hash", snapHash(snap))
++	writeJSONResp(w, 200, snap)
++}
++
++// POST /api/agent/snapshot-offer: a middle server that served another main
++// server hands its copy to this (empty) panel.
++func (a *App) handleAgentSnapOffer(w http.ResponseWriter, r *http.Request) {
++	id := a.agentID(r)
++	if id == "" {
++		fail(w, 403, errors.New("unknown middle server"))
++		return
++	}
++	if !a.panelEmpty() {
++		fail(w, 409, errors.New("this panel already has users"))
++		return
++	}
++	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
++	if err != nil {
++		fail(w, 400, err)
++		return
++	}
++	snap, err := parseSnapshot(b)
++	if err != nil {
++		fail(w, 400, err)
++		return
++	}
++	if err := saveOffer(a.store.dir, snapOffer{Via: id, At: time.Now().Unix(), Snap: *snap}); err != nil {
++		fail(w, 500, err)
++		return
++	}
++	writeJSONResp(w, 200, map[string]bool{"ok": true})
++}
++
++// beatSnap fills the heartbeat answer: the copy's hash when this panel has
++// users, or a request for a copy when it has none (and none is waiting).
++func (a *App) beatSnap(resp *beatResp) {
++	if a.panelEmpty() {
++		resp.WantSnap = a.loadOffer() == nil
++		return
++	}
++	snapHashMu.Lock()
++	defer snapHashMu.Unlock()
++	if time.Since(snapHashAt) > 10*time.Minute {
++		if s, err := a.buildSnapshot(); err == nil {
++			snapHashVal, snapHashAt = snapHash(s), time.Now()
++		}
++	}
++	resp.Snap = snapHashVal
++}
++
++var (
++	snapHashMu  sync.Mutex
++	snapHashVal string
++	snapHashAt  time.Time
++)
++
++// ---------- CLI: xray-one backup [FILE] / restore FILE ----------
++
++func cliBackup(dir, file string) error {
++	a, err := NewApp(dir)
++	if err != nil {
++		return err
++	}
++	snap, err := a.buildSnapshot()
++	if err != nil {
++		return err
++	}
++	if file == "" {
++		file = filepath.Join("/root", "xray-one-backup-"+time.Now().Format("2006-01-02")+".json")
++	}
++	b, _ := json.MarshalIndent(snap, "", " ")
++	if err := os.WriteFile(file, b, 0o600); err != nil {
++		return err
++	}
++	fmt.Printf("Saved %d users to %s\nCopy it to the new server and run: xray-one restore %s\n", len(snap.Clients), file, file)
++	return nil
++}
++
++// backupMenu: SSH menu option 11.
++func backupMenu(dir string) {
++	fmt.Println("   1) Save a backup file (users, inbounds, subscription links)")
++	fmt.Println("   2) Restore a backup file on this server")
++	fmt.Println("   0) Back")
++	switch prompt("  › Choose", "") {
++	case "1":
++		if err := cliBackup(dir, prompt("File", filepath.Join("/root", "xray-one-backup-"+time.Now().Format("2006-01-02")+".json"))); err != nil {
++			fmt.Println("Backup failed:", err)
++		}
++	case "2":
++		if err := cliRestore(dir, prompt("File", "")); err != nil {
++			fmt.Println("Restore failed:", err)
++		}
++	}
++}
++
++// ---------- CLI: restore ----------
++
++func cliRestore(dir, file string) error {
++	b, err := os.ReadFile(file)
++	if err != nil {
++		return err
++	}
++	snap, err := parseSnapshot(b)
++	if err != nil {
++		return err
++	}
++	if err := saveOffer(dir, snapOffer{Via: "file", At: time.Now().Unix(), Snap: *snap}); err != nil {
++		return err
++	}
++	fmt.Printf("Backup of %s (%d users) is ready. Open the panel: a bar at the top asks to restore it.\n", orDefault(snap.From, "the old panel"), len(snap.Clients))
++	return nil
++}
++
++// ---------- middle server side ----------
++
++// agentSnap is the copy a middle server keeps, beside (not inside) the main
++// server's folder, so switching main servers keeps it.
++type agentSnap struct {
++	Hash    string          `json:"hash"`
++	From    string          `json:"from"`   // tunnel id on the panel it came from
++	Domain  string          `json:"domain"` // that panel's domain
++	At      int64           `json:"at"`
++	Offered []string        `json:"offered,omitempty"` // tunnel ids it was offered to
++	Body    json.RawMessage `json:"body"`
++}
++
++// beside the main servers' folders, so removing one (option 2) keeps it
++var agentSnapFile = "/etc/xray-one-mid-backup.json"
++
++func agentSnapPath() string { return agentSnapFile }
++
++func loadAgentSnap() *agentSnap {
++	b, err := os.ReadFile(agentSnapPath())
++	if err != nil {
++		return nil
++	}
++	var s agentSnap
++	if json.Unmarshal(b, &s) != nil || len(s.Body) == 0 {
++		return nil
++	}
++	return &s
++}
++
++var agentSnapBusy atomic.Bool
++
++// agentSnapSync runs after a good heartbeat: keep the copy fresh (at most
++// hourly), or hand it to a new, empty panel once.
++func agentSnapSync(c *http.Client, st agentState, br *beatResp) {
++	if br == nil || (br.Snap == "" && !br.WantSnap) || !agentSnapBusy.CompareAndSwap(false, true) {
++		return
++	}
++	go func() {
++		defer agentSnapBusy.Store(false)
++		cur := loadAgentSnap()
++		base := strings.TrimSuffix(st.Join.Panel, "/")
++		auth := func(req *http.Request) {
++			req.Header.Set("X-Agent-ID", st.Join.ID)
++			req.Header.Set("X-Agent-Token", orDefault(st.Token, st.Join.Join))
++		}
++		switch {
++		case br.Snap != "":
++			if cur != nil && (cur.Hash == br.Snap || (cur.From == st.Join.ID && time.Since(time.Unix(cur.At, 0)) < time.Hour)) {
++				return
++			}
++			req, _ := http.NewRequest("GET", base+"/api/agent/snapshot", nil)
++			auth(req)
++			resp, err := c.Do(req)
++			if err != nil {
++				return
++			}
++			b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
++			resp.Body.Close()
++			if err != nil || resp.StatusCode != 200 {
++				return
++			}
++			if _, err := parseSnapshot(b); err != nil {
++				return
++			}
++			n := agentSnap{Hash: orDefault(resp.Header.Get("X-Snap-Hash"), br.Snap), From: st.Join.ID, Domain: st.Join.Domain, At: time.Now().Unix(), Body: b}
++			out, _ := json.Marshal(n)
++			_ = writeAtomic(agentSnapPath(), out)
++		case br.WantSnap:
++			if cur == nil || cur.From == st.Join.ID || contains(cur.Offered, st.Join.ID) {
++				return
++			}
++			req, _ := http.NewRequest("POST", base+"/api/agent/snapshot-offer", bytes.NewReader(cur.Body))
++			req.Header.Set("Content-Type", "application/json")
++			auth(req)
++			resp, err := c.Do(req)
++			if err != nil {
++				return
++			}
++			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
++			resp.Body.Close()
++			if resp.StatusCode == 200 || resp.StatusCode == 409 {
++				fmt.Printf("handed the backup of %s to the new main server\n", cur.Domain)
++				cur.Offered = append(cur.Offered, st.Join.ID)
++				out, _ := json.Marshal(cur)
++				_ = writeAtomic(agentSnapPath(), out)
++			}
++		}
++	}()
++}
+diff --git a/snapshot_test.go b/snapshot_test.go
+new file mode 100644
+index 0000000..00c620a
+--- /dev/null
++++ b/snapshot_test.go
+@@ -0,0 +1,144 @@
++package main
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestStripTunnelParts(t *testing.T) {
++	v, err := ParseOrdered([]byte(`{"inbounds":[{"tag":"vless-reality","port":443},{"tag":"` + tunnelTag + `","port":8443},{"tag":"` + tunnelTagXH + `","port":8888}]}`))
++	if err != nil {
++		t.Fatal(err)
++	}
++	root := asMap(v)
++	stripTunnelParts(root)
++	ibs := asArr(root.Get("inbounds"))
++	if len(ibs) != 1 || asStr(asMap(ibs[0]).Get("tag")) != "vless-reality" {
++		t.Fatalf("left %s", EncodeIndent(root))
++	}
++}
++
++func TestParseSnapshot(t *testing.T) {
++	if _, err := parseSnapshot([]byte(`{"kind":"other","xray":{}}`)); err == nil {
++		t.Fatal("accepted a foreign file")
++	}
++	if _, err := parseSnapshot([]byte(`{"inbounds":[]}`)); err == nil {
++		t.Fatal("accepted an Xray config")
++	}
++	s, err := parseSnapshot([]byte(`{"kind":"` + snapKind + `","v":1,"xray":{"inbounds":[]}}`))
++	if err != nil || s.Clients == nil {
++		t.Fatal(err)
++	}
++}
++
++func TestSnapHashIgnoresTime(t *testing.T) {
++	a := &panelSnapshot{Kind: snapKind, Made: 1, Clients: map[string]*ClientMeta{"a": {Email: "a", SubToken: "t"}}}
++	b := *a
++	b.Made = 99
++	if snapHash(a) != snapHash(&b) {
++		t.Fatal("hash depends on the time")
++	}
++	b.Clients = map[string]*ClientMeta{"b": {Email: "b"}}
++	if snapHash(a) == snapHash(&b) {
++		t.Fatal("hash ignores clients")
++	}
++}
++
++func TestRemapTunnelUse(t *testing.T) {
++	old := map[string][]TunnelUse{
++		"vless-reality": {{Server: "old1", Port: 2001}, {Server: "old2", Port: 2001}, {Server: "old2", Port: 2002}},
++		"hy2":           {{Server: "old1"}},
++	}
++	got := remapTunnelUse(old, "new")
++	if len(got["vless-reality"]) != 2 || got["vless-reality"][0].Server != "new" || got["vless-reality"][1].Port != 2002 {
++		t.Fatalf("got %+v", got)
++	}
++	if len(got["hy2"]) != 1 || got["hy2"][0].Server != "new" {
++		t.Fatalf("got %+v", got)
++	}
++	if len(remapTunnelUse(old, "")) != 0 {
++		t.Fatal("kept uses with no middle server")
++	}
++}
++
++// the middle server keeps the old panel's copy and hands it to a new, empty one
++func TestAgentSnapSync(t *testing.T) {
++	dir := t.TempDir()
++	defer func(o string) { agentSnapFile = o }(agentSnapFile)
++	agentSnapFile = filepath.Join(dir, "mid-backup.json")
++	body := `{"kind":"` + snapKind + `","v":1,"from":"old.example.com","xray":{"inbounds":[]},"clients":{"ali":{"email":"ali","subToken":"abc"}}}`
++	var offered string
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/api/agent/snapshot":
++			if r.Header.Get("X-Agent-ID") != "old" {
++				w.WriteHeader(403)
++				return
++			}
++			w.Header().Set("X-Snap-Hash", "h1")
++			_, _ = w.Write([]byte(body))
++		case "/api/agent/snapshot-offer":
++			b := make([]byte, 4096)
++			n, _ := r.Body.Read(b)
++			offered = r.Header.Get("X-Agent-ID") + ":" + string(b[:n])
++			_, _ = w.Write([]byte(`{"ok":true}`))
++		}
++	}))
++	defer srv.Close()
++	wait := func() {
++		for i := 0; i < 100 && agentSnapBusy.Load(); i++ {
++			time.Sleep(20 * time.Millisecond)
++		}
++	}
++	old := agentState{Join: joinInfo{ID: "old", Panel: srv.URL, Domain: "old.example.com"}, Token: "t"}
++	agentSnapSync(srv.Client(), old, &beatResp{Snap: "h1"})
++	wait()
++	cur := loadAgentSnap()
++	if cur == nil || cur.Hash != "h1" || cur.From != "old" {
++		t.Fatalf("copy not kept: %+v", cur)
++	}
++	// the same panel asking again does nothing; a new empty panel gets it once
++	nw := agentState{Join: joinInfo{ID: "new", Panel: srv.URL, Domain: "new.example.com"}, Token: "t2"}
++	agentSnapSync(srv.Client(), old, &beatResp{WantSnap: true})
++	wait()
++	if offered != "" {
++		t.Fatal("offered to the panel it came from")
++	}
++	agentSnapSync(srv.Client(), nw, &beatResp{WantSnap: true})
++	wait()
++	if !strings.HasPrefix(offered, "new:") || !strings.Contains(offered, `"abc"`) {
++		t.Fatalf("offer: %q", offered)
++	}
++	offered = ""
++	agentSnapSync(srv.Client(), nw, &beatResp{WantSnap: true})
++	wait()
++	if offered != "" {
++		t.Fatal("offered twice")
++	}
++	var st agentSnap
++	b, _ := os.ReadFile(agentSnapFile)
++	_ = json.Unmarshal(b, &st)
++	if len(st.Offered) != 1 || st.Offered[0] != "new" {
++		t.Fatalf("offered list %v", st.Offered)
++	}
++}
++
++func TestOfferRoundTrip(t *testing.T) {
++	dir := t.TempDir()
++	f := filepath.Join(dir, "b.json")
++	_ = os.WriteFile(f, []byte(`{"kind":"`+snapKind+`","v":1,"from":"old","xray":{"inbounds":[]},"clients":{"a":{"email":"a"}}}`), 0o600)
++	if err := cliRestore(dir, f); err != nil {
++		t.Fatal(err)
++	}
++	a := &App{store: &Store{dir: dir}}
++	o := a.loadOffer()
++	if o == nil || o.Via != "file" || len(o.Snap.Clients) != 1 {
++		t.Fatalf("offer %+v", o)
++	}
++}
+diff --git a/tunnel.go b/tunnel.go
+index ea37c2e..b79fd9e 100644
+--- a/tunnel.go
++++ b/tunnel.go
+@@ -1463,6 +1463,8 @@ type beatResp struct {
+ 	RCheck   *rcheckSpec     `json:"rcheck,omitempty"`   // check a REALITY target from there (0.8.2+)
+ 	Carriers *carrierSpec    `json:"carriers,omitempty"` // GRE, FRP, Backhaul, SSH to arm there (0.9.0+)
+ 	Sni      *sniSpec        `json:"sni,omitempty"`      // anti-sanction entry to run there (0.12.0+)
++	Snap     string          `json:"snap,omitempty"`     // hash of this panel's backup: keep a copy (0.24.0+)
++	WantSnap bool            `json:"wantSnap,omitempty"` // empty panel: hand over the copy of the old one (0.24.0+)
+ }
+ 
+ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
+@@ -1628,6 +1630,7 @@ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
+ 			return
+ 		}
+ 	}
++	a.beatSnap(&resp)
+ 	writeJSONResp(w, 200, resp)
+ }
+ 
+diff --git a/web.go b/web.go
+index ba8c388..688f525 100644
+--- a/web.go
++++ b/web.go
+@@ -230,6 +230,12 @@ func (a *App) Routes() http.Handler {
+ 	mux.HandleFunc("GET /api/live", a.api(a.handleLive))
+ 	mux.HandleFunc("GET /api/traffic/daily", a.api(a.handleTrafficDaily))
+ 	mux.HandleFunc("POST /api/agent/beat", a.handleBeat)
++	mux.HandleFunc("GET /api/agent/snapshot", a.handleAgentSnap)
++	mux.HandleFunc("POST /api/agent/snapshot-offer", a.handleAgentSnapOffer)
++	mux.HandleFunc("GET /api/snapshot", a.api(a.handleSnapDownload))
++	mux.HandleFunc("POST /api/snapshot/restore", a.api(a.handleSnapRestore))
++	mux.HandleFunc("GET /api/snapshot/offer", a.api(a.handleSnapOffer))
++	mux.HandleFunc("DELETE /api/snapshot/offer", a.api(a.handleSnapOffer))
+ 	mux.HandleFunc("POST /api/tunnels/{id}/speed", a.api(a.handleSpeedTest))
+ 	mux.HandleFunc("GET /api/agent/t/ping", a.handleTestPing)
+ 	mux.HandleFunc("GET /api/agent/t/dl", a.handleTestDown)
+diff --git a/web/app.js b/web/app.js
+index 6bf3aef..a3cb0b2 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -100,8 +100,47 @@ async function boot() {
+   } catch {}
+   pollJob();
+   loadXray().catch(() => {});
++  checkOffer().catch(() => {});
+ }
+ 
++// ---------- moving to a new main server (snapshot.go) ----------
++async function checkOffer() {
++  const o = await api("GET", "api/snapshot/offer");
++  const bar = $("#offerBar");
++  if (!o) { bar.classList.add("hidden"); return; }
++  const when = o.made ? new Date(o.made * 1000).toLocaleString() : "";
++  $("#offerText").textContent = t("snapOffer").replace("{from}", o.from || "?").replace("{n}", o.clients).replace("{when}", when);
++  bar.classList.remove("hidden");
++}
++async function afterSnapRestore(res) {
++  toast(res && res.warn ? res.warn : t("snapDone").replace("{n}", res ? res.clients : 0));
++  $("#offerBar").classList.add("hidden");
++  await refreshStatus(); refreshInbounds(); if (state.view === "settings") loadSettings();
++}
++$("#offerYes").onclick = guard(async () => {
++  if (!confirm(t("snapConfirm"))) return;
++  await afterSnapRestore(await api("POST", "api/snapshot/restore?offer=1"));
++});
++$("#offerNo").onclick = guard(async () => {
++  if (!confirm(t("snapDismiss"))) return;
++  await api("DELETE", "api/snapshot/offer"); $("#offerBar").classList.add("hidden");
++});
++$("#snapDl").onclick = guard(async () => {
++  const r = await fetch("api/snapshot", { credentials: "same-origin", headers: { "X-XO": "1" } });
++  if (r.status === 401) { showLogin(); return; }
++  if (!r.ok) throw new Error((await r.text()) || r.statusText);
++  const url = URL.createObjectURL(await r.blob());
++  const a = document.createElement("a");
++  a.href = url; a.download = "xray-one-backup-" + new Date().toISOString().slice(0, 10) + ".json";
++  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
++});
++$("#snapFile").onchange = guard(async (e) => {
++  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
++  let body; try { body = JSON.parse(await f.text()); } catch { throw new Error(t("snapBad")); }
++  if (!confirm(t("snapConfirm"))) return;
++  await afterSnapRestore(await api("POST", "api/snapshot/restore", body));
++});
++
+ async function refreshStatus() { state.status = await api("GET", "api/status"); render(); }
+ async function refreshInbounds() {
+   try {
+diff --git a/web/i18n.js b/web/i18n.js
+index 85ba914..ccad133 100644
+--- a/web/i18n.js
++++ b/web/i18n.js
+@@ -288,6 +288,23 @@ const T = {
+ "show": "አሳይ",
+ "signIn": "ግባ",
+ "singleUser": "ነጠላ ተጠቃሚ",
++"snapBad": "ይህ የXRay One ምትኬ ፋይል አይደለም።",
++"snapConfirm": "የዚህን ፓነል ተጠቃሚዎችና ኢንባውንዶች በምትኬው ይተኩ? (የአሁኑ Xray ውቅር መጀመሪያ ይቀመጣል)",
++"snapDismiss": "ይህን ምትኬ ይተውት? መካከለኛው ሰርቨር ዳግም አያቀርበውም።",
++"snapDl": "ምትኬ አውርድ",
++"snapDone": "{n} ተጠቃሚዎች ተመልሰዋል።",
++"snapHint": "የተጠቃሚዎች ሊንኮች የሚፈልጉትን ሁሉ የያዘ አንድ ፋይል፦ ኢንባውንዶች፣ ተጠቃሚዎች፣ የምዝገባ ሊንኮች፣ ገደቦች፣ ፎልደሮች እና የትኞቹ ኢንባውንዶች በመካከለኛው ሰርቨር እንደሚያልፉ። የፓነል መግቢያ፣ ዶሜይን እና SSL ከእያንዳንዱ ሰርቨር ጋር ይቀራሉ።",
++"snapHow1": "ይህን ፓነልና መካከለኛውን ሰርቨር በስሪት 0.24.0 ወይም ከዚያ በላይ ያቆዩ። ከዚያ መካከለኛው ሰርቨር የዚህን ምትኬ አዲስ ቅጂ በራሱ ይይዛል (በግምት በየሰዓቱ)።",
++"snapHow2": "በአዲሱ ዋና ሰርቨር ላይ፦ XRay Oneን ይጫኑ፣ ከSSH ሜኑ SSL ያዘጋጁ፣ ፓነሉን ይክፈቱ፣ በዋሻ ትር መካከለኛውን ሰርቨር ያክሉ እና የመጫኛ ትዕዛዙን ይቅዱ።",
++"snapHow3": "በመካከለኛው ሰርቨር ላይ፦ xray-one ያሂዱ፣ 1ን ይምረጡ፣ ትዕዛዙን ይለጥፉ እና y ብለው ይመልሱ። ቅጂውን ለአዲሱ ፓነል ይሰጣል።",
++"snapHow4": "በአዲሱ ፓነል ላይ ከላይ አንድ አሞሌ መመለስ እንደሆነ ይጠይቃል። መልስ የሚለውን ይጫኑ። ተጠቃሚዎች፣ ሊንኮችና ፖርቶች ይመለሳሉ፤ ጓደኞችዎ ምዝገባውን ብቻ ያዘምናሉ።",
++"snapHowNote": "መካከለኛ ሰርቨር የለም ወይስ እንደገና ተጭኗል? እዚህ ምትኬ አውርድን (ወይም የSSH ሜኑ አማራጭ 11) እና በአዲሱ ፓነል ከፋይል መልስን (ወይም xray-one restore FILE) ይጠቀሙ። በመካከለኛው ሰርቨር ላይ አማራጭ 9ን (ማስወገድ) አይጠቀሙ፤ ቅጂውንና የምዝገባ መስታወቱን ይሰርዛል።",
++"snapHowT": "ወደ አዲስ ዋና ሰርቨር እንዴት መዛወር ይቻላል (በደረጃ)",
++"snapOffer": "የቀድሞው ዋና ሰርቨር {from} ምትኬ እዚህ አለ ({n} ተጠቃሚዎች፣ {when})። በዚህ ሰርቨር ላይ ይመለስ?",
++"snapOfferNo": "ተው",
++"snapOfferYes": "መልስ",
++"snapTitle": "ወደ አዲስ ዋና ሰርቨር መዛወር",
++"snapUp": "ከፋይል መልስ",
+ "sniActive": "በርቷል · {n} አድራሻዎች · DNS {ip}",
+ "sniAdd": "አክል",
+ "sniAddAll": "ሙሉውን ዶሜይን ከሁሉም ንዑስ ዶሜይኖቹ ጋር",
+@@ -728,6 +745,23 @@ const T = {
+ "show": "عرض",
+ "signIn": "تسجيل الدخول",
+ "singleUser": "مستخدم واحد",
++"snapBad": "هذا ليس ملف نسخة احتياطية لـ XRay One.",
++"snapConfirm": "استبدال مستخدمي هذه اللوحة وإدخالاتها بالنسخة الاحتياطية؟ (يُحفظ إعداد Xray الحالي أولًا)",
++"snapDismiss": "تجاهل هذه النسخة؟ لن يعرضها الخادم الوسيط مرة أخرى.",
++"snapDl": "تنزيل النسخة الاحتياطية",
++"snapDone": "تمت استعادة {n} مستخدم.",
++"snapHint": "ملف واحد فيه كل ما تحتاجه روابط المستخدمين: الإدخالات، المستخدمون، روابط الاشتراك، الحصص، المجلدات، وأي الإدخالات تمر عبر الخادم الوسيط. بيانات دخول اللوحة والنطاق وSSL تبقى لكل خادم.",
++"snapHow1": "أبقِ هذه اللوحة والخادم الوسيط على الإصدار 0.24.0 أو أحدث. عندها يحتفظ الخادم الوسيط بنسخة حديثة من هذه النسخة الاحتياطية تلقائيًا (كل ساعة تقريبًا).",
++"snapHow2": "على الخادم الرئيسي الجديد: ثبّت XRay One، واضبط SSL من قائمة SSH، وافتح اللوحة، وأضف الخادم الوسيط في تبويب النفق وانسخ أمر تثبيته.",
++"snapHow3": "على الخادم الوسيط: شغّل xray-one، واختر 1، والصق الأمر وأجب y. سيسلّم نسخته إلى اللوحة الجديدة.",
++"snapHow4": "في اللوحة الجديدة يسألك شريط في الأعلى عن الاستعادة. اضغط استعادة. يعود المستخدمون والروابط والمنافذ؛ ويكفي أن يحدّث أصدقاؤك الاشتراك.",
++"snapHowNote": "لا يوجد خادم وسيط أو أُعيد تثبيته؟ استخدم تنزيل النسخة الاحتياطية هنا (أو الخيار 11 في قائمة SSH) ثم استعادة من ملف في اللوحة الجديدة (أو xray-one restore FILE). لا تستخدم الخيار 9 (الإزالة) على الخادم الوسيط: فهو يحذف نسخته ومرآة الاشتراك.",
++"snapHowT": "كيف تنتقل إلى خادم رئيسي جديد (خطوة بخطوة)",
++"snapOffer": "توجد هنا نسخة احتياطية من الخادم الرئيسي السابق {from} ({n} مستخدم، {when}). هل تستعيدها على هذا الخادم؟",
++"snapOfferNo": "تجاهل",
++"snapOfferYes": "استعادة",
++"snapTitle": "الانتقال إلى خادم رئيسي جديد",
++"snapUp": "استعادة من ملف",
+ "sniActive": "مفعّل · {n} عنوان · DNS {ip}",
+ "sniAdd": "إضافة",
+ "sniAddAll": "النطاق كاملًا مع جميع نطاقاته الفرعية",
+@@ -1168,6 +1202,23 @@ const T = {
+ "show": "Паказаць",
+ "signIn": "Увайсці",
+ "singleUser": "адзін карыстальнік",
++"snapBad": "Гэта не файл рэзервовай копіі XRay One.",
++"snapConfirm": "Замяніць карыстальнікаў і інбаўнды гэтай панэлі рэзервовай копіяй? (бягучы канфіг Xray спачатку захоўваецца)",
++"snapDismiss": "Адхіліць гэтую копію? Прамежкавы сервер больш не прапануе яе.",
++"snapDl": "Спампаваць рэзервовую копію",
++"snapDone": "Адноўлена карыстальнікаў: {n}.",
++"snapHint": "Адзін файл з усім, што патрэбна спасылкам карыстальнікаў: інбаўнды, карыстальнікі, спасылкі падпіскі, ліміты, папкі і якія інбаўнды ідуць праз прамежкавы сервер. Лагін панэлі, дамен і SSL застаюцца ў кожнага сервера свае.",
++"snapHow1": "Трымайце гэтую панэль і прамежкавы сервер на версіі 0.24.0 або навейшай. Тады прамежкавы сервер сам захоўвае свежую копію (прыкладна раз на гадзіну).",
++"snapHow2": "На новым асноўным серверы: усталюйце XRay One, наладзьце SSL у меню SSH, адкрыйце панэль, дадайце прамежкавы сервер ва ўкладцы «Тунэль» і скапіруйце каманду ўсталёўкі.",
++"snapHow3": "На прамежкавым серверы: запусціце xray-one, выберыце 1, устаўце каманду і адкажыце y. Ён перадасць сваю копію новай панэлі.",
++"snapHow4": "У новай панэлі зверху з'явіцца прапанова аднавіць. Націсніце «Аднавіць». Карыстальнікі, спасылкі і парты вернуцца; сябрам трэба толькі абнавіць падпіску.",
++"snapHowNote": "Няма прамежкавага сервера або ён пераўсталяваны? Націсніце тут «Спампаваць рэзервовую копію» (або пункт 11 меню SSH), а ў новай панэлі «Аднавіць з файла» (або xray-one restore FILE). Не выкарыстоўвайце пункт 9 (выдаленне) на прамежкавым серверы: ён выдаляе копію і люстэрка падпіскі.",
++"snapHowT": "Як пераехаць на новы асноўны сервер (па кроках)",
++"snapOffer": "Тут ёсць рэзервовая копія ранейшага асноўнага сервера {from} ({n} карыстальнікаў, {when}). Аднавіць яе на гэтым серверы?",
++"snapOfferNo": "Адхіліць",
++"snapOfferYes": "Аднавіць",
++"snapTitle": "Пераезд на новы асноўны сервер",
++"snapUp": "Аднавіць з файла",
+ "sniActive": "Уключана · адрасоў: {n} · DNS {ip}",
+ "sniAdd": "Дадаць",
+ "sniAddAll": "Увесь дамен з усімі паддаменамі",
+@@ -1608,6 +1659,23 @@ const T = {
+ "show": "Show",
+ "signIn": "Sign in",
+ "singleUser": "single user",
++"snapBad": "This is not an XRay One backup file.",
++"snapConfirm": "Replace this panel's users and inbounds with the backup? (the current Xray config is backed up first)",
++"snapDismiss": "Drop this backup? The middle server will not offer it again.",
++"snapDl": "Download backup",
++"snapDone": "Restored {n} users.",
++"snapHint": "One file with everything your users' links need: inbounds, users, subscription links, quotas, folders, and which inbounds go through the middle server. The panel login, domain and SSL stay with each server.",
++"snapHow1": "Keep this panel and the middle server on version 0.24.0 or newer. The middle server then keeps a fresh copy of this backup by itself (about every hour).",
++"snapHow2": "On the new main server: install XRay One, set its SSL in the SSH menu, open the panel, add the middle server in the Tunnel tab and copy its install command.",
++"snapHow3": "On the middle server: run xray-one, choose 1, paste the command and answer y. It hands its copy to the new panel.",
++"snapHow4": "In the new panel a bar at the top asks to restore. Press Restore. Users, links and ports come back; friends only update their subscription.",
++"snapHowNote": "No middle server, or it was reinstalled? Use Download backup here (or SSH menu option 11) and Restore from file on the new panel (or xray-one restore FILE). Do not use option 9 (uninstall) on the middle server: it deletes its copy and the subscription mirror.",
++"snapHowT": "How to move to a new main server (step by step)",
++"snapOffer": "A backup of the old main server {from} ({n} users, {when}) is here. Restore it on this server?",
++"snapOfferNo": "Dismiss",
++"snapOfferYes": "Restore",
++"snapTitle": "Moving to a new main server",
++"snapUp": "Restore from file",
+ "sniActive": "On · {n} addresses · DNS {ip}",
+ "sniAdd": "Add",
+ "sniAddAll": "The whole domain with all its subdomains",
+@@ -2048,6 +2116,23 @@ const T = {
+ "show": "Mostrar",
+ "signIn": "Iniciar sesión",
+ "singleUser": "usuario único",
++"snapBad": "Este no es un archivo de copia de XRay One.",
++"snapConfirm": "¿Reemplazar los usuarios e inbounds de este panel con la copia? (la configuración actual de Xray se guarda antes)",
++"snapDismiss": "¿Descartar esta copia? El servidor intermedio no la ofrecerá otra vez.",
++"snapDl": "Descargar copia",
++"snapDone": "{n} usuarios restaurados.",
++"snapHint": "Un archivo con todo lo que necesitan los enlaces de los usuarios: inbounds, usuarios, enlaces de suscripción, cuotas, carpetas y qué inbounds pasan por el servidor intermedio. El acceso al panel, el dominio y el SSL se quedan en cada servidor.",
++"snapHow1": "Mantén este panel y el servidor intermedio en la versión 0.24.0 o posterior. El servidor intermedio guardará por sí solo una copia reciente (más o menos cada hora).",
++"snapHow2": "En el nuevo servidor principal: instala XRay One, configura su SSL en el menú SSH, abre el panel, añade el servidor intermedio en la pestaña Túnel y copia su comando de instalación.",
++"snapHow3": "En el servidor intermedio: ejecuta xray-one, elige 1, pega el comando y responde y. Entregará su copia al nuevo panel.",
++"snapHow4": "En el nuevo panel, una barra arriba pregunta si restaurar. Pulsa Restaurar. Vuelven los usuarios, enlaces y puertos; tus amigos solo actualizan la suscripción.",
++"snapHowNote": "¿Sin servidor intermedio o reinstalado? Usa Descargar copia aquí (u opción 11 del menú SSH) y Restaurar desde archivo en el nuevo panel (o xray-one restore FILE). No uses la opción 9 (desinstalar) en el servidor intermedio: borra su copia y el espejo de suscripción.",
++"snapHowT": "Cómo mudarse a un nuevo servidor principal (paso a paso)",
++"snapOffer": "Aquí hay una copia del servidor principal anterior {from} ({n} usuarios, {when}). ¿Restaurarla en este servidor?",
++"snapOfferNo": "Descartar",
++"snapOfferYes": "Restaurar",
++"snapTitle": "Mudarse a un nuevo servidor principal",
++"snapUp": "Restaurar desde archivo",
+ "sniActive": "Activo · {n} direcciones · DNS {ip}",
+ "sniAdd": "Añadir",
+ "sniAddAll": "El dominio completo con todos sus subdominios",
+@@ -2488,6 +2573,23 @@ const T = {
+ "show": "نمایش",
+ "signIn": "ورود",
+ "singleUser": "تک‌کاربره",
++"snapBad": "این فایل بک‌آپ XRay One نیست.",
++"snapConfirm": "کاربران و اینباندهای این پنل با بک‌آپ جایگزین شوند؟ (اول از کانفیگ فعلی Xray بک‌آپ گرفته می‌شود)",
++"snapDismiss": "این بک‌آپ کنار گذاشته شود؟ سرور میانی دوباره پیشنهادش نمی‌دهد.",
++"snapDl": "دانلود بک‌آپ",
++"snapDone": "{n} کاربر بازگردانی شد.",
++"snapHint": "یک فایل با همه‌ی چیزهایی که لینک‌های کاربران لازم دارند: اینباندها، کاربران، لینک‌های ساب، حجم و تاریخ، پوشه‌ها، و اینکه کدام اینباند از سرور میانی رد می‌شود. نام کاربری پنل، دامنه و SSL مال هر سرور است و منتقل نمی‌شود.",
++"snapHow1": "این پنل و سرور میانی را روی نسخه‌ی 0.24.0 یا جدیدتر نگه دار. آن وقت سرور میانی خودش هر حدود یک ساعت یک نسخه‌ی تازه از این بک‌آپ را نگه می‌دارد.",
++"snapHow2": "روی سرور اصلی جدید: XRay One را نصب کن، از منوی SSH برایش SSL بگیر، پنل را باز کن، در تب تونل سرور میانی را اضافه کن و دستور نصبش را کپی کن.",
++"snapHow3": "روی سرور میانی: xray-one را اجرا کن، گزینه‌ی 1 را بزن، دستور را paste کن و y بزن. سرور میانی نسخه‌ی خودش را به پنل جدید می‌دهد.",
++"snapHow4": "در پنل جدید، بالای صفحه نواری می‌پرسد که بازگردانی شود یا نه. «بازگردانی» را بزن. کاربران، لینک‌ها و پورت‌ها برمی‌گردند و دوستانت فقط ساب را آپدیت می‌کنند.",
++"snapHowNote": "سرور میانی نداری یا دوباره نصبش کرده‌ای؟ اینجا «دانلود بک‌آپ» را بزن (یا گزینه‌ی 11 منوی SSH) و در پنل جدید «بازگردانی از فایل» (یا xray-one restore FILE). گزینه‌ی 9 (حذف کامل) را روی سرور میانی نزن، چون نسخه‌ی بک‌آپ و آینه‌ی ساب را پاک می‌کند.",
++"snapHowT": "روش انتقال به سرور اصلی جدید (قدم به قدم)",
++"snapOffer": "بک‌آپ سرور اصلی قبلی {from} ({n} کاربر، {when}) اینجاست. روی این سرور بازگردانی شود؟",
++"snapOfferNo": "نادیده بگیر",
++"snapOfferYes": "بازگردانی",
++"snapTitle": "انتقال به سرور اصلی جدید",
++"snapUp": "بازگردانی از فایل",
+ "sniActive": "فعال · {n} آدرس · دی‌ان‌اس {ip}",
+ "sniAdd": "افزودن",
+ "sniAddAll": "کل دامنه با همه‌ی زیردامنه‌ها",
+@@ -2928,6 +3030,23 @@ const T = {
+ "show": "보기",
+ "signIn": "로그인",
+ "singleUser": "단일 사용자",
++"snapBad": "XRay One 백업 파일이 아닙니다.",
++"snapConfirm": "이 패널의 사용자와 인바운드를 백업으로 바꿀까요? (현재 Xray 설정은 먼저 백업됩니다)",
++"snapDismiss": "이 백업을 버릴까요? 중계 서버가 다시 제안하지 않습니다.",
++"snapDl": "백업 다운로드",
++"snapDone": "{n}명의 사용자를 복원했습니다.",
++"snapHint": "사용자 링크에 필요한 모든 것을 담은 파일 하나: 인바운드, 사용자, 구독 링크, 용량 제한, 폴더, 그리고 어떤 인바운드가 중계 서버를 거치는지. 패널 로그인, 도메인, SSL은 각 서버에 남습니다.",
++"snapHow1": "이 패널과 중계 서버를 0.24.0 이상으로 유지하세요. 그러면 중계 서버가 이 백업의 최신 사본을 스스로 보관합니다 (약 1시간마다).",
++"snapHow2": "새 메인 서버에서: XRay One을 설치하고, SSH 메뉴에서 SSL을 설정하고, 패널을 열어 터널 탭에서 중계 서버를 추가한 뒤 설치 명령을 복사하세요.",
++"snapHow3": "중계 서버에서: xray-one을 실행하고 1을 선택한 뒤 명령을 붙여넣고 y로 답하세요. 사본을 새 패널에 넘겨줍니다.",
++"snapHow4": "새 패널 상단에 복원 여부를 묻는 막대가 나타납니다. 복원을 누르세요. 사용자, 링크, 포트가 돌아오고 친구들은 구독만 업데이트하면 됩니다.",
++"snapHowNote": "중계 서버가 없거나 다시 설치했나요? 여기서 백업 다운로드(또는 SSH 메뉴 11번)를 쓰고 새 패널에서 파일에서 복원(또는 xray-one restore FILE)을 쓰세요. 중계 서버에서 9번(제거)은 사용하지 마세요. 사본과 구독 미러가 삭제됩니다.",
++"snapHowT": "새 메인 서버로 이전하는 방법 (단계별)",
++"snapOffer": "이전 메인 서버 {from}의 백업이 있습니다 ({n}명, {when}). 이 서버에 복원할까요?",
++"snapOfferNo": "무시",
++"snapOfferYes": "복원",
++"snapTitle": "새 메인 서버로 이전",
++"snapUp": "파일에서 복원",
+ "sniActive": "켜짐 · 주소 {n}개 · DNS {ip}",
+ "sniAdd": "추가",
+ "sniAddAll": "모든 서브도메인을 포함한 전체 도메인",
+@@ -3368,6 +3487,23 @@ const T = {
+ "show": "ပြရန်",
+ "signIn": "ဝင်ရောက်ရန်",
+ "singleUser": "အသုံးပြုသူ တစ်ဦးတည်း",
++"snapBad": "ဤဖိုင်သည် XRay One backup ဖိုင် မဟုတ်ပါ။",
++"snapConfirm": "ဤ panel ၏ အသုံးပြုသူများနှင့် inbound များကို backup ဖြင့် အစားထိုးမလား? (လက်ရှိ Xray config ကို အရင် backup လုပ်သည်)",
++"snapDismiss": "ဤ backup ကို ပယ်မလား? အလယ်ဆာဗာက ထပ်မပေးတော့ပါ။",
++"snapDl": "Backup ဒေါင်းလုဒ်",
++"snapDone": "အသုံးပြုသူ {n} ဦး ပြန်ယူပြီး။",
++"snapHint": "အသုံးပြုသူလင့်ခ်များ လိုအပ်သမျှပါသော ဖိုင်တစ်ခု- inbound များ၊ အသုံးပြုသူများ၊ subscription လင့်ခ်များ၊ ကန့်သတ်ချက်များ၊ ဖိုဒါများ နှင့် မည်သည့် inbound များ အလယ်ဆာဗာမှတဆင့် သွားသည်။ panel login၊ domain နှင့် SSL တို့သည် ဆာဗာတစ်ခုစီတွင် ကျန်ရှိသည်။",
++"snapHow1": "ဤ panel နှင့် အလယ်ဆာဗာကို ဗားရှင်း 0.24.0 သို့မဟုတ် ပိုသစ်တွင် ထားပါ။ ထိုအခါ အလယ်ဆာဗာသည် ဤ backup ၏ နောက်ဆုံးမိတ္တူကို ကိုယ်တိုင် သိမ်းထားသည် (နာရီတိုင်းခန့်)။",
++"snapHow2": "ပင်မဆာဗာအသစ်တွင်- XRay One ထည့်သွင်းပါ၊ SSH menu မှ SSL သတ်မှတ်ပါ၊ panel ဖွင့်ပါ၊ Tunnel tab တွင် အလယ်ဆာဗာ ထည့်ပြီး install command ကို ကူးယူပါ။",
++"snapHow3": "အလယ်ဆာဗာတွင်- xray-one ကို run ပါ၊ 1 ကို ရွေးပါ၊ command ကို paste လုပ်ပြီး y ဖြေပါ။ ၎င်းသည် မိတ္တူကို panel အသစ်ထံ ပေးသည်။",
++"snapHow4": "panel အသစ်၏ အပေါ်တွင် ပြန်ယူမလား မေးသော bar ပေါ်လာမည်။ ပြန်ယူရန် ကိုနှိပ်ပါ။ အသုံးပြုသူများ၊ လင့်ခ်များ နှင့် port များ ပြန်ရောက်လာပြီး သူငယ်ချင်းများသည် subscription ကိုသာ update လုပ်ရန်လိုသည်။",
++"snapHowNote": "အလယ်ဆာဗာ မရှိ သို့မဟုတ် ပြန်ထည့်သွင်းထားသလား? ဤနေရာတွင် Backup ဒေါင်းလုဒ် (သို့မဟုတ် SSH menu option 11) ကိုသုံးပြီး panel အသစ်တွင် ဖိုင်မှ ပြန်ယူရန် (သို့မဟုတ် xray-one restore FILE) ကိုသုံးပါ။ အလယ်ဆာဗာတွင် option 9 (uninstall) ကို မသုံးပါနှင့်- မိတ္တူနှင့် subscription mirror ကို ဖျက်ပစ်သည်။",
++"snapHowT": "ပင်မဆာဗာအသစ်သို့ ပြောင်းရွှေ့နည်း (အဆင့်လိုက်)",
++"snapOffer": "ယခင်ပင်မဆာဗာ {from} ၏ backup ရှိသည် (အသုံးပြုသူ {n} ဦး၊ {when})။ ဤဆာဗာတွင် ပြန်ယူမလား?",
++"snapOfferNo": "ပယ်ရန်",
++"snapOfferYes": "ပြန်ယူရန်",
++"snapTitle": "ပင်မဆာဗာအသစ်သို့ ပြောင်းရွှေ့ခြင်း",
++"snapUp": "ဖိုင်မှ ပြန်ယူရန်",
+ "sniActive": "ဖွင့်ထား · လိပ်စာ {n} ခု · DNS {ip}",
+ "sniAdd": "ထည့်ရန်",
+ "sniAddAll": "Subdomain အားလုံးပါဝင်သော ဒိုမိန်းတစ်ခုလုံး",
+@@ -3808,6 +3944,23 @@ const T = {
+ "show": "Показать",
+ "signIn": "Войти",
+ "singleUser": "один пользователь",
++"snapBad": "Это не файл резервной копии XRay One.",
++"snapConfirm": "Заменить пользователей и инбаунды этой панели резервной копией? (текущий конфиг Xray сначала сохраняется)",
++"snapDismiss": "Отклонить эту копию? Промежуточный сервер больше не предложит её.",
++"snapDl": "Скачать резервную копию",
++"snapDone": "Восстановлено пользователей: {n}.",
++"snapHint": "Один файл со всем, что нужно ссылкам пользователей: инбаунды, пользователи, ссылки подписки, лимиты, папки и какие инбаунды идут через промежуточный сервер. Логин панели, домен и SSL остаются у каждого сервера свои.",
++"snapHow1": "Держите эту панель и промежуточный сервер на версии 0.24.0 или новее. Тогда промежуточный сервер сам хранит свежую копию (примерно раз в час).",
++"snapHow2": "На новом основном сервере: установите XRay One, настройте SSL в меню SSH, откройте панель, добавьте промежуточный сервер во вкладке «Туннель» и скопируйте команду установки.",
++"snapHow3": "На промежуточном сервере: запустите xray-one, выберите 1, вставьте команду и ответьте y. Он передаст свою копию новой панели.",
++"snapHow4": "В новой панели сверху появится предложение восстановить. Нажмите «Восстановить». Пользователи, ссылки и порты вернутся; друзьям нужно только обновить подписку.",
++"snapHowNote": "Нет промежуточного сервера или он переустановлен? Нажмите здесь «Скачать резервную копию» (или пункт 11 меню SSH), а в новой панели «Восстановить из файла» (или xray-one restore FILE). Не используйте пункт 9 (удаление) на промежуточном сервере: он удаляет копию и зеркало подписки.",
++"snapHowT": "Как переехать на новый основной сервер (по шагам)",
++"snapOffer": "Здесь есть резервная копия прежнего основного сервера {from} ({n} пользователей, {when}). Восстановить её на этом сервере?",
++"snapOfferNo": "Отклонить",
++"snapOfferYes": "Восстановить",
++"snapTitle": "Переезд на новый основной сервер",
++"snapUp": "Восстановить из файла",
+ "sniActive": "Вкл. · адресов: {n} · DNS {ip}",
+ "sniAdd": "Добавить",
+ "sniAddAll": "Весь домен со всеми поддоменами",
+@@ -4248,6 +4401,23 @@ const T = {
+ "show": "ኣርኢ",
+ "signIn": "እቶ",
+ "singleUser": "ሓደ ተጠቃሚ",
++"snapBad": "እዚ ፋይል ባክኣፕ XRay One ኣይኮነን።",
++"snapConfirm": "ተጠቀምትን ኢንባውንድታትን ናይዚ ፓነል ብባክኣፕ ይተካእ ዶ? (ህሉው ውቅር Xray ቅድም ይዕቀብ)",
++"snapDismiss": "እዚ ባክኣፕ ይሓደግ ዶ? ማእከላይ ሰርቨር ደጊሙ ኣየቕርቦን።",
++"snapDl": "ባክኣፕ ኣውርድ",
++"snapDone": "{n} ተጠቀምቲ ተመሊሶም።",
++"snapHint": "ሊንክታት ተጠቀምቲ ዘድልዮም ኩሉ ዝሓዘ ሓደ ፋይል፦ ኢንባውንድታት፣ ተጠቀምቲ፣ ሊንክታት ምዝገባ፣ ደረታት፣ ፎልደራት፣ ከምኡውን ኣየኖት ኢንባውንድታት ብማእከላይ ሰርቨር ከም ዝሓልፉ። መእተዊ ፓነል፣ ዶሜንን SSLን ምስ ነፍሲ ወከፍ ሰርቨር ይተርፉ።",
++"snapHow1": "እዚ ፓነልን ማእከላይ ሰርቨርን ኣብ ስሪት 0.24.0 ወይ ሓድሽ ሓዝ። ሽዑ ማእከላይ ሰርቨር ሓድሽ ቅዳሕ ናይዚ ባክኣፕ ባዕሉ ይሕዝ (ኣስታት ኣብ ነፍሲ ወከፍ ሰዓት)።",
++"snapHow2": "ኣብ ሓድሽ ቀንዲ ሰርቨር፦ XRay One ኣቐምጥ፣ ካብ SSH ሜኑ SSL ኣዳሉ፣ ፓነል ክፈት፣ ኣብ ትር ዋሻ ማእከላይ ሰርቨር ወስኽ እሞ ትእዛዝ ምቕማጡ ቅዳሕ።",
++"snapHow3": "ኣብ ማእከላይ ሰርቨር፦ xray-one ኣሂድ፣ 1 ምረጽ፣ ትእዛዝ ለጥፍ እሞ y መልስ። ቅዳሑ ንሓድሽ ፓነል ይህብ።",
++"snapHow4": "ኣብ ሓድሽ ፓነል ላዕሊ ሓንቲ መስመር ምምላስ ትሓትት። ምለስ ጠውቕ። ተጠቀምቲ፣ ሊንክታትን ፖርትታትን ይምለሱ፤ ኣዕሩኽካ ምዝገባ ጥራይ የሐድሱ።",
++"snapHowNote": "ማእከላይ ሰርቨር የለን ወይስ ዳግማይ ተቐሚጡ? ኣብዚ ባክኣፕ ኣውርድ (ወይ ኣማራጺ 11 ናይ SSH ሜኑ) ኣብ ሓድሽ ፓነል ድማ ካብ ፋይል ምለስ (ወይ xray-one restore FILE) ተጠቐም። ኣብ ማእከላይ ሰርቨር ኣማራጺ 9 (ምእላይ) ኣይትጠቐም፤ ቅዳሑን መስተዋት ምዝገባን ይድምስስ።",
++"snapHowT": "ናብ ሓድሽ ቀንዲ ሰርቨር ብኸመይ ትግዕዝ (ብደረጃ)",
++"snapOffer": "ባክኣፕ ናይ ቀደም ቀንዲ ሰርቨር {from} ኣብዚ ኣሎ ({n} ተጠቀምቲ፣ {when})። ኣብዚ ሰርቨር ይመለስ ዶ?",
++"snapOfferNo": "ሕደጎ",
++"snapOfferYes": "ምለስ",
++"snapTitle": "ናብ ሓድሽ ቀንዲ ሰርቨር ምግዓዝ",
++"snapUp": "ካብ ፋይል ምለስ",
+ "sniActive": "ንቑሕ · {n} ኣድራሻታት · DNS {ip}",
+ "sniAdd": "ወስኽ",
+ "sniAddAll": "ምሉእ ዶመይን ምስ ኩሎም ሰብዶመይናቱ",
+@@ -4688,6 +4858,23 @@ const T = {
+ "show": "Görkez",
+ "signIn": "Giriş",
+ "singleUser": "ýeke ulanyjy",
++"snapBad": "Bu XRay One ätiýaçlyk faýly däl.",
++"snapConfirm": "Bu paneliň ulanyjylaryny we inboundlaryny ätiýaçlyk nusga bilen çalyşmalymy? (häzirki Xray sazlamasy ilki ätiýaçlanýar)",
++"snapDismiss": "Bu ätiýaçlyk nusgany taşlamalymy? Aralyk serwer ony ýene teklip etmez.",
++"snapDl": "Ätiýaçlyk nusgany ýükle",
++"snapDone": "{n} ulanyjy dikeldildi.",
++"snapHint": "Ulanyjylaryň baglanyşyklaryna gerek zatlaryň hemmesi bir faýlda: inboundlar, ulanyjylar, abuna baglanyşyklary, çäkler, bukjalar we haýsy inboundlaryň aralyk serwerden geçýändigi. Panel girişi, domen we SSL her serweriň özünde galýar.",
++"snapHow1": "Bu paneli we aralyk serweri 0.24.0 ýa-da täze wersiýada saklaň. Şonda aralyk serwer bu ätiýaçlyk nusganyň täze göçürmesini özi saklaýar (takmynan her sagatda).",
++"snapHow2": "Täze esasy serwerde: XRay One guruň, SSH menýusyndan SSL düzüň, paneli açyň, Tunel bölüminde aralyk serweri goşuň we onuň gurnama buýrugyny göçüriň.",
++"snapHow3": "Aralyk serwerde: xray-one işlediň, 1-i saýlaň, buýrugy goýuň we y diýip jogap beriň. Ol öz göçürmesini täze panele berýär.",
++"snapHow4": "Täze paneliň ýokarsynda dikeltmegi soraýan zolak çykar. Dikelt düwmesine basyň. Ulanyjylar, baglanyşyklar we portlar yzyna gelýär; dostlaryňyz diňe abunany täzelemeli.",
++"snapHowNote": "Aralyk serwer ýokmy ýa-da täzeden guruldymy? Şu ýerde Ätiýaçlyk nusgany ýükle (ýa-da SSH menýusynyň 11-nji bölümi) we täze panelde Faýldan dikelt (ýa-da xray-one restore FILE) ulanyň. Aralyk serwerde 9-njy bölümi (aýyrmak) ulanmaň: ol göçürmäni we abuna aýnasyny pozýar.",
++"snapHowT": "Täze esasy serwere nädip geçmeli (ädimme-ädim)",
++"snapOffer": "Öňki esasy serwer {from} üçin ätiýaçlyk nusga bar ({n} ulanyjy, {when}). Ony şu serwerde dikeltmelimi?",
++"snapOfferNo": "Ýatyr",
++"snapOfferYes": "Dikelt",
++"snapTitle": "Täze esasy serwere geçmek",
++"snapUp": "Faýldan dikelt",
+ "sniActive": "Açyk · {n} salgy · DNS {ip}",
+ "sniAdd": "Goş",
+ "sniAddAll": "Ähli subdomenleri bilen tutuş domen",
+@@ -5128,6 +5315,23 @@ const T = {
+ "show": "Göster",
+ "signIn": "Giriş yap",
+ "singleUser": "tek kullanıcı",
++"snapBad": "Bu bir XRay One yedek dosyası değil.",
++"snapConfirm": "Bu panelin kullanıcıları ve inbound'ları yedekle değiştirilsin mi? (mevcut Xray yapılandırması önce yedeklenir)",
++"snapDismiss": "Bu yedek bırakılsın mı? Ara sunucu bunu tekrar önermez.",
++"snapDl": "Yedeği indir",
++"snapDone": "{n} kullanıcı geri yüklendi.",
++"snapHint": "Kullanıcı bağlantılarının ihtiyaç duyduğu her şey tek dosyada: inbound'lar, kullanıcılar, abonelik bağlantıları, kotalar, klasörler ve hangi inbound'ların ara sunucudan geçtiği. Panel girişi, alan adı ve SSL her sunucuda kalır.",
++"snapHow1": "Bu paneli ve ara sunucuyu 0.24.0 veya daha yeni sürümde tutun. Ara sunucu bu yedeğin güncel bir kopyasını kendiliğinden saklar (yaklaşık saatte bir).",
++"snapHow2": "Yeni ana sunucuda: XRay One'ı kurun, SSH menüsünden SSL ayarlayın, paneli açın, Tünel sekmesinde ara sunucuyu ekleyin ve kurulum komutunu kopyalayın.",
++"snapHow3": "Ara sunucuda: xray-one çalıştırın, 1'i seçin, komutu yapıştırın ve y yanıtını verin. Kopyasını yeni panele verir.",
++"snapHow4": "Yeni panelde üstte bir çubuk geri yüklemeyi sorar. Geri yükle'ye basın. Kullanıcılar, bağlantılar ve portlar geri gelir; arkadaşlarınız yalnızca aboneliği günceller.",
++"snapHowNote": "Ara sunucu yok veya yeniden kuruldu mu? Burada Yedeği indir'i (veya SSH menüsü seçenek 11) ve yeni panelde Dosyadan geri yükle'yi (veya xray-one restore FILE) kullanın. Ara sunucuda 9. seçeneği (kaldırma) kullanmayın: kopyayı ve abonelik aynasını siler.",
++"snapHowT": "Yeni ana sunucuya nasıl taşınılır (adım adım)",
++"snapOffer": "Eski ana sunucu {from} için bir yedek burada ({n} kullanıcı, {when}). Bu sunucuya geri yüklensin mi?",
++"snapOfferNo": "Yoksay",
++"snapOfferYes": "Geri yükle",
++"snapTitle": "Yeni ana sunucuya taşınma",
++"snapUp": "Dosyadan geri yükle",
+ "sniActive": "Açık · {n} adres · DNS {ip}",
+ "sniAdd": "Ekle",
+ "sniAddAll": "Tüm alt alan adlarıyla birlikte alan adının tamamı",
+@@ -5568,6 +5772,23 @@ const T = {
+ "show": "دکھائیں",
+ "signIn": "سائن اِن",
+ "singleUser": "واحد صارف",
++"snapBad": "یہ XRay One کی بیک اپ فائل نہیں ہے۔",
++"snapConfirm": "اس پینل کے صارفین اور اِن باؤنڈز کو بیک اپ سے بدل دیں؟ (موجودہ Xray کنفیگ پہلے محفوظ ہوتی ہے)",
++"snapDismiss": "یہ بیک اپ چھوڑ دیں؟ درمیانی سرور اسے دوبارہ پیش نہیں کرے گا۔",
++"snapDl": "بیک اپ ڈاؤن لوڈ کریں",
++"snapDone": "{n} صارفین بحال ہو گئے۔",
++"snapHint": "ایک فائل جس میں صارفین کے لنکس کی ہر ضرورت ہے: اِن باؤنڈز، صارفین، سبسکرپشن لنکس، حدیں، فولڈرز، اور کون سے اِن باؤنڈز درمیانی سرور سے گزرتے ہیں۔ پینل لاگ اِن، ڈومین اور SSL ہر سرور کے اپنے رہتے ہیں۔",
++"snapHow1": "اس پینل اور درمیانی سرور کو ورژن 0.24.0 یا نئے پر رکھیں۔ پھر درمیانی سرور خود اس بیک اپ کی تازہ نقل رکھتا ہے (تقریباً ہر گھنٹے)۔",
++"snapHow2": "نئے مرکزی سرور پر: XRay One انسٹال کریں، SSH مینو سے SSL لگائیں، پینل کھولیں، ٹنل ٹیب میں درمیانی سرور شامل کریں اور اس کی انسٹال کمانڈ کاپی کریں۔",
++"snapHow3": "درمیانی سرور پر: xray-one چلائیں، 1 چنیں، کمانڈ پیسٹ کریں اور y جواب دیں۔ یہ اپنی نقل نئے پینل کو دے دیتا ہے۔",
++"snapHow4": "نئے پینل میں اوپر ایک پٹی بحالی کا پوچھتی ہے۔ بحال کریں دبائیں۔ صارفین، لنکس اور پورٹس واپس آ جاتے ہیں؛ دوست صرف سبسکرپشن اپ ڈیٹ کریں۔",
++"snapHowNote": "درمیانی سرور نہیں یا دوبارہ انسٹال ہوا؟ یہاں بیک اپ ڈاؤن لوڈ کریں (یا SSH مینو کا آپشن 11) اور نئے پینل میں فائل سے بحال کریں (یا xray-one restore FILE)۔ درمیانی سرور پر آپشن 9 (ان انسٹال) استعمال نہ کریں: یہ نقل اور سبسکرپشن آئینہ مٹا دیتا ہے۔",
++"snapHowT": "نئے مرکزی سرور پر کیسے منتقل ہوں (مرحلہ وار)",
++"snapOffer": "پرانے مرکزی سرور {from} کا بیک اپ یہاں ہے ({n} صارفین، {when})۔ اسے اس سرور پر بحال کریں؟",
++"snapOfferNo": "نظر انداز کریں",
++"snapOfferYes": "بحال کریں",
++"snapTitle": "نئے مرکزی سرور پر منتقلی",
++"snapUp": "فائل سے بحال کریں",
+ "sniActive": "آن · {n} پتے · DNS {ip}",
+ "sniAdd": "شامل کریں",
+ "sniAddAll": "پورا ڈومین اس کے تمام سب ڈومینز سمیت",
+@@ -6008,6 +6229,23 @@ const T = {
+ "show": "Hiện",
+ "signIn": "Đăng nhập",
+ "singleUser": "một người dùng",
++"snapBad": "Đây không phải tệp sao lưu XRay One.",
++"snapConfirm": "Thay người dùng và inbound của bảng điều khiển này bằng bản sao lưu? (cấu hình Xray hiện tại được sao lưu trước)",
++"snapDismiss": "Bỏ bản sao lưu này? Máy chủ trung gian sẽ không đề nghị lại.",
++"snapDl": "Tải bản sao lưu",
++"snapDone": "Đã khôi phục {n} người dùng.",
++"snapHint": "Một tệp chứa mọi thứ liên kết của người dùng cần: inbound, người dùng, liên kết đăng ký, hạn mức, thư mục và inbound nào đi qua máy chủ trung gian. Đăng nhập bảng điều khiển, tên miền và SSL ở lại với từng máy chủ.",
++"snapHow1": "Giữ bảng điều khiển này và máy chủ trung gian ở phiên bản 0.24.0 trở lên. Máy chủ trung gian sẽ tự giữ một bản sao mới của bản sao lưu này (khoảng mỗi giờ).",
++"snapHow2": "Trên máy chủ chính mới: cài XRay One, đặt SSL trong menu SSH, mở bảng điều khiển, thêm máy chủ trung gian ở tab Đường hầm và sao chép lệnh cài đặt.",
++"snapHow3": "Trên máy chủ trung gian: chạy xray-one, chọn 1, dán lệnh và trả lời y. Nó sẽ giao bản sao cho bảng điều khiển mới.",
++"snapHow4": "Trong bảng điều khiển mới, một thanh ở trên cùng hỏi có khôi phục không. Nhấn Khôi phục. Người dùng, liên kết và cổng trở lại; bạn bè chỉ cần cập nhật đăng ký.",
++"snapHowNote": "Không có máy chủ trung gian hoặc đã cài lại? Dùng Tải bản sao lưu ở đây (hoặc mục 11 menu SSH) và Khôi phục từ tệp ở bảng điều khiển mới (hoặc xray-one restore FILE). Đừng dùng mục 9 (gỡ cài đặt) trên máy chủ trung gian: nó xóa bản sao và gương đăng ký.",
++"snapHowT": "Cách chuyển sang máy chủ chính mới (từng bước)",
++"snapOffer": "Có bản sao lưu của máy chủ chính cũ {from} ({n} người dùng, {when}). Khôi phục trên máy chủ này?",
++"snapOfferNo": "Bỏ qua",
++"snapOfferYes": "Khôi phục",
++"snapTitle": "Chuyển sang máy chủ chính mới",
++"snapUp": "Khôi phục từ tệp",
+ "sniActive": "Bật · {n} địa chỉ · DNS {ip}",
+ "sniAdd": "Thêm",
+ "sniAddAll": "Toàn bộ tên miền cùng mọi tên miền phụ",
+@@ -6448,6 +6686,23 @@ const T = {
+ "show": "显示",
+ "signIn": "登录",
+ "singleUser": "单用户",
++"snapBad": "这不是 XRay One 备份文件。",
++"snapConfirm": "用备份替换此面板的用户和入站吗？（会先备份当前 Xray 配置）",
++"snapDismiss": "放弃此备份？中转服务器不会再次提供。",
++"snapDl": "下载备份",
++"snapDone": "已恢复 {n} 个用户。",
++"snapHint": "一个文件包含用户链接所需的一切：入站、用户、订阅链接、流量和期限、文件夹，以及哪些入站经过中转服务器。面板登录、域名和 SSL 属于各自的服务器，不会迁移。",
++"snapHow1": "让此面板和中转服务器保持 0.24.0 或更新版本。中转服务器会自动保存一份最新备份（约每小时一次）。",
++"snapHow2": "在新的主服务器上：安装 XRay One，在 SSH 菜单中设置 SSL，打开面板，在隧道页添加中转服务器并复制其安装命令。",
++"snapHow3": "在中转服务器上：运行 xray-one，选择 1，粘贴命令并回答 y。它会把备份交给新面板。",
++"snapHow4": "新面板顶部会询问是否恢复。点击“恢复”。用户、链接和端口都会回来，朋友们只需更新订阅。",
++"snapHowNote": "没有中转服务器或已重装？在这里点“下载备份”（或 SSH 菜单选项 11），然后在新面板点“从文件恢复”（或 xray-one restore FILE）。不要在中转服务器上用选项 9（卸载），它会删除备份和订阅镜像。",
++"snapHowT": "如何迁移到新的主服务器（分步说明）",
++"snapOffer": "这里有旧主服务器 {from} 的备份（{n} 个用户，{when}）。要在此服务器上恢复吗？",
++"snapOfferNo": "忽略",
++"snapOfferYes": "恢复",
++"snapTitle": "迁移到新的主服务器",
++"snapUp": "从文件恢复",
+ "sniActive": "已开启 · {n} 个地址 · DNS {ip}",
+ "sniAdd": "添加",
+ "sniAddAll": "整个域名及其所有子域名",
+diff --git a/web/index.html b/web/index.html
+index 6f4497c..e9c935e 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -39,6 +39,10 @@
+   </header>
+ 
+   <main>
++    <div id="offerBar" class="card offer hidden">
++      <p id="offerText"></p>
++      <div class="row-between" style="justify-content:flex-start"><button id="offerYes" class="btn" data-t="snapOfferYes"></button> <button id="offerNo" class="btn ghost" data-t="snapOfferNo"></button></div>
++    </div>
+     <section id="view-overview" class="view">
+       <div class="grid">
+         <div class="card stat"><div class="label" data-t="coreStatus"></div><div id="sStatus" class="big">—</div><div id="sService" class="muted"></div></div>
+@@ -162,6 +166,20 @@
+         <h3><span data-t="backups"></span> <span data-qm="qBackups"></span></h3>
+         <div id="backupList" class="list"></div>
+       </div>
++      <div class="card">
++        <h3 data-t="snapTitle"></h3>
++        <p class="muted" data-t="snapHint"></p>
++        <div class="row-between" style="justify-content:flex-start"><button id="snapDl" class="btn" type="button" data-t="snapDl"></button> <label class="btn ghost" for="snapFile" data-t="snapUp"></label><input id="snapFile" type="file" accept=".json,application/json" class="hidden"></div>
++        <details class="small-details"><summary data-t="snapHowT"></summary>
++          <ol class="howto">
++            <li data-t="snapHow1"></li>
++            <li data-t="snapHow2"></li>
++            <li data-t="snapHow3"></li>
++            <li data-t="snapHow4"></li>
++          </ol>
++          <p class="muted" data-t="snapHowNote"></p>
++        </details>
++      </div>
+       <div class="card">
+         <div class="row-between"><h3><span data-t="rawConfig"></span> <span data-qm="qRaw"></span></h3><button id="loadRaw" class="btn small" data-t="show"></button></div>
+         <pre id="rawConfig" class="log hidden"></pre>
+diff --git a/web/style.css b/web/style.css
+index 0d8224b..6eea7b7 100644
+--- a/web/style.css
++++ b/web/style.css
+@@ -323,3 +323,7 @@ input[type=checkbox],input[type=radio]{width:16px;height:16px;padding:0;margin:0
+ .livetbl td.nm{overflow-wrap:anywhere}
+ .livetbl .dl{color:#27ae60}.livetbl .ul{color:#e5484d}
+ @media (max-width:760px){.livedet{grid-template-columns:1fr}}
++.offer{border-color:var(--accent,#3b82f6);margin-bottom:1rem}
++.offer p{margin:0 0 .6rem}
++.howto{margin:.4rem 0;padding-inline-start:1.2rem;line-height:1.7}
++.howto li{margin:.25rem 0}

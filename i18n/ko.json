@@ -477,5 +477,22 @@
  "panel.subAuto": "중계 서버에서 발견됨:",
  "panel.subListen": "구독 전용 리스너 포트 (Cloudflare 프록시 서브도메인용; 비우면 끔)",
  "panel.subCFOnly": "Cloudflare 주소에만 응답",
- "panel.subListenHint": "이 포트는 패널 인증서로 /sub/만 제공합니다. 프록시(주황색) Cloudflare 서브도메인을 이 서버로 지정하고, SSL 모드 Full, Cloudflare가 지원하는 포트를 사용하세요: 443, 2053, 2083, 2087, 2096, 8443. 중계 서버 자체 미러는 그 서버의 SSH 메뉴(옵션 6)에서 설정합니다."
+ "panel.subListenHint": "이 포트는 패널 인증서로 /sub/만 제공합니다. 프록시(주황색) Cloudflare 서브도메인을 이 서버로 지정하고, SSL 모드 Full, Cloudflare가 지원하는 포트를 사용하세요: 443, 2053, 2083, 2087, 2096, 8443. 중계 서버 자체 미러는 그 서버의 SSH 메뉴(옵션 6)에서 설정합니다.",
+ "panel.snapTitle": "새 메인 서버로 이전",
+ "panel.snapHint": "사용자 링크에 필요한 모든 것을 담은 파일 하나: 인바운드, 사용자, 구독 링크, 용량 제한, 폴더, 그리고 어떤 인바운드가 중계 서버를 거치는지. 패널 로그인, 도메인, SSL은 각 서버에 남습니다.",
+ "panel.snapDl": "백업 다운로드",
+ "panel.snapUp": "파일에서 복원",
+ "panel.snapHowT": "새 메인 서버로 이전하는 방법 (단계별)",
+ "panel.snapHow1": "이 패널과 중계 서버를 0.24.0 이상으로 유지하세요. 그러면 중계 서버가 이 백업의 최신 사본을 스스로 보관합니다 (약 1시간마다).",
+ "panel.snapHow2": "새 메인 서버에서: XRay One을 설치하고, SSH 메뉴에서 SSL을 설정하고, 패널을 열어 터널 탭에서 중계 서버를 추가한 뒤 설치 명령을 복사하세요.",
+ "panel.snapHow3": "중계 서버에서: xray-one을 실행하고 1을 선택한 뒤 명령을 붙여넣고 y로 답하세요. 사본을 새 패널에 넘겨줍니다.",
+ "panel.snapHow4": "새 패널 상단에 복원 여부를 묻는 막대가 나타납니다. 복원을 누르세요. 사용자, 링크, 포트가 돌아오고 친구들은 구독만 업데이트하면 됩니다.",
+ "panel.snapHowNote": "중계 서버가 없거나 다시 설치했나요? 여기서 백업 다운로드(또는 SSH 메뉴 11번)를 쓰고 새 패널에서 파일에서 복원(또는 xray-one restore FILE)을 쓰세요. 중계 서버에서 9번(제거)은 사용하지 마세요. 사본과 구독 미러가 삭제됩니다.",
+ "panel.snapOffer": "이전 메인 서버 {from}의 백업이 있습니다 ({n}명, {when}). 이 서버에 복원할까요?",
+ "panel.snapOfferYes": "복원",
+ "panel.snapOfferNo": "무시",
+ "panel.snapDone": "{n}명의 사용자를 복원했습니다.",
+ "panel.snapConfirm": "이 패널의 사용자와 인바운드를 백업으로 바꿀까요? (현재 Xray 설정은 먼저 백업됩니다)",
+ "panel.snapDismiss": "이 백업을 버릴까요? 중계 서버가 다시 제안하지 않습니다.",
+ "panel.snapBad": "XRay One 백업 파일이 아닙니다."
 }

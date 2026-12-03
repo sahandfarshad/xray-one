@@ -344,6 +344,7 @@ func agentPurge(force bool) {
 	for _, d := range append(dirs, agentBaseDir, agentXrayDir) {
 		_ = os.RemoveAll(d)
 	}
+	_ = os.Remove(agentSnapFile)
 	_, _ = run(20*time.Second, "systemctl", "daemon-reload")
 	_, _ = run(20*time.Second, "systemctl", "reset-failed")
 	fmt.Printf("Removed %d services and all tunnel data.\n", len(units))

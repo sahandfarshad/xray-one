@@ -1463,6 +1463,8 @@ type beatResp struct {
 	RCheck   *rcheckSpec     `json:"rcheck,omitempty"`   // check a REALITY target from there (0.8.2+)
 	Carriers *carrierSpec    `json:"carriers,omitempty"` // GRE, FRP, Backhaul, SSH to arm there (0.9.0+)
 	Sni      *sniSpec        `json:"sni,omitempty"`      // anti-sanction entry to run there (0.12.0+)
+	Snap     string          `json:"snap,omitempty"`     // hash of this panel's backup: keep a copy (0.24.0+)
+	WantSnap bool            `json:"wantSnap,omitempty"` // empty panel: hand over the copy of the old one (0.24.0+)
 }
 
 func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
@@ -1628,6 +1630,7 @@ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	a.beatSnap(&resp)
 	writeJSONResp(w, 200, resp)
 }
 

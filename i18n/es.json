@@ -477,5 +477,22 @@
  "panel.subAuto": "Encontradas en servidores intermedios:",
  "panel.subListen": "Puerto solo para suscripciones (para un subdominio con proxy de Cloudflare; vacío = apagado)",
  "panel.subCFOnly": "Responder solo a direcciones de Cloudflare",
- "panel.subListenHint": "Este puerto sirve solo /sub/ con el certificado del panel. Apunta un subdominio de Cloudflare con proxy (naranja) a este servidor, modo SSL Full, y usa un puerto que Cloudflare admite: 443, 2053, 2083, 2087, 2096, 8443. El espejo de un servidor intermedio se configura en su menú SSH (opción 6)."
+ "panel.subListenHint": "Este puerto sirve solo /sub/ con el certificado del panel. Apunta un subdominio de Cloudflare con proxy (naranja) a este servidor, modo SSL Full, y usa un puerto que Cloudflare admite: 443, 2053, 2083, 2087, 2096, 8443. El espejo de un servidor intermedio se configura en su menú SSH (opción 6).",
+ "panel.snapTitle": "Mudarse a un nuevo servidor principal",
+ "panel.snapHint": "Un archivo con todo lo que necesitan los enlaces de los usuarios: inbounds, usuarios, enlaces de suscripción, cuotas, carpetas y qué inbounds pasan por el servidor intermedio. El acceso al panel, el dominio y el SSL se quedan en cada servidor.",
+ "panel.snapDl": "Descargar copia",
+ "panel.snapUp": "Restaurar desde archivo",
+ "panel.snapHowT": "Cómo mudarse a un nuevo servidor principal (paso a paso)",
+ "panel.snapHow1": "Mantén este panel y el servidor intermedio en la versión 0.24.0 o posterior. El servidor intermedio guardará por sí solo una copia reciente (más o menos cada hora).",
+ "panel.snapHow2": "En el nuevo servidor principal: instala XRay One, configura su SSL en el menú SSH, abre el panel, añade el servidor intermedio en la pestaña Túnel y copia su comando de instalación.",
+ "panel.snapHow3": "En el servidor intermedio: ejecuta xray-one, elige 1, pega el comando y responde y. Entregará su copia al nuevo panel.",
+ "panel.snapHow4": "En el nuevo panel, una barra arriba pregunta si restaurar. Pulsa Restaurar. Vuelven los usuarios, enlaces y puertos; tus amigos solo actualizan la suscripción.",
+ "panel.snapHowNote": "¿Sin servidor intermedio o reinstalado? Usa Descargar copia aquí (u opción 11 del menú SSH) y Restaurar desde archivo en el nuevo panel (o xray-one restore FILE). No uses la opción 9 (desinstalar) en el servidor intermedio: borra su copia y el espejo de suscripción.",
+ "panel.snapOffer": "Aquí hay una copia del servidor principal anterior {from} ({n} usuarios, {when}). ¿Restaurarla en este servidor?",
+ "panel.snapOfferYes": "Restaurar",
+ "panel.snapOfferNo": "Descartar",
+ "panel.snapDone": "{n} usuarios restaurados.",
+ "panel.snapConfirm": "¿Reemplazar los usuarios e inbounds de este panel con la copia? (la configuración actual de Xray se guarda antes)",
+ "panel.snapDismiss": "¿Descartar esta copia? El servidor intermedio no la ofrecerá otra vez.",
+ "panel.snapBad": "Este no es un archivo de copia de XRay One."
 }

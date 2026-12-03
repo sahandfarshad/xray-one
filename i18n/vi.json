@@ -477,5 +477,22 @@
  "panel.subAuto": "Tìm thấy trên máy chủ trung gian:",
  "panel.subListen": "Cổng chỉ dành cho đăng ký (cho tên miền phụ qua proxy Cloudflare; trống = tắt)",
  "panel.subCFOnly": "Chỉ trả lời địa chỉ của Cloudflare",
- "panel.subListenHint": "Cổng này chỉ phục vụ /sub/ bằng chứng chỉ của bảng điều khiển. Trỏ một tên miền phụ Cloudflare có proxy (màu cam) về máy chủ này, chế độ SSL Full, dùng cổng Cloudflare hỗ trợ: 443, 2053, 2083, 2087, 2096, 8443. Bản sao trên máy chủ trung gian được đặt trong menu SSH của nó (tùy chọn 6)."
+ "panel.subListenHint": "Cổng này chỉ phục vụ /sub/ bằng chứng chỉ của bảng điều khiển. Trỏ một tên miền phụ Cloudflare có proxy (màu cam) về máy chủ này, chế độ SSL Full, dùng cổng Cloudflare hỗ trợ: 443, 2053, 2083, 2087, 2096, 8443. Bản sao trên máy chủ trung gian được đặt trong menu SSH của nó (tùy chọn 6).",
+ "panel.snapTitle": "Chuyển sang máy chủ chính mới",
+ "panel.snapHint": "Một tệp chứa mọi thứ liên kết của người dùng cần: inbound, người dùng, liên kết đăng ký, hạn mức, thư mục và inbound nào đi qua máy chủ trung gian. Đăng nhập bảng điều khiển, tên miền và SSL ở lại với từng máy chủ.",
+ "panel.snapDl": "Tải bản sao lưu",
+ "panel.snapUp": "Khôi phục từ tệp",
+ "panel.snapHowT": "Cách chuyển sang máy chủ chính mới (từng bước)",
+ "panel.snapHow1": "Giữ bảng điều khiển này và máy chủ trung gian ở phiên bản 0.24.0 trở lên. Máy chủ trung gian sẽ tự giữ một bản sao mới của bản sao lưu này (khoảng mỗi giờ).",
+ "panel.snapHow2": "Trên máy chủ chính mới: cài XRay One, đặt SSL trong menu SSH, mở bảng điều khiển, thêm máy chủ trung gian ở tab Đường hầm và sao chép lệnh cài đặt.",
+ "panel.snapHow3": "Trên máy chủ trung gian: chạy xray-one, chọn 1, dán lệnh và trả lời y. Nó sẽ giao bản sao cho bảng điều khiển mới.",
+ "panel.snapHow4": "Trong bảng điều khiển mới, một thanh ở trên cùng hỏi có khôi phục không. Nhấn Khôi phục. Người dùng, liên kết và cổng trở lại; bạn bè chỉ cần cập nhật đăng ký.",
+ "panel.snapHowNote": "Không có máy chủ trung gian hoặc đã cài lại? Dùng Tải bản sao lưu ở đây (hoặc mục 11 menu SSH) và Khôi phục từ tệp ở bảng điều khiển mới (hoặc xray-one restore FILE). Đừng dùng mục 9 (gỡ cài đặt) trên máy chủ trung gian: nó xóa bản sao và gương đăng ký.",
+ "panel.snapOffer": "Có bản sao lưu của máy chủ chính cũ {from} ({n} người dùng, {when}). Khôi phục trên máy chủ này?",
+ "panel.snapOfferYes": "Khôi phục",
+ "panel.snapOfferNo": "Bỏ qua",
+ "panel.snapDone": "Đã khôi phục {n} người dùng.",
+ "panel.snapConfirm": "Thay người dùng và inbound của bảng điều khiển này bằng bản sao lưu? (cấu hình Xray hiện tại được sao lưu trước)",
+ "panel.snapDismiss": "Bỏ bản sao lưu này? Máy chủ trung gian sẽ không đề nghị lại.",
+ "panel.snapBad": "Đây không phải tệp sao lưu XRay One."
 }

@@ -39,6 +39,10 @@
   </header>
 
   <main>
+    <div id="offerBar" class="card offer hidden">
+      <p id="offerText"></p>
+      <div class="row-between" style="justify-content:flex-start"><button id="offerYes" class="btn" data-t="snapOfferYes"></button> <button id="offerNo" class="btn ghost" data-t="snapOfferNo"></button></div>
+    </div>
     <section id="view-overview" class="view">
       <div class="grid">
         <div class="card stat"><div class="label" data-t="coreStatus"></div><div id="sStatus" class="big">—</div><div id="sService" class="muted"></div></div>
@@ -161,6 +165,20 @@
       <div class="card">
         <h3><span data-t="backups"></span> <span data-qm="qBackups"></span></h3>
         <div id="backupList" class="list"></div>
+      </div>
+      <div class="card">
+        <h3 data-t="snapTitle"></h3>
+        <p class="muted" data-t="snapHint"></p>
+        <div class="row-between" style="justify-content:flex-start"><button id="snapDl" class="btn" type="button" data-t="snapDl"></button> <label class="btn ghost" for="snapFile" data-t="snapUp"></label><input id="snapFile" type="file" accept=".json,application/json" class="hidden"></div>
+        <details class="small-details"><summary data-t="snapHowT"></summary>
+          <ol class="howto">
+            <li data-t="snapHow1"></li>
+            <li data-t="snapHow2"></li>
+            <li data-t="snapHow3"></li>
+            <li data-t="snapHow4"></li>
+          </ol>
+          <p class="muted" data-t="snapHowNote"></p>
+        </details>
       </div>
       <div class="card">
         <div class="row-between"><h3><span data-t="rawConfig"></span> <span data-qm="qRaw"></span></h3><button id="loadRaw" class="btn small" data-t="show"></button></div>

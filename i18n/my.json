@@ -477,5 +477,22 @@
  "panel.subAuto": "အလယ်ဆာဗာများပေါ်တွင် တွေ့ရှိသည်:",
  "panel.subListen": "Subscription သီးသန့် port (Cloudflare proxy subdomain အတွက်; အလွတ် = ပိတ်)",
  "panel.subCFOnly": "Cloudflare လိပ်စာများကိုသာ ဖြေပါ",
- "panel.subListenHint": "ဤ port သည် panel ၏ certificate ဖြင့် /sub/ ကိုသာ ပေးသည်။ Proxy (လိမ္မော်ရောင်) Cloudflare subdomain ကို ဤဆာဗာသို့ ညွှန်ပါ၊ SSL mode Full၊ Cloudflare ပံ့ပိုးသော port ကို သုံးပါ: 443, 2053, 2083, 2087, 2096, 8443။ အလယ်ဆာဗာ၏ ကိုယ်ပိုင် mirror ကို ၎င်း၏ SSH menu (option 6) တွင် သတ်မှတ်သည်။"
+ "panel.subListenHint": "ဤ port သည် panel ၏ certificate ဖြင့် /sub/ ကိုသာ ပေးသည်။ Proxy (လိမ္မော်ရောင်) Cloudflare subdomain ကို ဤဆာဗာသို့ ညွှန်ပါ၊ SSL mode Full၊ Cloudflare ပံ့ပိုးသော port ကို သုံးပါ: 443, 2053, 2083, 2087, 2096, 8443။ အလယ်ဆာဗာ၏ ကိုယ်ပိုင် mirror ကို ၎င်း၏ SSH menu (option 6) တွင် သတ်မှတ်သည်။",
+ "panel.snapTitle": "ပင်မဆာဗာအသစ်သို့ ပြောင်းရွှေ့ခြင်း",
+ "panel.snapHint": "အသုံးပြုသူလင့်ခ်များ လိုအပ်သမျှပါသော ဖိုင်တစ်ခု- inbound များ၊ အသုံးပြုသူများ၊ subscription လင့်ခ်များ၊ ကန့်သတ်ချက်များ၊ ဖိုဒါများ နှင့် မည်သည့် inbound များ အလယ်ဆာဗာမှတဆင့် သွားသည်။ panel login၊ domain နှင့် SSL တို့သည် ဆာဗာတစ်ခုစီတွင် ကျန်ရှိသည်။",
+ "panel.snapDl": "Backup ဒေါင်းလုဒ်",
+ "panel.snapUp": "ဖိုင်မှ ပြန်ယူရန်",
+ "panel.snapHowT": "ပင်မဆာဗာအသစ်သို့ ပြောင်းရွှေ့နည်း (အဆင့်လိုက်)",
+ "panel.snapHow1": "ဤ panel နှင့် အလယ်ဆာဗာကို ဗားရှင်း 0.24.0 သို့မဟုတ် ပိုသစ်တွင် ထားပါ။ ထိုအခါ အလယ်ဆာဗာသည် ဤ backup ၏ နောက်ဆုံးမိတ္တူကို ကိုယ်တိုင် သိမ်းထားသည် (နာရီတိုင်းခန့်)။",
+ "panel.snapHow2": "ပင်မဆာဗာအသစ်တွင်- XRay One ထည့်သွင်းပါ၊ SSH menu မှ SSL သတ်မှတ်ပါ၊ panel ဖွင့်ပါ၊ Tunnel tab တွင် အလယ်ဆာဗာ ထည့်ပြီး install command ကို ကူးယူပါ။",
+ "panel.snapHow3": "အလယ်ဆာဗာတွင်- xray-one ကို run ပါ၊ 1 ကို ရွေးပါ၊ command ကို paste လုပ်ပြီး y ဖြေပါ။ ၎င်းသည် မိတ္တူကို panel အသစ်ထံ ပေးသည်။",
+ "panel.snapHow4": "panel အသစ်၏ အပေါ်တွင် ပြန်ယူမလား မေးသော bar ပေါ်လာမည်။ ပြန်ယူရန် ကိုနှိပ်ပါ။ အသုံးပြုသူများ၊ လင့်ခ်များ နှင့် port များ ပြန်ရောက်လာပြီး သူငယ်ချင်းများသည် subscription ကိုသာ update လုပ်ရန်လိုသည်။",
+ "panel.snapHowNote": "အလယ်ဆာဗာ မရှိ သို့မဟုတ် ပြန်ထည့်သွင်းထားသလား? ဤနေရာတွင် Backup ဒေါင်းလုဒ် (သို့မဟုတ် SSH menu option 11) ကိုသုံးပြီး panel အသစ်တွင် ဖိုင်မှ ပြန်ယူရန် (သို့မဟုတ် xray-one restore FILE) ကိုသုံးပါ။ အလယ်ဆာဗာတွင် option 9 (uninstall) ကို မသုံးပါနှင့်- မိတ္တူနှင့် subscription mirror ကို ဖျက်ပစ်သည်။",
+ "panel.snapOffer": "ယခင်ပင်မဆာဗာ {from} ၏ backup ရှိသည် (အသုံးပြုသူ {n} ဦး၊ {when})။ ဤဆာဗာတွင် ပြန်ယူမလား?",
+ "panel.snapOfferYes": "ပြန်ယူရန်",
+ "panel.snapOfferNo": "ပယ်ရန်",
+ "panel.snapDone": "အသုံးပြုသူ {n} ဦး ပြန်ယူပြီး။",
+ "panel.snapConfirm": "ဤ panel ၏ အသုံးပြုသူများနှင့် inbound များကို backup ဖြင့် အစားထိုးမလား? (လက်ရှိ Xray config ကို အရင် backup လုပ်သည်)",
+ "panel.snapDismiss": "ဤ backup ကို ပယ်မလား? အလယ်ဆာဗာက ထပ်မပေးတော့ပါ။",
+ "panel.snapBad": "ဤဖိုင်သည် XRay One backup ဖိုင် မဟုတ်ပါ။"
 }

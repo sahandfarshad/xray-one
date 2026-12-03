@@ -100,7 +100,46 @@ async function boot() {
   } catch {}
   pollJob();
   loadXray().catch(() => {});
+  checkOffer().catch(() => {});
 }
+
+// ---------- moving to a new main server (snapshot.go) ----------
+async function checkOffer() {
+  const o = await api("GET", "api/snapshot/offer");
+  const bar = $("#offerBar");
+  if (!o) { bar.classList.add("hidden"); return; }
+  const when = o.made ? new Date(o.made * 1000).toLocaleString() : "";
+  $("#offerText").textContent = t("snapOffer").replace("{from}", o.from || "?").replace("{n}", o.clients).replace("{when}", when);
+  bar.classList.remove("hidden");
+}
+async function afterSnapRestore(res) {
+  toast(res && res.warn ? res.warn : t("snapDone").replace("{n}", res ? res.clients : 0));
+  $("#offerBar").classList.add("hidden");
+  await refreshStatus(); refreshInbounds(); if (state.view === "settings") loadSettings();
+}
+$("#offerYes").onclick = guard(async () => {
+  if (!confirm(t("snapConfirm"))) return;
+  await afterSnapRestore(await api("POST", "api/snapshot/restore?offer=1"));
+});
+$("#offerNo").onclick = guard(async () => {
+  if (!confirm(t("snapDismiss"))) return;
+  await api("DELETE", "api/snapshot/offer"); $("#offerBar").classList.add("hidden");
+});
+$("#snapDl").onclick = guard(async () => {
+  const r = await fetch("api/snapshot", { credentials: "same-origin", headers: { "X-XO": "1" } });
+  if (r.status === 401) { showLogin(); return; }
+  if (!r.ok) throw new Error((await r.text()) || r.statusText);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = "xray-one-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
+$("#snapFile").onchange = guard(async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let body; try { body = JSON.parse(await f.text()); } catch { throw new Error(t("snapBad")); }
+  if (!confirm(t("snapConfirm"))) return;
+  await afterSnapRestore(await api("POST", "api/snapshot/restore", body));
+});
 
 async function refreshStatus() { state.status = await api("GET", "api/status"); render(); }
 async function refreshInbounds() {

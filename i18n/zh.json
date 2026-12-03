@@ -477,5 +477,22 @@
  "panel.subAuto": "在中转服务器上发现：",
  "panel.subListen": "仅订阅监听端口（用于 Cloudflare 代理子域名；留空 = 关闭）",
  "panel.subCFOnly": "只响应 Cloudflare 的地址",
- "panel.subListenHint": "此端口只用面板证书提供 /sub/。将开启代理（橙色云）的 Cloudflare 子域名指向此服务器，SSL 模式选 Full，并使用 Cloudflare 支持的端口：443、2053、2083、2087、2096、8443。中转服务器自己的镜像在其 SSH 菜单（选项 6）中设置。"
+ "panel.subListenHint": "此端口只用面板证书提供 /sub/。将开启代理（橙色云）的 Cloudflare 子域名指向此服务器，SSL 模式选 Full，并使用 Cloudflare 支持的端口：443、2053、2083、2087、2096、8443。中转服务器自己的镜像在其 SSH 菜单（选项 6）中设置。",
+ "panel.snapTitle": "迁移到新的主服务器",
+ "panel.snapHint": "一个文件包含用户链接所需的一切：入站、用户、订阅链接、流量和期限、文件夹，以及哪些入站经过中转服务器。面板登录、域名和 SSL 属于各自的服务器，不会迁移。",
+ "panel.snapDl": "下载备份",
+ "panel.snapUp": "从文件恢复",
+ "panel.snapHowT": "如何迁移到新的主服务器（分步说明）",
+ "panel.snapHow1": "让此面板和中转服务器保持 0.24.0 或更新版本。中转服务器会自动保存一份最新备份（约每小时一次）。",
+ "panel.snapHow2": "在新的主服务器上：安装 XRay One，在 SSH 菜单中设置 SSL，打开面板，在隧道页添加中转服务器并复制其安装命令。",
+ "panel.snapHow3": "在中转服务器上：运行 xray-one，选择 1，粘贴命令并回答 y。它会把备份交给新面板。",
+ "panel.snapHow4": "新面板顶部会询问是否恢复。点击“恢复”。用户、链接和端口都会回来，朋友们只需更新订阅。",
+ "panel.snapHowNote": "没有中转服务器或已重装？在这里点“下载备份”（或 SSH 菜单选项 11），然后在新面板点“从文件恢复”（或 xray-one restore FILE）。不要在中转服务器上用选项 9（卸载），它会删除备份和订阅镜像。",
+ "panel.snapOffer": "这里有旧主服务器 {from} 的备份（{n} 个用户，{when}）。要在此服务器上恢复吗？",
+ "panel.snapOfferYes": "恢复",
+ "panel.snapOfferNo": "忽略",
+ "panel.snapDone": "已恢复 {n} 个用户。",
+ "panel.snapConfirm": "用备份替换此面板的用户和入站吗？（会先备份当前 Xray 配置）",
+ "panel.snapDismiss": "放弃此备份？中转服务器不会再次提供。",
+ "panel.snapBad": "这不是 XRay One 备份文件。"
 }
