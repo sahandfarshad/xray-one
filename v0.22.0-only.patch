@@ -1,0 +1,345 @@
+diff --git a/carriers.go b/carriers.go
+index d84563b..c29f8d2 100644
+--- a/carriers.go
++++ b/carriers.go
+@@ -241,8 +241,7 @@ func (a *App) carrierJoin(j *joinInfo, s TunnelServer, set TunnelSettings) bool
+ // public address, so Xray allows it without TLS).
+ func carrierOutbound(j joinInfo, tag string) []any {
+ 	return []any{om("tag", tag, "protocol", "vless",
+-		"settings", om("vnext", []any{om("address", j.CAddr, "port", j.CPort,
+-			"users", []any{om("id", j.UUID, "encryption", "none")})}),
++		"settings", vlessTo(j.CAddr, j.CPort, om("id", j.UUID, "encryption", "none")),
+ 		"streamSettings", om("network", "raw", "security", "none"))}
+ }
+ 
+@@ -820,3 +819,14 @@ func (a *App) handleCarrierSettings(w http.ResponseWriter, r *http.Request) {
+ 	pokeCarriers()
+ 	writeJSONResp(w, 200, map[string]bool{"ok": true})
+ }
++
++// vlessTo: VLESS outbound settings in the flat form (address, port and the
++// user's fields side by side). Xray 25.9 and later read it, and Xray after
++// 26.11.9 no longer reads the old nested "vnext" form.
++func vlessTo(addr string, port int, user *OMap) *OMap {
++	s := om("address", addr, "port", port)
++	for _, k := range user.keys {
++		s.Set(k, user.vals[k])
++	}
++	return s
++}
+diff --git a/main.go b/main.go
+index a11d517..e7c548e 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.21.2"
++var version = "0.22.0"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/presets.go b/presets.go
+index e021081..b06d483 100644
+--- a/presets.go
++++ b/presets.go
+@@ -68,13 +68,9 @@ var presets = []Preset{
+ 	enc(pr("vless-tcp-enc", "VLESS · TCP · Encryption (ML-KEM, Vision)", "plain", "vless", "tcp", "none", "post-quantum, no domain")),
+ 	enc(pr("vless-xhttp-enc", "VLESS · XHTTP · Encryption (ML-KEM)", "plain", "vless", "xhttp", "none", "post-quantum, relay / CDN")),
+ 	enc(pr("vless-ws-enc", "VLESS · WebSocket · Encryption (ML-KEM)", "plain", "vless", "ws", "none", "post-quantum, relay / CDN")),
+-	pr("vless-tcp", "VLESS · TCP", "plain", "vless", "tcp", "none", ""),
+-	hdr(pr("vless-tcp-http", "VLESS · TCP · HTTP header", "plain", "vless", "tcp", "none", "obfs"), "http"),
+-	pr("vless-ws", "VLESS · WebSocket", "plain", "vless", "ws", "none", "relay / CDN over HTTP"),
+-	pr("vless-grpc", "VLESS · gRPC", "plain", "vless", "grpc", "none", ""),
+-	pr("vless-xhttp", "VLESS · XHTTP", "plain", "vless", "xhttp", "none", "relay / CDN over HTTP"),
+-	pr("vless-httpupgrade", "VLESS · HTTPUpgrade", "plain", "vless", "httpupgrade", "none", "relay / CDN over HTTP"),
+-	pr("vless-kcp", "VLESS · mKCP", "plain", "vless", "kcp", "none", "UDP"),
++	enc(pr("vless-kcp-enc", "VLESS · mKCP · Encryption (ML-KEM)", "plain", "vless", "kcp", "none", "UDP, post-quantum")),
++	// VLESS and Trojan with no TLS, REALITY or Encryption are left out: Xray
++	// clients refuse to dial them at a public address (Xray 26.x).
+ 	pr("vmess-tcp", "VMess · TCP", "plain", "vmess", "tcp", "none", ""),
+ 	hdr(pr("vmess-tcp-http", "VMess · TCP · HTTP header", "plain", "vmess", "tcp", "none", "obfs"), "http"),
+ 	pr("vmess-ws", "VMess · WebSocket", "plain", "vmess", "ws", "none", "relay / CDN over HTTP"),
+@@ -82,8 +78,6 @@ var presets = []Preset{
+ 	pr("vmess-xhttp", "VMess · XHTTP", "plain", "vmess", "xhttp", "none", "relay / CDN over HTTP"),
+ 	pr("vmess-httpupgrade", "VMess · HTTPUpgrade", "plain", "vmess", "httpupgrade", "none", "relay / CDN over HTTP"),
+ 	pr("vmess-kcp", "VMess · mKCP", "plain", "vmess", "kcp", "none", "UDP"),
+-	pr("trojan-tcp", "Trojan · TCP (no TLS)", "plain", "trojan", "tcp", "none", ""),
+-	pr("trojan-ws", "Trojan · WebSocket (no TLS)", "plain", "trojan", "ws", "none", "relay / CDN over HTTP"),
+ 
+ 	// Shadowsocks
+ 	ssPreset("ss-2022", "Shadowsocks 2022 · AES-128", "2022-blake3-aes-128-gcm", "recommended"),
+@@ -129,12 +123,16 @@ func (a *App) handlePresets(w http.ResponseWriter, r *http.Request) {
+ 			if n == "raw" {
+ 				n = "tcp"
+ 			}
+-			have[presetKey(asStr(ib.Get("protocol")), n, s, pathStr(ib, "settings", "method"), tcpHeader(ib))] = inboundID(ib, i)
++			method := pathStr(ib, "settings", "method")
++			if d := pathStr(ib, "settings", "decryption"); d != "" && d != "none" {
++				method = "enc"
++			}
++			have[presetKey(asStr(ib.Get("protocol")), n, s, method, tcpHeader(ib))] = inboundID(ib, i)
+ 		}
+ 	}
+ 	out := []row{}
+ 	for _, p := range presets {
+-		out = append(out, row{p, p.Security != "tls" || cert != nil, have[presetKey(p.Protocol, p.Network, p.Security, p.Method, p.HeaderType)]})
++		out = append(out, row{p, p.Security != "tls" || cert != nil, have[presetKey(p.Protocol, p.Network, p.Security, orDefault(p.Method, encMark(p)), p.HeaderType)]})
+ 	}
+ 	domain := ""
+ 	if cert != nil {
+@@ -304,3 +302,10 @@ func tcpHeader(ib *OMap) string {
+ 	}
+ 	return ""
+ }
++
++func encMark(p Preset) string {
++	if p.VlessEnc != "" {
++		return "enc"
++	}
++	return ""
++}
+diff --git a/rename.go b/rename.go
+new file mode 100644
+index 0000000..79da2f5
+--- /dev/null
++++ b/rename.go
+@@ -0,0 +1,128 @@
++package main
++
++// Renaming a client: the name is the Xray "email" on every inbound, the key
++// of its limits and traffic, and the title of its subscription. The
++// subscription link (its token) stays the same.
++
++import (
++	"encoding/json"
++	"errors"
++	"net/http"
++	"strings"
++)
++
++// POST /api/users/rename {from, to}
++func (a *App) handleRenameUser(w http.ResponseWriter, r *http.Request) {
++	var req struct {
++		From string `json:"from"`
++		To   string `json:"to"`
++	}
++	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
++		fail(w, 400, err)
++		return
++	}
++	from, to := req.From, strings.TrimSpace(req.To)
++	if from == to {
++		writeJSONResp(w, 200, map[string]bool{"ok": true})
++		return
++	}
++	if !reEmail.MatchString(to) || isTunnelEmail(to) || isTunnelEmail(from) {
++		fail(w, 400, errors.New("name may use letters, digits and . _ @ + - only"))
++		return
++	}
++	if err := a.renameClient(from, to); err != nil {
++		fail(w, 400, err)
++		return
++	}
++	writeJSONResp(w, 200, map[string]bool{"ok": true})
++}
++
++func (a *App) renameClient(from, to string) error {
++	a.store.mu.Lock()
++	_, had := a.store.Clients[from]
++	_, taken := a.store.Clients[to]
++	a.store.mu.Unlock()
++	root, _, err := a.cfg.Load()
++	if err != nil {
++		return err
++	}
++	if taken || emailInUse(root, to) {
++		return errors.New("a client with this name already exists")
++	}
++	if !had && !emailInUse(root, from) {
++		return errors.New("client not found")
++	}
++	// traffic counted under the old name until now goes to the client first
++	if core := DetectCore(); core.APIAddr != "" {
++		if st, err := statsQuery(core, core.APIAddr); err == nil {
++			for email, v := range st {
++				if v[0] != 0 || v[1] != 0 {
++					email = a.store.Alias(email)
++					a.store.Update(email, func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
++				}
++			}
++		}
++	}
++	a.store.SetAlias(from, to) // a late counter for the old name still lands here
++	err = a.cfg.Mutate(func(root *OMap) error {
++		for _, v := range asArr(root.Get("inbounds")) {
++			for _, c := range clientsOf(asMap(v)) {
++				if cm := asMap(c); cm != nil && asStr(cm.Get("email")) == from {
++					cm.Set("email", to)
++				}
++			}
++		}
++		return nil
++	})
++	if err != nil {
++		a.store.SetAlias(from, "")
++		return err
++	}
++	a.store.mu.Lock()
++	defer a.store.mu.Unlock()
++	m := a.store.Clients[from]
++	if m == nil {
++		m = &ClientMeta{SubToken: randHex(16)}
++	}
++	delete(a.store.Clients, from)
++	m.Email = to
++	for id, raw := range m.Saved { // a disabled client's entries wait here
++		v, err := ParseOrdered(raw)
++		if cm := asMap(v); err == nil && cm != nil {
++			cm.Set("email", to)
++			if b, err := json.Marshal(cm); err == nil {
++				m.Saved[id] = b
++			}
++		}
++	}
++	a.store.Clients[to] = m
++	return a.store.saveLocked()
++}
++
++// Alias maps a client's old name to its new one (in memory only).
++func (s *Store) Alias(email string) string {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if n, ok := s.renamed[email]; ok {
++		return n
++	}
++	return email
++}
++
++func (s *Store) SetAlias(from, to string) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.renamed == nil {
++		s.renamed = map[string]string{}
++	}
++	if to == "" {
++		delete(s.renamed, from)
++		return
++	}
++	for k, v := range s.renamed { // a → b, then b → c: a goes to c
++		if v == from {
++			s.renamed[k] = to
++		}
++	}
++	s.renamed[from] = to
++}
+diff --git a/state.go b/state.go
+index 97b6fbb..d0337e9 100644
+--- a/state.go
++++ b/state.go
+@@ -64,6 +64,7 @@ type Store struct {
+ 	InFolders  []Folder          `json:"inFolders,omitempty"`
+ 	ClFolders  []Folder          `json:"clFolders,omitempty"`
+ 	InFolderOf map[string]string `json:"inFolderOf,omitempty"` // inbound id -> folder id
++	renamed    map[string]string // old client name -> new (rename.go)
+ }
+ 
+ type Relay struct {
+diff --git a/tunnel.go b/tunnel.go
+index 119239e..f9efc35 100644
+--- a/tunnel.go
++++ b/tunnel.go
+@@ -839,8 +839,7 @@ func mainOutbound(j joinInfo) *OMap {
+ 			"realitySettings", om("serverName", j.RSNI, "fingerprint", "chrome", "publicKey", j.RPub, "shortId", j.RSID))
+ 	}
+ 	return om("tag", "main", "protocol", "vless",
+-		"settings", om("vnext", []any{om("address", j.Domain, "port", port,
+-			"users", []any{user})}),
++		"settings", vlessTo(j.Domain, port, user),
+ 		"streamSettings", stream)
+ }
+ 
+diff --git a/udpmethods.go b/udpmethods.go
+index 5793bed..99bf0f6 100644
+--- a/udpmethods.go
++++ b/udpmethods.go
+@@ -513,8 +513,7 @@ func (a *App) udpJoin(j *joinInfo, s TunnelServer, set TunnelSettings, test bool
+ // drOutbound: the direct method, VLESS Encryption over plain TCP.
+ func drOutbound(j joinInfo, tag string) []any {
+ 	return []any{om("tag", tag, "protocol", "vless",
+-		"settings", om("vnext", []any{om("address", j.UHost, "port", j.DPort,
+-			"users", []any{om("id", j.UUID, "encryption", j.KEnc)})}),
++		"settings", vlessTo(j.UHost, j.DPort, om("id", j.UUID, "encryption", j.KEnc)),
+ 		"streamSettings", om("network", "raw", "security", "none"))}
+ }
+ 
+@@ -525,13 +524,13 @@ func udpOutbounds(j joinInfo, tag string) []any {
+ 	if j.Method == tunnelMethodKCP {
+ 		user.Set("encryption", j.KEnc)
+ 		return []any{om("tag", tag, "protocol", "vless",
+-			"settings", om("vnext", []any{om("address", j.UHost, "port", j.KPort, "users", []any{user})}),
++			"settings", vlessTo(j.UHost, j.KPort, user),
+ 			"streamSettings", kcpStream(j.KSeed))}
+ 	}
+ 	carrier := wgCarrierPrefix + tag
+ 	return []any{
+ 		om("tag", tag, "protocol", "vless",
+-			"settings", om("vnext", []any{om("address", wgVirt, "port", j.WVPort, "users", []any{user})}),
++			"settings", vlessTo(wgVirt, j.WVPort, user),
+ 			"streamSettings", om("network", "raw", "security", "none", "sockopt", om("dialerProxy", carrier))),
+ 		om("tag", carrier, "protocol", "wireguard",
+ 			"settings", om("secretKey", j.WKey, "address", []any{j.WAddr + "/32"},
+diff --git a/web.go b/web.go
+index cec53d4..d5f0d0e 100644
+--- a/web.go
++++ b/web.go
+@@ -171,6 +171,7 @@ func (a *App) Routes() http.Handler {
+ 	mux.HandleFunc("GET /api/users", a.api(a.handleUsers))
+ 	mux.HandleFunc("POST /api/users", a.api(a.handleAddUser))
+ 	mux.HandleFunc("POST /api/users/edit", a.api(a.handleEditUser))
++	mux.HandleFunc("POST /api/users/rename", a.api(a.handleRenameUser))
+ 	mux.HandleFunc("DELETE /api/users", a.api(a.handleDelUser))
+ 	mux.HandleFunc("POST /api/folders", a.api(a.handleFolderAdd))
+ 	mux.HandleFunc("POST /api/folders/rename", a.api(a.handleFolderRename))
+@@ -803,7 +804,7 @@ func (a *App) Enforce() {
+ 						if v[0] == 0 && v[1] == 0 {
+ 							continue
+ 						}
+-						a.store.Update(email, func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
++						a.store.Update(a.store.Alias(email), func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
+ 					}
+ 				}
+ 			}
+diff --git a/web/app.js b/web/app.js
+index 6ca6a4d..0f55c67 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -807,7 +807,7 @@ function openUser(u) {
+   }).join("") + (loose.length ? `<div class="pgrid">${loose.map(ibBox).join("")}</div>` : "");
+   openModal(`<h3>${isNew ? t("addUser") : esc(u.email)}</h3>
+   <form id="usForm" class="form">
+-    ${isNew ? `<label>${t("name")}<input name="email" required pattern="[A-Za-z0-9._@+\\-]{1,64}" placeholder="ali"></label>` : ""}
++    <label>${t("name")}<input name="email" required pattern="[A-Za-z0-9._@+\\-]{1,64}" ${isNew ? 'placeholder="ali"' : `value="${esc(u.email)}"`}></label>
+     <label>${t("folder")}<select name="folder">${folderOpts(userData.clFolders, u ? u.folder || "" : "")}</select></label>
+     <label>${isNew ? t("expiryDays") : t("setExpiry")}<input name="expiryDays" type="number" min="0" step="1" ${isNew ? 'value="30"' : `placeholder="${t("expiryDays")}"`}></label>
+     <label>${isNew ? t("limitGB") : t("setLimit")}<input name="limitGB" type="number" min="0" step="0.5" ${isNew ? 'value="0"' : `placeholder="${t("limitGB")}"`}></label>
+@@ -825,14 +825,16 @@ function openUser(u) {
+     const inbounds = [...$("#usIbs").querySelectorAll("input[data-ib]:checked")].map((x) => x.dataset.ib);
+     const follow = [...$("#usIbs").querySelectorAll("input[data-follow]:checked")].map((x) => x.dataset.follow);
+     if (isNew) return { email: d.email.trim(), expiryDays: +d.expiryDays, limitGB: +d.limitGB, inbounds, follow, folder: d.folder || "" };
+-    const body = { email: u.email, inbounds, follow, folder: d.folder || "", setInbounds: true, enable: !!u.disabled, ...extra };
++    const body = { email: (d.email || "").trim() || u.email, inbounds, follow, folder: d.folder || "", setInbounds: true, enable: !!u.disabled, ...extra };
+     if (d.expiryDays !== "") { body.setExpiry = true; body.expiryDays = +d.expiryDays; }
+     if (d.limitGB !== "") { body.setLimit = true; body.limitGB = +d.limitGB; }
+     return body;
+   };
+   const go = async (extra) => {
+     try {
+-      await api("POST", isNew ? "api/users" : "api/users/edit", collect(extra));
++      const body = collect(extra);
++      if (!isNew && body.email !== u.email) { await api("POST", "api/users/rename", { from: u.email, to: body.email }); u.email = body.email; }
++      await api("POST", isNew ? "api/users" : "api/users/edit", body);
+       closeModal(); toast(t("saved")); loadUsers(); refreshInbounds();
+     } catch (e) { $("#usErr").textContent = e.message; }
+   };

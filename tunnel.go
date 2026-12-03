@@ -839,8 +839,7 @@ func mainOutbound(j joinInfo) *OMap {
 			"realitySettings", om("serverName", j.RSNI, "fingerprint", "chrome", "publicKey", j.RPub, "shortId", j.RSID))
 	}
 	return om("tag", "main", "protocol", "vless",
-		"settings", om("vnext", []any{om("address", j.Domain, "port", port,
-			"users", []any{user})}),
+		"settings", vlessTo(j.Domain, port, user),
 		"streamSettings", stream)
 }
 

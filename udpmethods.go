@@ -513,8 +513,7 @@ func (a *App) udpJoin(j *joinInfo, s TunnelServer, set TunnelSettings, test bool
 // drOutbound: the direct method, VLESS Encryption over plain TCP.
 func drOutbound(j joinInfo, tag string) []any {
 	return []any{om("tag", tag, "protocol", "vless",
-		"settings", om("vnext", []any{om("address", j.UHost, "port", j.DPort,
-			"users", []any{om("id", j.UUID, "encryption", j.KEnc)})}),
+		"settings", vlessTo(j.UHost, j.DPort, om("id", j.UUID, "encryption", j.KEnc)),
 		"streamSettings", om("network", "raw", "security", "none"))}
 }
 
@@ -525,13 +524,13 @@ func udpOutbounds(j joinInfo, tag string) []any {
 	if j.Method == tunnelMethodKCP {
 		user.Set("encryption", j.KEnc)
 		return []any{om("tag", tag, "protocol", "vless",
-			"settings", om("vnext", []any{om("address", j.UHost, "port", j.KPort, "users", []any{user})}),
+			"settings", vlessTo(j.UHost, j.KPort, user),
 			"streamSettings", kcpStream(j.KSeed))}
 	}
 	carrier := wgCarrierPrefix + tag
 	return []any{
 		om("tag", tag, "protocol", "vless",
-			"settings", om("vnext", []any{om("address", wgVirt, "port", j.WVPort, "users", []any{user})}),
+			"settings", vlessTo(wgVirt, j.WVPort, user),
 			"streamSettings", om("network", "raw", "security", "none", "sockopt", om("dialerProxy", carrier))),
 		om("tag", carrier, "protocol", "wireguard",
 			"settings", om("secretKey", j.WKey, "address", []any{j.WAddr + "/32"},

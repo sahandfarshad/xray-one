@@ -64,6 +64,7 @@ type Store struct {
 	InFolders  []Folder          `json:"inFolders,omitempty"`
 	ClFolders  []Folder          `json:"clFolders,omitempty"`
 	InFolderOf map[string]string `json:"inFolderOf,omitempty"` // inbound id -> folder id
+	renamed    map[string]string // old client name -> new (rename.go)
 }
 
 type Relay struct {

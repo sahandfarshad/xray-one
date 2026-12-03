@@ -68,13 +68,9 @@ var presets = []Preset{
 	enc(pr("vless-tcp-enc", "VLESS · TCP · Encryption (ML-KEM, Vision)", "plain", "vless", "tcp", "none", "post-quantum, no domain")),
 	enc(pr("vless-xhttp-enc", "VLESS · XHTTP · Encryption (ML-KEM)", "plain", "vless", "xhttp", "none", "post-quantum, relay / CDN")),
 	enc(pr("vless-ws-enc", "VLESS · WebSocket · Encryption (ML-KEM)", "plain", "vless", "ws", "none", "post-quantum, relay / CDN")),
-	pr("vless-tcp", "VLESS · TCP", "plain", "vless", "tcp", "none", ""),
-	hdr(pr("vless-tcp-http", "VLESS · TCP · HTTP header", "plain", "vless", "tcp", "none", "obfs"), "http"),
-	pr("vless-ws", "VLESS · WebSocket", "plain", "vless", "ws", "none", "relay / CDN over HTTP"),
-	pr("vless-grpc", "VLESS · gRPC", "plain", "vless", "grpc", "none", ""),
-	pr("vless-xhttp", "VLESS · XHTTP", "plain", "vless", "xhttp", "none", "relay / CDN over HTTP"),
-	pr("vless-httpupgrade", "VLESS · HTTPUpgrade", "plain", "vless", "httpupgrade", "none", "relay / CDN over HTTP"),
-	pr("vless-kcp", "VLESS · mKCP", "plain", "vless", "kcp", "none", "UDP"),
+	enc(pr("vless-kcp-enc", "VLESS · mKCP · Encryption (ML-KEM)", "plain", "vless", "kcp", "none", "UDP, post-quantum")),
+	// VLESS and Trojan with no TLS, REALITY or Encryption are left out: Xray
+	// clients refuse to dial them at a public address (Xray 26.x).
 	pr("vmess-tcp", "VMess · TCP", "plain", "vmess", "tcp", "none", ""),
 	hdr(pr("vmess-tcp-http", "VMess · TCP · HTTP header", "plain", "vmess", "tcp", "none", "obfs"), "http"),
 	pr("vmess-ws", "VMess · WebSocket", "plain", "vmess", "ws", "none", "relay / CDN over HTTP"),
@@ -82,8 +78,6 @@ var presets = []Preset{
 	pr("vmess-xhttp", "VMess · XHTTP", "plain", "vmess", "xhttp", "none", "relay / CDN over HTTP"),
 	pr("vmess-httpupgrade", "VMess · HTTPUpgrade", "plain", "vmess", "httpupgrade", "none", "relay / CDN over HTTP"),
 	pr("vmess-kcp", "VMess · mKCP", "plain", "vmess", "kcp", "none", "UDP"),
-	pr("trojan-tcp", "Trojan · TCP (no TLS)", "plain", "trojan", "tcp", "none", ""),
-	pr("trojan-ws", "Trojan · WebSocket (no TLS)", "plain", "trojan", "ws", "none", "relay / CDN over HTTP"),
 
 	// Shadowsocks
 	ssPreset("ss-2022", "Shadowsocks 2022 · AES-128", "2022-blake3-aes-128-gcm", "recommended"),
@@ -129,12 +123,16 @@ func (a *App) handlePresets(w http.ResponseWriter, r *http.Request) {
 			if n == "raw" {
 				n = "tcp"
 			}
-			have[presetKey(asStr(ib.Get("protocol")), n, s, pathStr(ib, "settings", "method"), tcpHeader(ib))] = inboundID(ib, i)
+			method := pathStr(ib, "settings", "method")
+			if d := pathStr(ib, "settings", "decryption"); d != "" && d != "none" {
+				method = "enc"
+			}
+			have[presetKey(asStr(ib.Get("protocol")), n, s, method, tcpHeader(ib))] = inboundID(ib, i)
 		}
 	}
 	out := []row{}
 	for _, p := range presets {
-		out = append(out, row{p, p.Security != "tls" || cert != nil, have[presetKey(p.Protocol, p.Network, p.Security, p.Method, p.HeaderType)]})
+		out = append(out, row{p, p.Security != "tls" || cert != nil, have[presetKey(p.Protocol, p.Network, p.Security, orDefault(p.Method, encMark(p)), p.HeaderType)]})
 	}
 	domain := ""
 	if cert != nil {
@@ -301,6 +299,13 @@ func tcpHeader(ib *OMap) string {
 	}
 	if pathStr(t, "header", "type") == "http" {
 		return "http"
+	}
+	return ""
+}
+
+func encMark(p Preset) string {
+	if p.VlessEnc != "" {
+		return "enc"
 	}
 	return ""
 }

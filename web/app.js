@@ -807,7 +807,7 @@ function openUser(u) {
   }).join("") + (loose.length ? `<div class="pgrid">${loose.map(ibBox).join("")}</div>` : "");
   openModal(`<h3>${isNew ? t("addUser") : esc(u.email)}</h3>
   <form id="usForm" class="form">
-    ${isNew ? `<label>${t("name")}<input name="email" required pattern="[A-Za-z0-9._@+\\-]{1,64}" placeholder="ali"></label>` : ""}
+    <label>${t("name")}<input name="email" required pattern="[A-Za-z0-9._@+\\-]{1,64}" ${isNew ? 'placeholder="ali"' : `value="${esc(u.email)}"`}></label>
     <label>${t("folder")}<select name="folder">${folderOpts(userData.clFolders, u ? u.folder || "" : "")}</select></label>
     <label>${isNew ? t("expiryDays") : t("setExpiry")}<input name="expiryDays" type="number" min="0" step="1" ${isNew ? 'value="30"' : `placeholder="${t("expiryDays")}"`}></label>
     <label>${isNew ? t("limitGB") : t("setLimit")}<input name="limitGB" type="number" min="0" step="0.5" ${isNew ? 'value="0"' : `placeholder="${t("limitGB")}"`}></label>
@@ -825,14 +825,16 @@ function openUser(u) {
     const inbounds = [...$("#usIbs").querySelectorAll("input[data-ib]:checked")].map((x) => x.dataset.ib);
     const follow = [...$("#usIbs").querySelectorAll("input[data-follow]:checked")].map((x) => x.dataset.follow);
     if (isNew) return { email: d.email.trim(), expiryDays: +d.expiryDays, limitGB: +d.limitGB, inbounds, follow, folder: d.folder || "" };
-    const body = { email: u.email, inbounds, follow, folder: d.folder || "", setInbounds: true, enable: !!u.disabled, ...extra };
+    const body = { email: (d.email || "").trim() || u.email, inbounds, follow, folder: d.folder || "", setInbounds: true, enable: !!u.disabled, ...extra };
     if (d.expiryDays !== "") { body.setExpiry = true; body.expiryDays = +d.expiryDays; }
     if (d.limitGB !== "") { body.setLimit = true; body.limitGB = +d.limitGB; }
     return body;
   };
   const go = async (extra) => {
     try {
-      await api("POST", isNew ? "api/users" : "api/users/edit", collect(extra));
+      const body = collect(extra);
+      if (!isNew && body.email !== u.email) { await api("POST", "api/users/rename", { from: u.email, to: body.email }); u.email = body.email; }
+      await api("POST", isNew ? "api/users" : "api/users/edit", body);
       closeModal(); toast(t("saved")); loadUsers(); refreshInbounds();
     } catch (e) { $("#usErr").textContent = e.message; }
   };

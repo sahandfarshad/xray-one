@@ -171,6 +171,7 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("GET /api/users", a.api(a.handleUsers))
 	mux.HandleFunc("POST /api/users", a.api(a.handleAddUser))
 	mux.HandleFunc("POST /api/users/edit", a.api(a.handleEditUser))
+	mux.HandleFunc("POST /api/users/rename", a.api(a.handleRenameUser))
 	mux.HandleFunc("DELETE /api/users", a.api(a.handleDelUser))
 	mux.HandleFunc("POST /api/folders", a.api(a.handleFolderAdd))
 	mux.HandleFunc("POST /api/folders/rename", a.api(a.handleFolderRename))
@@ -803,7 +804,7 @@ func (a *App) Enforce() {
 						if v[0] == 0 && v[1] == 0 {
 							continue
 						}
-						a.store.Update(email, func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
+						a.store.Update(a.store.Alias(email), func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
 					}
 				}
 			}

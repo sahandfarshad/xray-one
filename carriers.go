@@ -241,8 +241,7 @@ func (a *App) carrierJoin(j *joinInfo, s TunnelServer, set TunnelSettings) bool 
 // public address, so Xray allows it without TLS).
 func carrierOutbound(j joinInfo, tag string) []any {
 	return []any{om("tag", tag, "protocol", "vless",
-		"settings", om("vnext", []any{om("address", j.CAddr, "port", j.CPort,
-			"users", []any{om("id", j.UUID, "encryption", "none")})}),
+		"settings", vlessTo(j.CAddr, j.CPort, om("id", j.UUID, "encryption", "none")),
 		"streamSettings", om("network", "raw", "security", "none"))}
 }
 
@@ -819,4 +818,15 @@ func (a *App) handleCarrierSettings(w http.ResponseWriter, r *http.Request) {
 	hub.PokeAll(ids)
 	pokeCarriers()
 	writeJSONResp(w, 200, map[string]bool{"ok": true})
+}
+
+// vlessTo: VLESS outbound settings in the flat form (address, port and the
+// user's fields side by side). Xray 25.9 and later read it, and Xray after
+// 26.11.9 no longer reads the old nested "vnext" form.
+func vlessTo(addr string, port int, user *OMap) *OMap {
+	s := om("address", addr, "port", port)
+	for _, k := range user.keys {
+		s.Set(k, user.vals[k])
+	}
+	return s
 }
