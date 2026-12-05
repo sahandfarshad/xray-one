@@ -500,6 +500,8 @@
  "panel.warpOn": "이 사이트들을 WARP로 보내기",
  "panel.warpDoms": "사이트 (한 줄에 하나; 이름은 하위 도메인 포함; geosite: 도 가능)",
  "panel.warpAcct": "WARP 계정 준비됨, 주소 {addr}",
- "panel.warpRenew": "새 WARP 계정",
- "panel.warpRenewQ": "새 WARP 계정을 만들어 현재 계정을 바꿀까요?"
+ "panel.warpRenew": "IP 변경",
+ "panel.warpRenewQ": "새 WARP 계정을 만들까요? 출구 IP가 바뀝니다.",
+ "panel.warpIns": "전부 WARP로 보내는 인바운드",
+ "panel.warpLic": "WARP+ 키 (선택)"
 }

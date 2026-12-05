@@ -500,6 +500,8 @@
  "panel.warpOn": "让这些网站走 WARP",
  "panel.warpDoms": "网站（每行一个；名称包含其子域名；也支持 geosite:）",
  "panel.warpAcct": "WARP 账户已就绪，地址 {addr}",
- "panel.warpRenew": "新建 WARP 账户",
- "panel.warpRenewQ": "新建一个 WARP 账户并替换当前账户？"
+ "panel.warpRenew": "更换 IP",
+ "panel.warpRenewQ": "新建 WARP 账户？出口 IP 会改变。",
+ "panel.warpIns": "整个走 WARP 的入站",
+ "panel.warpLic": "WARP+ 密钥（可选）"
 }

@@ -15,7 +15,7 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
 ## v0.25.0
-- WARP exit for chosen sites (Settings → "WARP exit for chosen sites"): sites in the list (openai.com, gemini.google.com, geosite:openai, …) leave the main server through Cloudflare WARP, for services that refuse the server's address. A free WARP account is registered on the first save and kept in state.json; "New WARP account" replaces it. Xray gets a `wireguard` outbound `xo-warp` and a rule `xo-warp` placed after XRay One's tunnel rules and before your own rules.
+- WARP exit (Settings): tick inbounds that go wholly through WARP (pick that inbound in your app when you want WARP), optional WARP+ key, and "Change IP" for a new account. Sites in the list (openai.com, gemini.google.com, geosite:openai, …) leave the main server through Cloudflare WARP, for services that refuse the server's address. A free WARP account is registered on the first save and kept in state.json; "New WARP account" replaces it. Xray gets a `wireguard` outbound `xo-warp` and a rule `xo-warp` placed after XRay One's tunnel rules and before your own rules.
 - خروجی WARP برای سایت‌های انتخابی (تنظیمات): سایت‌های فهرست از Cloudflare WARP خارج می‌شوند. حساب رایگان WARP با اولین ذخیره ساخته می‌شود.
 
 ## v0.24.1

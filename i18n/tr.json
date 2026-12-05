@@ -500,6 +500,8 @@
  "panel.warpOn": "Bu siteleri WARP üzerinden gönder",
  "panel.warpDoms": "Siteler (her satıra bir tane; ad alt alan adlarını da kapsar; geosite: de çalışır)",
  "panel.warpAcct": "WARP hesabı hazır, adres {addr}",
- "panel.warpRenew": "Yeni WARP hesabı",
- "panel.warpRenewQ": "Yeni bir WARP hesabı oluşturulup mevcut hesabın yerine geçsin mi?"
+ "panel.warpRenew": "IP değiştir",
+ "panel.warpRenewQ": "Yeni WARP hesabı oluşturulsun mu? Çıkış IP'si değişir.",
+ "panel.warpIns": "Tamamen WARP üzerinden giden girişler",
+ "panel.warpLic": "WARP+ anahtarı (isteğe bağlı)"
 }

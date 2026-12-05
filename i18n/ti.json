@@ -500,6 +500,8 @@
  "panel.warpOn": "እዞም መርበብ ብWARP ስደድ",
  "panel.warpDoms": "መርበብ (ኣብ ነፍሲ ወከፍ መስመር ሓደ፤ ስም ንኡስ ዶሜይናቱ ውን የጠቓልል፤ geosite: ውን ይሰርሕ)",
  "panel.warpAcct": "ሕሳብ WARP ድሉው እዩ፣ ኣድራሻ {addr}",
- "panel.warpRenew": "ሓድሽ ሕሳብ WARP",
- "panel.warpRenewQ": "ሓድሽ ሕሳብ WARP ተፈጢሩ ነቲ ሕጂ ዘሎ ይተክኦ?"
+ "panel.warpRenew": "IP ቀይር",
+ "panel.warpRenewQ": "ሓድሽ ሕሳብ WARP ይፈጠር? IP መውጽኢ ክቕየር እዩ።",
+ "panel.warpIns": "ብምሉኡ ብWARP ዝኸዱ ኣታዊታት",
+ "panel.warpLic": "መፍትሕ WARP+ (ኣማራጺ)"
 }

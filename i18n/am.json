@@ -500,6 +500,8 @@
  "panel.warpOn": "እነዚህን ጣቢያዎች በWARP ላክ",
  "panel.warpDoms": "ጣቢያዎች (በእያንዳንዱ መስመር አንድ፤ ስሙ ንዑስ ጎራዎቹንም ያካትታል፤ geosite: ደግሞ ይሰራል)",
  "panel.warpAcct": "የWARP መለያ ዝግጁ ነው፣ አድራሻ {addr}",
- "panel.warpRenew": "አዲስ የWARP መለያ",
- "panel.warpRenewQ": "አዲስ የWARP መለያ ፈጥሮ የአሁኑን ይተካ?"
+ "panel.warpRenew": "IP ቀይር",
+ "panel.warpRenewQ": "አዲስ የWARP መለያ ይፈጠር? የመውጫ IP ይቀየራል።",
+ "panel.warpIns": "ሙሉ በሙሉ በWARP የሚሄዱ ገቢዎች",
+ "panel.warpLic": "የWARP+ ቁልፍ (አማራጭ)"
 }

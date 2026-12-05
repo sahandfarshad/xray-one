@@ -500,6 +500,8 @@
  "panel.warpOn": "Пускать эти сайты через WARP",
  "panel.warpDoms": "Сайты (по одному в строке; имя включает поддомены; geosite: тоже работает)",
  "panel.warpAcct": "Аккаунт WARP готов, адрес {addr}",
- "panel.warpRenew": "Новый аккаунт WARP",
- "panel.warpRenewQ": "Создать новый аккаунт WARP вместо текущего?"
+ "panel.warpRenew": "Сменить IP",
+ "panel.warpRenewQ": "Создать новый аккаунт WARP? Выходной IP изменится.",
+ "panel.warpIns": "Входящие, целиком идущие через WARP",
+ "panel.warpLic": "Ключ WARP+ (необязательно)"
 }

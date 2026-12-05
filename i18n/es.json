@@ -500,6 +500,8 @@
  "panel.warpOn": "Enviar estos sitios por WARP",
  "panel.warpDoms": "Sitios (uno por línea; un nombre incluye sus subdominios; geosite: también sirve)",
  "panel.warpAcct": "Cuenta WARP lista, dirección {addr}",
- "panel.warpRenew": "Nueva cuenta WARP",
- "panel.warpRenewQ": "¿Crear una nueva cuenta WARP y reemplazar la actual?"
+ "panel.warpRenew": "Cambiar IP",
+ "panel.warpRenewQ": "¿Crear una nueva cuenta WARP? La IP de salida cambiará.",
+ "panel.warpIns": "Entradas que van enteras por WARP",
+ "panel.warpLic": "Clave WARP+ (opcional)"
 }

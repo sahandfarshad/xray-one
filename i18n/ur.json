@@ -500,6 +500,8 @@
  "panel.warpOn": "یہ سائٹس WARP سے بھیجیں",
  "panel.warpDoms": "سائٹس (ہر سطر میں ایک؛ نام اپنی ذیلی ڈومینز بھی شامل کرتا ہے؛ geosite: بھی چلتا ہے)",
  "panel.warpAcct": "WARP اکاؤنٹ تیار ہے، پتہ {addr}",
- "panel.warpRenew": "نیا WARP اکاؤنٹ",
- "panel.warpRenewQ": "نیا WARP اکاؤنٹ بنا کر موجودہ کی جگہ رکھیں؟"
+ "panel.warpRenew": "IP بدلیں",
+ "panel.warpRenewQ": "نیا WARP اکاؤنٹ بنائیں؟ نکلنے والا IP بدل جائے گا۔",
+ "panel.warpIns": "ان باؤنڈز جو مکمل WARP سے جائیں",
+ "panel.warpLic": "WARP+ کلید (اختیاری)"
 }

@@ -500,6 +500,8 @@
  "panel.warpOn": "Cho các trang này đi qua WARP",
  "panel.warpDoms": "Trang (mỗi dòng một trang; tên bao gồm cả tên miền con; geosite: cũng dùng được)",
  "panel.warpAcct": "Tài khoản WARP sẵn sàng, địa chỉ {addr}",
- "panel.warpRenew": "Tài khoản WARP mới",
- "panel.warpRenewQ": "Tạo tài khoản WARP mới thay cho tài khoản hiện tại?"
+ "panel.warpRenew": "Đổi IP",
+ "panel.warpRenewQ": "Tạo tài khoản WARP mới? IP đầu ra sẽ đổi.",
+ "panel.warpIns": "Inbound đi toàn bộ qua WARP",
+ "panel.warpLic": "Khóa WARP+ (tùy chọn)"
 }

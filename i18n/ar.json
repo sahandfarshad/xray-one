@@ -500,6 +500,8 @@
  "panel.warpOn": "تمرير هذه المواقع عبر WARP",
  "panel.warpDoms": "المواقع (واحد في كل سطر؛ الاسم يشمل نطاقاته الفرعية؛ ويعمل geosite: أيضاً)",
  "panel.warpAcct": "حساب WARP جاهز، العنوان {addr}",
- "panel.warpRenew": "حساب WARP جديد",
- "panel.warpRenewQ": "إنشاء حساب WARP جديد واستبدال الحالي؟"
+ "panel.warpRenew": "تغيير IP",
+ "panel.warpRenewQ": "إنشاء حساب WARP جديد؟ سيتغير عنوان الخروج.",
+ "panel.warpIns": "مداخل تمر بالكامل عبر WARP",
+ "panel.warpLic": "مفتاح WARP+ (اختياري)"
 }

@@ -45,9 +45,11 @@ type WarpAccount struct {
 }
 
 type WarpSettings struct {
-	On      bool         `json:"on,omitempty"`
-	Domains []string     `json:"domains,omitempty"`
-	Acct    *WarpAccount `json:"acct,omitempty"`
+	On       bool         `json:"on,omitempty"`
+	Domains  []string     `json:"domains,omitempty"`
+	Inbounds []string     `json:"inbounds,omitempty"` // inbound tags sent wholly through WARP
+	License  string       `json:"license,omitempty"`  // WARP+ key
+	Acct     *WarpAccount `json:"acct,omitempty"`
 }
 
 func (s *Store) warpCopy() WarpSettings {
@@ -55,6 +57,7 @@ func (s *Store) warpCopy() WarpSettings {
 	defer s.mu.Unlock()
 	w := s.Warp
 	w.Domains = append([]string{}, w.Domains...)
+	w.Inbounds = append([]string{}, w.Inbounds...)
 	if w.Acct != nil {
 		a := *w.Acct
 		w.Acct = &a
@@ -121,6 +124,26 @@ func warpRegister(url string) (*WarpAccount, error) {
 // warpDomains turns the user's list into Xray rule entries: a plain name
 // matches the name and its subdomains; geosite:, full:, regexp:, keyword:,
 // domain: and ext: entries pass through.
+// warpLicense moves the account to a WARP+ key.
+func warpLicense(base string, a *WarpAccount, key string) error {
+	body, _ := json.Marshal(map[string]string{"license": key})
+	req, _ := http.NewRequest("PUT", base+"/"+a.ID+"/account", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json; charset=UTF-8")
+	req.Header.Set("User-Agent", "okhttp/3.12.1")
+	req.Header.Set("CF-Client-Version", "a-6.10-2158")
+	req.Header.Set("Authorization", "Bearer "+a.Token)
+	resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+	if err != nil {
+		return fmt.Errorf("WARP+ key: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return fmt.Errorf("WARP+ key refused: HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return nil
+}
+
 func warpDomains(in []string) []any {
 	var out []any
 	seen := map[string]bool{}
@@ -159,7 +182,7 @@ func setWarpParts(root *OMap, w *WarpSettings) {
 	doms := []any{}
 	if on {
 		doms = warpDomains(w.Domains)
-		on = len(doms) > 0
+		on = len(doms) > 0 || len(w.Inbounds) > 0
 	}
 	var obs []any
 	for _, v := range asArr(root.Get("outbounds")) {
@@ -199,7 +222,7 @@ func setWarpParts(root *OMap, w *WarpSettings) {
 	cut := 0
 	for _, v := range asArr(rt.Get("rules")) {
 		tag := asStr(asMap(v).Get("ruleTag"))
-		if tag == warpRule {
+		if tag == warpRule || tag == warpRule+"-in" {
 			continue
 		}
 		rest = append(rest, v)
@@ -208,7 +231,14 @@ func setWarpParts(root *OMap, w *WarpSettings) {
 		}
 	}
 	rules := append([]any{}, rest[:cut]...)
-	if on {
+	if on && len(w.Inbounds) > 0 {
+		var in []any
+		for _, t := range w.Inbounds {
+			in = append(in, t)
+		}
+		rules = append(rules, om("type", "field", "ruleTag", warpRule+"-in", "inboundTag", in, "outboundTag", warpOut))
+	}
+	if on && len(doms) > 0 {
 		rules = append(rules, om("type", "field", "ruleTag", warpRule, "domain", doms, "outboundTag", warpOut))
 	}
 	tail := rest[cut:]
@@ -221,7 +251,16 @@ func setWarpParts(root *OMap, w *WarpSettings) {
 
 func (a *App) handleWarpGet(w http.ResponseWriter, r *http.Request) {
 	ws := a.store.warpCopy()
-	out := map[string]any{"on": ws.On, "domains": strings.Join(ws.Domains, "\n"), "defaults": strings.Join(warpDefaultDomains, "\n")}
+	var tags []string
+	if root, _, err := a.cfg.Load(); err == nil {
+		for _, v := range asArr(root.Get("inbounds")) {
+			if t := asStr(asMap(v).Get("tag")); t != "" && t != "api" && !isTunnelTag(t) {
+				tags = append(tags, t)
+			}
+		}
+	}
+	out := map[string]any{"on": ws.On, "domains": strings.Join(ws.Domains, "\n"), "defaults": strings.Join(warpDefaultDomains, "\n"),
+		"inbounds": ws.Inbounds, "tags": tags, "license": ws.License != ""}
 	if ws.Acct != nil {
 		out["addr"] = ws.Acct.Addr4
 		out["since"] = ws.Acct.Made
@@ -231,9 +270,11 @@ func (a *App) handleWarpGet(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleWarpSet(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		On      bool   `json:"on"`
-		Domains string `json:"domains"`
-		Renew   bool   `json:"renew"`
+		On       bool     `json:"on"`
+		Domains  string   `json:"domains"`
+		Renew    bool     `json:"renew"`
+		Inbounds []string `json:"inbounds"`
+		License  *string  `json:"license"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&b); err != nil {
 		fail(w, 400, err)
@@ -246,17 +287,28 @@ func (a *App) handleWarpSet(w http.ResponseWriter, r *http.Request) {
 	}
 	cur := a.store.warpCopy()
 	acct := cur.Acct
+	lic := cur.License
+	if b.License != nil {
+		lic = strings.TrimSpace(*b.License)
+	}
+	fresh := false
 	if b.On && (acct == nil || b.Renew) {
 		n, err := warpRegister(warpRegURL)
 		if err != nil {
 			fail(w, 502, err)
 			return
 		}
-		acct = n
+		acct, fresh = n, true
 	}
-	next := WarpSettings{On: b.On, Domains: doms, Acct: acct}
-	if b.On && len(warpDomains(doms)) == 0 {
-		fail(w, 400, errors.New("add at least one site"))
+	if b.On && lic != "" && (fresh || lic != cur.License) {
+		if err := warpLicense(warpRegURL, acct, lic); err != nil {
+			fail(w, 400, err)
+			return
+		}
+	}
+	next := WarpSettings{On: b.On, Domains: doms, Acct: acct, Inbounds: b.Inbounds, License: lic}
+	if b.On && len(warpDomains(doms)) == 0 && len(b.Inbounds) == 0 {
+		fail(w, 400, errors.New("pick an inbound or add a site"))
 		return
 	}
 	if err := a.cfg.Mutate(func(root *OMap) error { setWarpParts(root, &next); return nil }); err != nil {

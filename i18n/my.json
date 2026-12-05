@@ -500,6 +500,8 @@
  "panel.warpOn": "ဤဆိုက်များကို WARP ဖြင့် ပို့ပါ",
  "panel.warpDoms": "ဆိုက်များ (တစ်ကြောင်းလျှင် တစ်ခု၊ အမည်သည် ၎င်း၏ subdomain များပါ ပါဝင်သည်၊ geosite: လည်း သုံးနိုင်သည်)",
  "panel.warpAcct": "WARP အကောင့် အဆင်သင့်၊ လိပ်စာ {addr}",
- "panel.warpRenew": "WARP အကောင့်အသစ်",
- "panel.warpRenewQ": "WARP အကောင့်အသစ် ပြုလုပ်ပြီး လက်ရှိအကောင့်ကို အစားထိုးမလား?"
+ "panel.warpRenew": "IP ပြောင်းရန်",
+ "panel.warpRenewQ": "WARP အကောင့်အသစ် ပြုလုပ်မလား? ထွက် IP ပြောင်းမည်။",
+ "panel.warpIns": "WARP ဖြင့် အပြည့်ထွက်သော inbound များ",
+ "panel.warpLic": "WARP+ ကီး (ရွေးချယ်ရန်)"
 }

@@ -500,6 +500,8 @@
  "panel.warpOn": "Bu saýtlary WARP arkaly iber",
  "panel.warpDoms": "Saýtlar (her setirde biri; at kiçi domenlerini hem öz içine alýar; geosite: hem işleýär)",
  "panel.warpAcct": "WARP hasaby taýýar, salgy {addr}",
- "panel.warpRenew": "Täze WARP hasaby",
- "panel.warpRenewQ": "Täze WARP hasaby döredilip, häzirkisiniň ýerine goýulsynmy?"
+ "panel.warpRenew": "IP üýtget",
+ "panel.warpRenewQ": "Täze WARP hasaby döredilsinmi? Çykyş IP üýtgär.",
+ "panel.warpIns": "Doly WARP arkaly gidýän girişler",
+ "panel.warpLic": "WARP+ açary (hökmany däl)"
 }

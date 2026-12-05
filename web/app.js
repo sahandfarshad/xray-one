@@ -1031,7 +1031,10 @@ $("#settingsForm").addEventListener("submit", guard(async (e) => {
 function showWarp(w) {
   const f = $("#warpForm");
   $("#warpOn").checked = !!w.on;
-  f.domains.value = w.domains || (w.on ? "" : w.defaults || "");
+  f.domains.value = w.domains || "";
+  f.license.value = ""; f.license.placeholder = w.license ? "••••••" : "";
+  const sel = new Set(w.inbounds || []);
+  $("#warpIns").innerHTML = (w.tags || []).map((g) => `<label class="chk"><input type="checkbox" value="${esc(g)}"${sel.has(g) ? " checked" : ""}> ${esc(g)}</label>`).join("") || "—";
   $("#warpSt").textContent = w.addr ? t("warpAcct").replace("{addr}", w.addr) : "";
   $("#warpRenew").classList.toggle("hidden", !w.addr);
 }
@@ -1039,7 +1042,9 @@ async function loadWarp() { showWarp(await api("GET", "api/warp")); }
 async function saveWarp(renew) {
   const btns = $("#warpForm").querySelectorAll("button"); btns.forEach((b) => (b.disabled = true));
   try {
-    showWarp(await api("POST", "api/warp", { on: $("#warpOn").checked, domains: $("#warpForm").domains.value, renew }));
+    showWarp(await api("POST", "api/warp", { on: $("#warpOn").checked, domains: $("#warpForm").domains.value, renew,
+      inbounds: [...$("#warpIns").querySelectorAll("input:checked")].map((i) => i.value),
+      ...($("#warpForm").license.value.trim() ? { license: $("#warpForm").license.value.trim() } : {}) }));
     toast(t("saved"));
   } finally { btns.forEach((b) => (b.disabled = false)); }
 }
