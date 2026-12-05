@@ -494,5 +494,12 @@
  "panel.snapDone": "Đã khôi phục {n} người dùng.",
  "panel.snapConfirm": "Thay người dùng và inbound của bảng điều khiển này bằng bản sao lưu? (cấu hình Xray hiện tại được sao lưu trước)",
  "panel.snapDismiss": "Bỏ bản sao lưu này? Máy chủ trung gian sẽ không đề nghị lại.",
- "panel.snapBad": "Đây không phải tệp sao lưu XRay One."
+ "panel.snapBad": "Đây không phải tệp sao lưu XRay One.",
+ "panel.warpT": "Lối ra WARP cho các trang đã chọn",
+ "panel.warpH": "Một số dịch vụ (một số dịch vụ AI, Google) từ chối địa chỉ của máy chủ. Các trang trong danh sách này sẽ đi qua Cloudflare WARP. Tài khoản WARP miễn phí được tạo khi lưu lần đầu.",
+ "panel.warpOn": "Cho các trang này đi qua WARP",
+ "panel.warpDoms": "Trang (mỗi dòng một trang; tên bao gồm cả tên miền con; geosite: cũng dùng được)",
+ "panel.warpAcct": "Tài khoản WARP sẵn sàng, địa chỉ {addr}",
+ "panel.warpRenew": "Tài khoản WARP mới",
+ "panel.warpRenewQ": "Tạo tài khoản WARP mới thay cho tài khoản hiện tại?"
 }

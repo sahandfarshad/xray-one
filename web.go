@@ -220,6 +220,8 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("POST /api/tunnels/{id}/sni", a.api(a.handleTunnelSni))
 	mux.HandleFunc("POST /api/sni", a.api(a.handleSniSettings))
 	mux.HandleFunc("GET /api/sni", a.api(a.handleSniGet))
+	mux.HandleFunc("GET /api/warp", a.api(a.handleWarpGet))
+	mux.HandleFunc("POST /api/warp", a.api(a.handleWarpSet))
 	mux.HandleFunc("POST /api/sni/revoke", a.api(a.handleSniRevoke))
 	mux.HandleFunc("POST /api/sni/domains", a.api(a.handleSniAdd))
 	mux.HandleFunc("POST /api/tunnels/{id}/revports", a.api(a.handleRevPorts))

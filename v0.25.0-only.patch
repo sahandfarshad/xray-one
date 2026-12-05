@@ -1,0 +1,974 @@
+diff --git a/README.md b/README.md
+index c92945f..57b2a12 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.25.0
++- WARP exit for chosen sites (Settings → "WARP exit for chosen sites"): sites in the list (openai.com, gemini.google.com, geosite:openai, …) leave the main server through Cloudflare WARP, for services that refuse the server's address. A free WARP account is registered on the first save and kept in state.json; "New WARP account" replaces it. Xray gets a `wireguard` outbound `xo-warp` and a rule `xo-warp` placed after XRay One's tunnel rules and before your own rules.
++- خروجی WARP برای سایت‌های انتخابی (تنظیمات): سایت‌های فهرست از Cloudflare WARP خارج می‌شوند. حساب رایگان WARP با اولین ذخیره ساخته می‌شود.
++
+ ## v0.24.1
+ 
+ - Fix: the panel froze (login went back to the login page, lists never loaded) once a middle server reported unblocker traffic. The heartbeat counted that traffic while it held the panel's data lock, and counting needs the same lock. It is now counted after the lock is released.
+diff --git a/i18n/am.json b/i18n/am.json
+index 08d442a..9d9408f 100644
+--- a/i18n/am.json
++++ b/i18n/am.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "{n} ተጠቃሚዎች ተመልሰዋል።",
+  "panel.snapConfirm": "የዚህን ፓነል ተጠቃሚዎችና ኢንባውንዶች በምትኬው ይተኩ? (የአሁኑ Xray ውቅር መጀመሪያ ይቀመጣል)",
+  "panel.snapDismiss": "ይህን ምትኬ ይተውት? መካከለኛው ሰርቨር ዳግም አያቀርበውም።",
+- "panel.snapBad": "ይህ የXRay One ምትኬ ፋይል አይደለም።"
++ "panel.snapBad": "ይህ የXRay One ምትኬ ፋይል አይደለም።",
++ "panel.warpT": "ለተመረጡ ጣቢያዎች የWARP መውጫ",
++ "panel.warpH": "አንዳንድ አገልግሎቶች (አንዳንድ የAI አገልግሎቶች፣ Google) የአገልጋዩን አድራሻ አይቀበሉም። እዚህ የተዘረዘሩ ጣቢያዎች በምትኩ በCloudflare WARP ይወጣሉ። በመጀመሪያ ሲቀመጥ ነፃ የWARP መለያ ይፈጠራል።",
++ "panel.warpOn": "እነዚህን ጣቢያዎች በWARP ላክ",
++ "panel.warpDoms": "ጣቢያዎች (በእያንዳንዱ መስመር አንድ፤ ስሙ ንዑስ ጎራዎቹንም ያካትታል፤ geosite: ደግሞ ይሰራል)",
++ "panel.warpAcct": "የWARP መለያ ዝግጁ ነው፣ አድራሻ {addr}",
++ "panel.warpRenew": "አዲስ የWARP መለያ",
++ "panel.warpRenewQ": "አዲስ የWARP መለያ ፈጥሮ የአሁኑን ይተካ?"
+ }
+diff --git a/i18n/ar.json b/i18n/ar.json
+index c0e02d8..1c1e2a4 100644
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "تمت استعادة {n} مستخدم.",
+  "panel.snapConfirm": "استبدال مستخدمي هذه اللوحة وإدخالاتها بالنسخة الاحتياطية؟ (يُحفظ إعداد Xray الحالي أولًا)",
+  "panel.snapDismiss": "تجاهل هذه النسخة؟ لن يعرضها الخادم الوسيط مرة أخرى.",
+- "panel.snapBad": "هذا ليس ملف نسخة احتياطية لـ XRay One."
++ "panel.snapBad": "هذا ليس ملف نسخة احتياطية لـ XRay One.",
++ "panel.warpT": "مخرج WARP لمواقع مختارة",
++ "panel.warpH": "بعض الخدمات (مثل بعض خدمات الذكاء الاصطناعي وجوجل) ترفض عنوان الخادم. المواقع المدرجة هنا تخرج عبر Cloudflare WARP بدلاً منه. يُنشأ حساب WARP مجاني عند أول حفظ.",
++ "panel.warpOn": "تمرير هذه المواقع عبر WARP",
++ "panel.warpDoms": "المواقع (واحد في كل سطر؛ الاسم يشمل نطاقاته الفرعية؛ ويعمل geosite: أيضاً)",
++ "panel.warpAcct": "حساب WARP جاهز، العنوان {addr}",
++ "panel.warpRenew": "حساب WARP جديد",
++ "panel.warpRenewQ": "إنشاء حساب WARP جديد واستبدال الحالي؟"
+ }
+diff --git a/i18n/be.json b/i18n/be.json
+index 767c3e9..98c7b4a 100644
+--- a/i18n/be.json
++++ b/i18n/be.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "Адноўлена карыстальнікаў: {n}.",
+  "panel.snapConfirm": "Замяніць карыстальнікаў і інбаўнды гэтай панэлі рэзервовай копіяй? (бягучы канфіг Xray спачатку захоўваецца)",
+  "panel.snapDismiss": "Адхіліць гэтую копію? Прамежкавы сервер больш не прапануе яе.",
+- "panel.snapBad": "Гэта не файл рэзервовай копіі XRay One."
++ "panel.snapBad": "Гэта не файл рэзервовай копіі XRay One.",
++ "panel.warpT": "Выхад праз WARP для выбраных сайтаў",
++ "panel.warpH": "Некаторыя сэрвісы (частка ШІ-сэрвісаў, Google) адхіляюць адрас сервера. Сайты са спісу будуць выходзіць праз Cloudflare WARP. Бясплатны акаўнт WARP ствараецца пры першым захаванні.",
++ "panel.warpOn": "Пускаць гэтыя сайты праз WARP",
++ "panel.warpDoms": "Сайты (па адным у радку; імя ўключае паддамены; geosite: таксама працуе)",
++ "panel.warpAcct": "Акаўнт WARP гатовы, адрас {addr}",
++ "panel.warpRenew": "Новы акаўнт WARP",
++ "panel.warpRenewQ": "Стварыць новы акаўнт WARP замест цяперашняга?"
+ }
+diff --git a/i18n/en.json b/i18n/en.json
+index 6536f87..e408088 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "Restored {n} users.",
+  "panel.snapConfirm": "Replace this panel's users and inbounds with the backup? (the current Xray config is backed up first)",
+  "panel.snapDismiss": "Drop this backup? The middle server will not offer it again.",
+- "panel.snapBad": "This is not an XRay One backup file."
++ "panel.snapBad": "This is not an XRay One backup file.",
++ "panel.warpT": "WARP exit for chosen sites",
++ "panel.warpH": "Some services (some AI services, Google) refuse the server's own address. Sites listed here leave through Cloudflare WARP instead. A free WARP account is made on the first save.",
++ "panel.warpOn": "Send these sites through WARP",
++ "panel.warpDoms": "Sites (one per line; a name covers its subdomains; geosite: works too)",
++ "panel.warpAcct": "WARP account ready, address {addr}",
++ "panel.warpRenew": "New WARP account",
++ "panel.warpRenewQ": "Make a new WARP account and replace the current one?"
+ }
+diff --git a/i18n/es.json b/i18n/es.json
+index 0f8ea74..c10a752 100644
+--- a/i18n/es.json
++++ b/i18n/es.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "{n} usuarios restaurados.",
+  "panel.snapConfirm": "¿Reemplazar los usuarios e inbounds de este panel con la copia? (la configuración actual de Xray se guarda antes)",
+  "panel.snapDismiss": "¿Descartar esta copia? El servidor intermedio no la ofrecerá otra vez.",
+- "panel.snapBad": "Este no es un archivo de copia de XRay One."
++ "panel.snapBad": "Este no es un archivo de copia de XRay One.",
++ "panel.warpT": "Salida WARP para sitios elegidos",
++ "panel.warpH": "Algunos servicios (algunos de IA, Google) rechazan la dirección del servidor. Los sitios de esta lista salen por Cloudflare WARP. Se crea una cuenta WARP gratuita al guardar por primera vez.",
++ "panel.warpOn": "Enviar estos sitios por WARP",
++ "panel.warpDoms": "Sitios (uno por línea; un nombre incluye sus subdominios; geosite: también sirve)",
++ "panel.warpAcct": "Cuenta WARP lista, dirección {addr}",
++ "panel.warpRenew": "Nueva cuenta WARP",
++ "panel.warpRenewQ": "¿Crear una nueva cuenta WARP y reemplazar la actual?"
+ }
+diff --git a/i18n/fa.json b/i18n/fa.json
+index 9aa2060..a8f1d30 100644
+--- a/i18n/fa.json
++++ b/i18n/fa.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "{n} کاربر بازگردانی شد.",
+  "panel.snapConfirm": "کاربران و اینباندهای این پنل با بک‌آپ جایگزین شوند؟ (اول از کانفیگ فعلی Xray بک‌آپ گرفته می‌شود)",
+  "panel.snapDismiss": "این بک‌آپ کنار گذاشته شود؟ سرور میانی دوباره پیشنهادش نمی‌دهد.",
+- "panel.snapBad": "این فایل بک‌آپ XRay One نیست."
++ "panel.snapBad": "این فایل بک‌آپ XRay One نیست.",
++ "panel.warpT": "خروجی WARP برای سایت‌های انتخابی",
++ "panel.warpH": "بعضی سرویس‌ها (مثل برخی سرویس‌های هوش مصنوعی و گوگل) آی‌پی سرور را قبول نمی‌کنند. سایت‌های این فهرست به‌جای آن از Cloudflare WARP خارج می‌شوند. با اولین ذخیره، یک حساب رایگان WARP ساخته می‌شود.",
++ "panel.warpOn": "این سایت‌ها از WARP بروند",
++ "panel.warpDoms": "سایت‌ها (هر خط یکی؛ هر نام زیردامنه‌هایش را هم می‌گیرد؛ geosite: هم کار می‌کند)",
++ "panel.warpAcct": "حساب WARP آماده است، آدرس {addr}",
++ "panel.warpRenew": "حساب WARP جدید",
++ "panel.warpRenewQ": "یک حساب WARP جدید ساخته شود و جای حساب فعلی را بگیرد؟"
+ }
+diff --git a/i18n/ko.json b/i18n/ko.json
+index 996c477..edff730 100644
+--- a/i18n/ko.json
++++ b/i18n/ko.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "{n}명의 사용자를 복원했습니다.",
+  "panel.snapConfirm": "이 패널의 사용자와 인바운드를 백업으로 바꿀까요? (현재 Xray 설정은 먼저 백업됩니다)",
+  "panel.snapDismiss": "이 백업을 버릴까요? 중계 서버가 다시 제안하지 않습니다.",
+- "panel.snapBad": "XRay One 백업 파일이 아닙니다."
++ "panel.snapBad": "XRay One 백업 파일이 아닙니다.",
++ "panel.warpT": "선택한 사이트용 WARP 출구",
++ "panel.warpH": "일부 서비스(일부 AI 서비스, Google)는 서버 주소를 거부합니다. 여기 적은 사이트는 대신 Cloudflare WARP로 나갑니다. 처음 저장할 때 무료 WARP 계정이 만들어집니다.",
++ "panel.warpOn": "이 사이트들을 WARP로 보내기",
++ "panel.warpDoms": "사이트 (한 줄에 하나; 이름은 하위 도메인 포함; geosite: 도 가능)",
++ "panel.warpAcct": "WARP 계정 준비됨, 주소 {addr}",
++ "panel.warpRenew": "새 WARP 계정",
++ "panel.warpRenewQ": "새 WARP 계정을 만들어 현재 계정을 바꿀까요?"
+ }
+diff --git a/i18n/my.json b/i18n/my.json
+index 526d5dd..4fd7101 100644
+--- a/i18n/my.json
++++ b/i18n/my.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "အသုံးပြုသူ {n} ဦး ပြန်ယူပြီး။",
+  "panel.snapConfirm": "ဤ panel ၏ အသုံးပြုသူများနှင့် inbound များကို backup ဖြင့် အစားထိုးမလား? (လက်ရှိ Xray config ကို အရင် backup လုပ်သည်)",
+  "panel.snapDismiss": "ဤ backup ကို ပယ်မလား? အလယ်ဆာဗာက ထပ်မပေးတော့ပါ။",
+- "panel.snapBad": "ဤဖိုင်သည် XRay One backup ဖိုင် မဟုတ်ပါ။"
++ "panel.snapBad": "ဤဖိုင်သည် XRay One backup ဖိုင် မဟုတ်ပါ။",
++ "panel.warpT": "ရွေးထားသော ဆိုက်များအတွက် WARP ထွက်ပေါက်",
++ "panel.warpH": "ဝန်ဆောင်မှုအချို့ (AI ဝန်ဆောင်မှုအချို့၊ Google) သည် ဆာဗာ၏ လိပ်စာကို လက်မခံပါ။ ဤစာရင်းရှိ ဆိုက်များသည် Cloudflare WARP မှတစ်ဆင့် ထွက်မည်။ ပထမဆုံး သိမ်းသည့်အခါ အခမဲ့ WARP အကောင့် ပြုလုပ်မည်။",
++ "panel.warpOn": "ဤဆိုက်များကို WARP ဖြင့် ပို့ပါ",
++ "panel.warpDoms": "ဆိုက်များ (တစ်ကြောင်းလျှင် တစ်ခု၊ အမည်သည် ၎င်း၏ subdomain များပါ ပါဝင်သည်၊ geosite: လည်း သုံးနိုင်သည်)",
++ "panel.warpAcct": "WARP အကောင့် အဆင်သင့်၊ လိပ်စာ {addr}",
++ "panel.warpRenew": "WARP အကောင့်အသစ်",
++ "panel.warpRenewQ": "WARP အကောင့်အသစ် ပြုလုပ်ပြီး လက်ရှိအကောင့်ကို အစားထိုးမလား?"
+ }
+diff --git a/i18n/ru.json b/i18n/ru.json
+index 7499302..01097ad 100644
+--- a/i18n/ru.json
++++ b/i18n/ru.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "Восстановлено пользователей: {n}.",
+  "panel.snapConfirm": "Заменить пользователей и инбаунды этой панели резервной копией? (текущий конфиг Xray сначала сохраняется)",
+  "panel.snapDismiss": "Отклонить эту копию? Промежуточный сервер больше не предложит её.",
+- "panel.snapBad": "Это не файл резервной копии XRay One."
++ "panel.snapBad": "Это не файл резервной копии XRay One.",
++ "panel.warpT": "Выход через WARP для выбранных сайтов",
++ "panel.warpH": "Некоторые сервисы (часть ИИ-сервисов, Google) отклоняют адрес сервера. Сайты из списка будут выходить через Cloudflare WARP. Бесплатный аккаунт WARP создаётся при первом сохранении.",
++ "panel.warpOn": "Пускать эти сайты через WARP",
++ "panel.warpDoms": "Сайты (по одному в строке; имя включает поддомены; geosite: тоже работает)",
++ "panel.warpAcct": "Аккаунт WARP готов, адрес {addr}",
++ "panel.warpRenew": "Новый аккаунт WARP",
++ "panel.warpRenewQ": "Создать новый аккаунт WARP вместо текущего?"
+ }
+diff --git a/i18n/ti.json b/i18n/ti.json
+index 3753860..3205b5d 100644
+--- a/i18n/ti.json
++++ b/i18n/ti.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "{n} ተጠቀምቲ ተመሊሶም።",
+  "panel.snapConfirm": "ተጠቀምትን ኢንባውንድታትን ናይዚ ፓነል ብባክኣፕ ይተካእ ዶ? (ህሉው ውቅር Xray ቅድም ይዕቀብ)",
+  "panel.snapDismiss": "እዚ ባክኣፕ ይሓደግ ዶ? ማእከላይ ሰርቨር ደጊሙ ኣየቕርቦን።",
+- "panel.snapBad": "እዚ ፋይል ባክኣፕ XRay One ኣይኮነን።"
++ "panel.snapBad": "እዚ ፋይል ባክኣፕ XRay One ኣይኮነን።",
++ "panel.warpT": "ንዝተመርጹ መርበብ WARP መውጽኢ",
++ "panel.warpH": "ገለ ኣገልግሎታት (ገለ ናይ AI ኣገልግሎታት፣ Google) ኣድራሻ ሰርቨር ኣይቕበሉን። ኣብዚ ዝተዘርዘሩ መርበብ ብኽንድኡ ብCloudflare WARP ይወጹ። ኣብ ቀዳማይ ምዕቃብ ናጻ ሕሳብ WARP ይፍጠር።",
++ "panel.warpOn": "እዞም መርበብ ብWARP ስደድ",
++ "panel.warpDoms": "መርበብ (ኣብ ነፍሲ ወከፍ መስመር ሓደ፤ ስም ንኡስ ዶሜይናቱ ውን የጠቓልል፤ geosite: ውን ይሰርሕ)",
++ "panel.warpAcct": "ሕሳብ WARP ድሉው እዩ፣ ኣድራሻ {addr}",
++ "panel.warpRenew": "ሓድሽ ሕሳብ WARP",
++ "panel.warpRenewQ": "ሓድሽ ሕሳብ WARP ተፈጢሩ ነቲ ሕጂ ዘሎ ይተክኦ?"
+ }
+diff --git a/i18n/tk.json b/i18n/tk.json
+index ac8ca70..c8ad266 100644
+--- a/i18n/tk.json
++++ b/i18n/tk.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "{n} ulanyjy dikeldildi.",
+  "panel.snapConfirm": "Bu paneliň ulanyjylaryny we inboundlaryny ätiýaçlyk nusga bilen çalyşmalymy? (häzirki Xray sazlamasy ilki ätiýaçlanýar)",
+  "panel.snapDismiss": "Bu ätiýaçlyk nusgany taşlamalymy? Aralyk serwer ony ýene teklip etmez.",
+- "panel.snapBad": "Bu XRay One ätiýaçlyk faýly däl."
++ "panel.snapBad": "Bu XRay One ätiýaçlyk faýly däl.",
++ "panel.warpT": "Saýlanan saýtlar üçin WARP çykyşy",
++ "panel.warpH": "Käbir hyzmatlar (käbir AI hyzmatlary, Google) serweriň salgysyny kabul etmeýär. Bu sanawdaky saýtlar Cloudflare WARP arkaly çykýar. Ilkinji ýatda saklamada mugt WARP hasaby döredilýär.",
++ "panel.warpOn": "Bu saýtlary WARP arkaly iber",
++ "panel.warpDoms": "Saýtlar (her setirde biri; at kiçi domenlerini hem öz içine alýar; geosite: hem işleýär)",
++ "panel.warpAcct": "WARP hasaby taýýar, salgy {addr}",
++ "panel.warpRenew": "Täze WARP hasaby",
++ "panel.warpRenewQ": "Täze WARP hasaby döredilip, häzirkisiniň ýerine goýulsynmy?"
+ }
+diff --git a/i18n/tr.json b/i18n/tr.json
+index 0caf745..0845fce 100644
+--- a/i18n/tr.json
++++ b/i18n/tr.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "{n} kullanıcı geri yüklendi.",
+  "panel.snapConfirm": "Bu panelin kullanıcıları ve inbound'ları yedekle değiştirilsin mi? (mevcut Xray yapılandırması önce yedeklenir)",
+  "panel.snapDismiss": "Bu yedek bırakılsın mı? Ara sunucu bunu tekrar önermez.",
+- "panel.snapBad": "Bu bir XRay One yedek dosyası değil."
++ "panel.snapBad": "Bu bir XRay One yedek dosyası değil.",
++ "panel.warpT": "Seçili siteler için WARP çıkışı",
++ "panel.warpH": "Bazı hizmetler (bazı yapay zeka hizmetleri, Google) sunucunun adresini reddeder. Buradaki siteler Cloudflare WARP üzerinden çıkar. İlk kayıtta ücretsiz bir WARP hesabı oluşturulur.",
++ "panel.warpOn": "Bu siteleri WARP üzerinden gönder",
++ "panel.warpDoms": "Siteler (her satıra bir tane; ad alt alan adlarını da kapsar; geosite: de çalışır)",
++ "panel.warpAcct": "WARP hesabı hazır, adres {addr}",
++ "panel.warpRenew": "Yeni WARP hesabı",
++ "panel.warpRenewQ": "Yeni bir WARP hesabı oluşturulup mevcut hesabın yerine geçsin mi?"
+ }
+diff --git a/i18n/ur.json b/i18n/ur.json
+index cc18262..a2350aa 100644
+--- a/i18n/ur.json
++++ b/i18n/ur.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "{n} صارفین بحال ہو گئے۔",
+  "panel.snapConfirm": "اس پینل کے صارفین اور اِن باؤنڈز کو بیک اپ سے بدل دیں؟ (موجودہ Xray کنفیگ پہلے محفوظ ہوتی ہے)",
+  "panel.snapDismiss": "یہ بیک اپ چھوڑ دیں؟ درمیانی سرور اسے دوبارہ پیش نہیں کرے گا۔",
+- "panel.snapBad": "یہ XRay One کی بیک اپ فائل نہیں ہے۔"
++ "panel.snapBad": "یہ XRay One کی بیک اپ فائل نہیں ہے۔",
++ "panel.warpT": "منتخب سائٹس کے لیے WARP راستہ",
++ "panel.warpH": "کچھ سروسز (جیسے کچھ AI سروسز اور گوگل) سرور کا پتہ قبول نہیں کرتیں۔ یہاں درج سائٹس اس کی بجائے Cloudflare WARP سے نکلتی ہیں۔ پہلی بار محفوظ کرنے پر ایک مفت WARP اکاؤنٹ بنتا ہے۔",
++ "panel.warpOn": "یہ سائٹس WARP سے بھیجیں",
++ "panel.warpDoms": "سائٹس (ہر سطر میں ایک؛ نام اپنی ذیلی ڈومینز بھی شامل کرتا ہے؛ geosite: بھی چلتا ہے)",
++ "panel.warpAcct": "WARP اکاؤنٹ تیار ہے، پتہ {addr}",
++ "panel.warpRenew": "نیا WARP اکاؤنٹ",
++ "panel.warpRenewQ": "نیا WARP اکاؤنٹ بنا کر موجودہ کی جگہ رکھیں؟"
+ }
+diff --git a/i18n/vi.json b/i18n/vi.json
+index c19a58b..ba94a83 100644
+--- a/i18n/vi.json
++++ b/i18n/vi.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "Đã khôi phục {n} người dùng.",
+  "panel.snapConfirm": "Thay người dùng và inbound của bảng điều khiển này bằng bản sao lưu? (cấu hình Xray hiện tại được sao lưu trước)",
+  "panel.snapDismiss": "Bỏ bản sao lưu này? Máy chủ trung gian sẽ không đề nghị lại.",
+- "panel.snapBad": "Đây không phải tệp sao lưu XRay One."
++ "panel.snapBad": "Đây không phải tệp sao lưu XRay One.",
++ "panel.warpT": "Lối ra WARP cho các trang đã chọn",
++ "panel.warpH": "Một số dịch vụ (một số dịch vụ AI, Google) từ chối địa chỉ của máy chủ. Các trang trong danh sách này sẽ đi qua Cloudflare WARP. Tài khoản WARP miễn phí được tạo khi lưu lần đầu.",
++ "panel.warpOn": "Cho các trang này đi qua WARP",
++ "panel.warpDoms": "Trang (mỗi dòng một trang; tên bao gồm cả tên miền con; geosite: cũng dùng được)",
++ "panel.warpAcct": "Tài khoản WARP sẵn sàng, địa chỉ {addr}",
++ "panel.warpRenew": "Tài khoản WARP mới",
++ "panel.warpRenewQ": "Tạo tài khoản WARP mới thay cho tài khoản hiện tại?"
+ }
+diff --git a/i18n/zh.json b/i18n/zh.json
+index 7585e49..6929920 100644
+--- a/i18n/zh.json
++++ b/i18n/zh.json
+@@ -494,5 +494,12 @@
+  "panel.snapDone": "已恢复 {n} 个用户。",
+  "panel.snapConfirm": "用备份替换此面板的用户和入站吗？（会先备份当前 Xray 配置）",
+  "panel.snapDismiss": "放弃此备份？中转服务器不会再次提供。",
+- "panel.snapBad": "这不是 XRay One 备份文件。"
++ "panel.snapBad": "这不是 XRay One 备份文件。",
++ "panel.warpT": "为指定网站使用 WARP 出口",
++ "panel.warpH": "部分服务（某些 AI 服务、Google）会拒绝服务器自身的地址。此处列出的网站改由 Cloudflare WARP 出口。首次保存时会自动注册免费 WARP 账户。",
++ "panel.warpOn": "让这些网站走 WARP",
++ "panel.warpDoms": "网站（每行一个；名称包含其子域名；也支持 geosite:）",
++ "panel.warpAcct": "WARP 账户已就绪，地址 {addr}",
++ "panel.warpRenew": "新建 WARP 账户",
++ "panel.warpRenewQ": "新建一个 WARP 账户并替换当前账户？"
+ }
+diff --git a/main.go b/main.go
+index 54c3654..1b2da04 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.24.1"
++var version = "0.25.0"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/snapshot.go b/snapshot.go
+index 47c168d..40f9ad4 100644
+--- a/snapshot.go
++++ b/snapshot.go
+@@ -71,6 +71,7 @@ func stripTunnelParts(root *OMap) {
+ 	root.Set("inbounds", keep)
+ 	setTunnelRules(root, nil)
+ 	setSniOutbound(root, false)
++	setWarpParts(root, nil)
+ 	dropBridges(root)
+ 	dropDedOutbounds(root)
+ }
+@@ -231,7 +232,9 @@ func (a *App) restoreSnapshot(snap *panelSnapshot, via string) (string, error) {
+ 	}
+ 	s.Cfg.SubExtra, s.Cfg.LiveOff = snap.SubExtra, snap.LiveOff
+ 	_ = s.SaveCfg()
++	ws := a.store.warpCopy()
+ 	if err := a.cfg.Mutate(func(r *OMap) error {
++		setWarpParts(r, &ws)
+ 		if len(servers) == 0 {
+ 			return nil
+ 		}
+diff --git a/state.go b/state.go
+index 7bc441c..c24ca35 100644
+--- a/state.go
++++ b/state.go
+@@ -65,6 +65,8 @@ type Store struct {
+ 	TunnelMap map[string][]string    `json:"tunnelMap,omitempty"` // v0.4.0, migrated
+ 	// anti-sanction entry (sni.go)
+ 	Sni SniSettings `json:"sni,omitempty"`
++	// WARP exit for chosen sites (warp.go)
++	Warp WarpSettings `json:"warp,omitempty"`
+ 	// folders (folders.go)
+ 	InFolders  []Folder          `json:"inFolders,omitempty"`
+ 	ClFolders  []Folder          `json:"clFolders,omitempty"`
+diff --git a/warp.go b/warp.go
+new file mode 100644
+index 0000000..5782376
+--- /dev/null
++++ b/warp.go
+@@ -0,0 +1,275 @@
++package main
++
++// WARP exit: chosen sites leave the main server through Cloudflare WARP
++// (an Xray wireguard outbound), for services that refuse the server's own
++// address (some AI services, Google). The free WARP account is registered
++// once from the panel and kept in state.json.
++
++import (
++	"bytes"
++	"encoding/base64"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"net/http"
++	"strings"
++	"time"
++)
++
++const (
++	warpOut  = "xo-warp"
++	warpRule = "xo-warp"
++	// Cloudflare's WARP endpoint as an address, so the outbound needs no DNS.
++	warpEndpoint = "162.159.192.1:2408"
++	warpRegURL   = "https://api.cloudflareclient.com/v0a2158/reg"
++)
++
++// warpDefaultDomains: a starting list shown when the box is empty.
++var warpDefaultDomains = []string{
++	"openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com",
++	"anthropic.com", "claude.ai",
++	"gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com",
++	"grok.com", "x.ai", "perplexity.ai",
++}
++
++type WarpAccount struct {
++	ID       string `json:"id"`
++	Token    string `json:"token"`
++	Secret   string `json:"secret"` // wireguard private key (base64)
++	PeerPub  string `json:"peerPub"`
++	Addr4    string `json:"addr4"`
++	Addr6    string `json:"addr6,omitempty"`
++	Reserved []int  `json:"reserved"`
++	Made     int64  `json:"made"`
++}
++
++type WarpSettings struct {
++	On      bool         `json:"on,omitempty"`
++	Domains []string     `json:"domains,omitempty"`
++	Acct    *WarpAccount `json:"acct,omitempty"`
++}
++
++func (s *Store) warpCopy() WarpSettings {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	w := s.Warp
++	w.Domains = append([]string{}, w.Domains...)
++	if w.Acct != nil {
++		a := *w.Acct
++		w.Acct = &a
++	}
++	return w
++}
++
++// warpRegister makes a new free WARP account.
++func warpRegister(url string) (*WarpAccount, error) {
++	priv, pub, err := wgKeyPair()
++	if err != nil {
++		return nil, err
++	}
++	body, _ := json.Marshal(map[string]string{
++		"key": pub, "install_id": "", "fcm_token": "", "type": "Android", "locale": "en_US",
++		"tos": time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
++	})
++	req, _ := http.NewRequest("POST", url, bytes.NewReader(body))
++	req.Header.Set("Content-Type", "application/json; charset=UTF-8")
++	req.Header.Set("User-Agent", "okhttp/3.12.1")
++	req.Header.Set("CF-Client-Version", "a-6.10-2158")
++	c := &http.Client{Timeout: 20 * time.Second}
++	resp, err := c.Do(req)
++	if err != nil {
++		return nil, fmt.Errorf("WARP registration failed: %w", err)
++	}
++	defer resp.Body.Close()
++	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
++	if resp.StatusCode/100 != 2 {
++		return nil, fmt.Errorf("WARP registration failed: HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(raw[:min(len(raw), 200)])))
++	}
++	var r struct {
++		ID     string `json:"id"`
++		Token  string `json:"token"`
++		Config struct {
++			ClientID string `json:"client_id"`
++			Peers    []struct {
++				PublicKey string `json:"public_key"`
++			} `json:"peers"`
++			Interface struct {
++				Addresses struct {
++					V4 string `json:"v4"`
++					V6 string `json:"v6"`
++				} `json:"addresses"`
++			} `json:"interface"`
++		} `json:"config"`
++	}
++	if err := json.Unmarshal(raw, &r); err != nil {
++		return nil, fmt.Errorf("WARP registration: bad answer: %w", err)
++	}
++	if len(r.Config.Peers) == 0 || r.Config.Peers[0].PublicKey == "" || r.Config.Interface.Addresses.V4 == "" {
++		return nil, errors.New("WARP registration: answer has no peer or address")
++	}
++	a := &WarpAccount{ID: r.ID, Token: r.Token, Secret: priv, PeerPub: r.Config.Peers[0].PublicKey,
++		Addr4: r.Config.Interface.Addresses.V4, Addr6: r.Config.Interface.Addresses.V6, Made: time.Now().Unix()}
++	if b, err := base64.StdEncoding.DecodeString(r.Config.ClientID); err == nil && len(b) == 3 {
++		a.Reserved = []int{int(b[0]), int(b[1]), int(b[2])}
++	} else {
++		a.Reserved = []int{0, 0, 0}
++	}
++	return a, nil
++}
++
++// warpDomains turns the user's list into Xray rule entries: a plain name
++// matches the name and its subdomains; geosite:, full:, regexp:, keyword:,
++// domain: and ext: entries pass through.
++func warpDomains(in []string) []any {
++	var out []any
++	seen := map[string]bool{}
++	for _, d := range in {
++		d = strings.ToLower(strings.TrimSpace(d))
++		d = strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://")
++		if i := strings.IndexByte(d, '/'); i >= 0 && !strings.HasPrefix(d, "regexp:") {
++			d = d[:i]
++		}
++		d = strings.TrimPrefix(d, "*.")
++		d = strings.TrimPrefix(d, ".")
++		if d == "" || strings.HasPrefix(d, "#") {
++			continue
++		}
++		if !strings.Contains(d, ":") {
++			d = "domain:" + d
++		}
++		if !seen[d] {
++			seen[d] = true
++			out = append(out, d)
++		}
++	}
++	return out
++}
++
++func splitList(s string) []string {
++	return strings.FieldsFunc(s, func(c rune) bool { return c == '\n' || c == ',' || c == ' ' || c == '\r' || c == '\t' })
++}
++
++// setWarpParts writes (or with w == nil / off removes) the WARP outbound and
++// its routing rule. The rule sits after XRay One's tunnel rules and before
++// the user's own rules; the outbound goes at the end so the default
++// (first) outbound never changes.
++func setWarpParts(root *OMap, w *WarpSettings) {
++	on := w != nil && w.On && w.Acct != nil
++	doms := []any{}
++	if on {
++		doms = warpDomains(w.Domains)
++		on = len(doms) > 0
++	}
++	var obs []any
++	for _, v := range asArr(root.Get("outbounds")) {
++		if asStr(asMap(v).Get("tag")) != warpOut {
++			obs = append(obs, v)
++		}
++	}
++	if on {
++		a := w.Acct
++		addr := []any{a.Addr4 + "/32"}
++		if a.Addr6 != "" {
++			addr = append(addr, a.Addr6+"/128")
++		}
++		res := []any{}
++		for _, n := range a.Reserved {
++			res = append(res, n)
++		}
++		obs = append(obs, om("protocol", "wireguard", "tag", warpOut, "settings", om(
++			"secretKey", a.Secret, "address", addr, "mtu", 1280, "reserved", res,
++			"domainStrategy", "ForceIPv4",
++			"peers", []any{om("publicKey", a.PeerPub, "endpoint", warpEndpoint, "allowedIPs", []any{"0.0.0.0/0", "::/0"})})))
++	}
++	if obs == nil {
++		obs = []any{}
++	}
++	root.Set("outbounds", obs)
++
++	rt := asMap(root.Get("routing"))
++	if rt == nil {
++		if !on {
++			return
++		}
++		rt = NewOMap()
++		root.Set("routing", rt)
++	}
++	var rest []any
++	cut := 0
++	for _, v := range asArr(rt.Get("rules")) {
++		tag := asStr(asMap(v).Get("ruleTag"))
++		if tag == warpRule {
++			continue
++		}
++		rest = append(rest, v)
++		if strings.HasPrefix(tag, "xo-tunnel") {
++			cut = len(rest)
++		}
++	}
++	rules := append([]any{}, rest[:cut]...)
++	if on {
++		rules = append(rules, om("type", "field", "ruleTag", warpRule, "domain", doms, "outboundTag", warpOut))
++	}
++	tail := rest[cut:]
++	rules = append(rules, tail...)
++	if rules == nil {
++		rules = []any{}
++	}
++	rt.Set("rules", rules)
++}
++
++func (a *App) handleWarpGet(w http.ResponseWriter, r *http.Request) {
++	ws := a.store.warpCopy()
++	out := map[string]any{"on": ws.On, "domains": strings.Join(ws.Domains, "\n"), "defaults": strings.Join(warpDefaultDomains, "\n")}
++	if ws.Acct != nil {
++		out["addr"] = ws.Acct.Addr4
++		out["since"] = ws.Acct.Made
++	}
++	writeJSONResp(w, 200, out)
++}
++
++func (a *App) handleWarpSet(w http.ResponseWriter, r *http.Request) {
++	var b struct {
++		On      bool   `json:"on"`
++		Domains string `json:"domains"`
++		Renew   bool   `json:"renew"`
++	}
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&b); err != nil {
++		fail(w, 400, err)
++		return
++	}
++	doms := splitList(b.Domains)
++	if len(doms) > 2000 {
++		fail(w, 400, errors.New("too many domains (2000 at most)"))
++		return
++	}
++	cur := a.store.warpCopy()
++	acct := cur.Acct
++	if b.On && (acct == nil || b.Renew) {
++		n, err := warpRegister(warpRegURL)
++		if err != nil {
++			fail(w, 502, err)
++			return
++		}
++		acct = n
++	}
++	next := WarpSettings{On: b.On, Domains: doms, Acct: acct}
++	if b.On && len(warpDomains(doms)) == 0 {
++		fail(w, 400, errors.New("add at least one site"))
++		return
++	}
++	if err := a.cfg.Mutate(func(root *OMap) error { setWarpParts(root, &next); return nil }); err != nil {
++		fail(w, 500, err)
++		return
++	}
++	a.store.mu.Lock()
++	a.store.Warp = next
++	err := a.store.saveLocked()
++	a.store.mu.Unlock()
++	if err != nil {
++		fail(w, 500, err)
++		return
++	}
++	a.handleWarpGet(w, r)
++}
+diff --git a/warp_test.go b/warp_test.go
+new file mode 100644
+index 0000000..3e57014
+--- /dev/null
++++ b/warp_test.go
+@@ -0,0 +1,70 @@
++package main
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++)
++
++func TestWarpDomains(t *testing.T) {
++	got := warpDomains([]string{"OpenAI.com", "https://chatgpt.com/x", "*.claude.ai", "geosite:openai", "openai.com", "", "#note"})
++	want := []any{"domain:openai.com", "domain:chatgpt.com", "domain:claude.ai", "geosite:openai"}
++	if len(got) != len(want) {
++		t.Fatalf("got %v", got)
++	}
++	for i := range want {
++		if got[i] != want[i] {
++			t.Fatalf("got %v", got)
++		}
++	}
++}
++
++func TestSetWarpParts(t *testing.T) {
++	v, err := ParseOrdered([]byte(`{"outbounds":[{"protocol":"freedom","tag":"direct"}],
++	"routing":{"rules":[{"type":"field","ruleTag":"xo-tunnel-allow","outboundTag":"x"},{"type":"field","ruleTag":"xo-tunnel-block","outboundTag":"b"},{"type":"field","domain":["geosite:category-ir"],"outboundTag":"block"}]}}`))
++	if err != nil {
++		t.Fatal(err)
++	}
++	root := asMap(v)
++	w := &WarpSettings{On: true, Domains: []string{"openai.com"}, Acct: &WarpAccount{Secret: "s", PeerPub: "p", Addr4: "172.16.0.2", Addr6: "2606::1", Reserved: []int{1, 2, 3}}}
++	setWarpParts(root, w)
++	setWarpParts(root, w) // twice: no duplicates
++	obs := asArr(root.Get("outbounds"))
++	if len(obs) != 2 || asStr(asMap(obs[0]).Get("tag")) != "direct" || asStr(asMap(obs[1]).Get("tag")) != warpOut {
++		t.Fatalf("outbounds %s", EncodeIndent(root))
++	}
++	rules := asArr(asMap(root.Get("routing")).Get("rules"))
++	tags := []string{}
++	for _, r := range rules {
++		tags = append(tags, asStr(asMap(r).Get("ruleTag")))
++	}
++	if strings.Join(tags, ",") != "xo-tunnel-allow,xo-tunnel-block,xo-warp," {
++		t.Fatalf("rule order %v", tags)
++	}
++	setWarpParts(root, nil)
++	if s := string(EncodeIndent(root)); strings.Contains(s, "xo-warp") {
++		t.Fatalf("not removed: %s", s)
++	}
++}
++
++func TestWarpRegister(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		var b map[string]string
++		_ = json.NewDecoder(r.Body).Decode(&b)
++		if b["key"] == "" {
++			w.WriteHeader(400)
++			return
++		}
++		w.Write([]byte(`{"id":"i","token":"t","config":{"client_id":"AQID","peers":[{"public_key":"PK"}],"interface":{"addresses":{"v4":"172.16.0.2","v6":"2606::2"}}}}`))
++	}))
++	defer srv.Close()
++	a, err := warpRegister(srv.URL)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if a.PeerPub != "PK" || a.Addr4 != "172.16.0.2" || len(a.Reserved) != 3 || a.Reserved[2] != 3 || len(a.Secret) != 44 {
++		t.Fatalf("%+v", a)
++	}
++}
+diff --git a/web.go b/web.go
+index 688f525..8f5f077 100644
+--- a/web.go
++++ b/web.go
+@@ -220,6 +220,8 @@ func (a *App) Routes() http.Handler {
+ 	mux.HandleFunc("POST /api/tunnels/{id}/sni", a.api(a.handleTunnelSni))
+ 	mux.HandleFunc("POST /api/sni", a.api(a.handleSniSettings))
+ 	mux.HandleFunc("GET /api/sni", a.api(a.handleSniGet))
++	mux.HandleFunc("GET /api/warp", a.api(a.handleWarpGet))
++	mux.HandleFunc("POST /api/warp", a.api(a.handleWarpSet))
+ 	mux.HandleFunc("POST /api/sni/revoke", a.api(a.handleSniRevoke))
+ 	mux.HandleFunc("POST /api/sni/domains", a.api(a.handleSniAdd))
+ 	mux.HandleFunc("POST /api/tunnels/{id}/revports", a.api(a.handleRevPorts))
+diff --git a/web/app.js b/web/app.js
+index a3cb0b2..bc23c05 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -1018,6 +1018,7 @@ async function loadSettings() {
+   $("#subAutoBox").textContent = auto.length ? t("subAuto") + " " + auto.join(" · ") : "";
+   $("#liveOpt").checked = s.liveDetail !== "false";
+   loadXray().catch(() => {});
++  loadWarp().catch(() => {});
+   const list = await api("GET", "api/backups");
+   $("#backupList").innerHTML = list.length ? list.map((n) => `<div class="item"><span title="${esc(n)}">${bkTime(n)}</span><button class="btn small" data-restore="${esc(n)}">${t("restore")}</button></div>`).join("") : `<p class="muted">—</p>`;
+ }
+@@ -1027,6 +1028,23 @@ $("#settingsForm").addEventListener("submit", guard(async (e) => {
+   d.subCFOnly = $("#subCFOnly").checked;
+   await api("POST", "api/settings", d); toast(t("saved")); await refreshStatus(); refreshInbounds();
+ }));
++function showWarp(w) {
++  const f = $("#warpForm");
++  $("#warpOn").checked = !!w.on;
++  f.domains.value = w.domains || (w.on ? "" : w.defaults || "");
++  $("#warpSt").textContent = w.addr ? t("warpAcct").replace("{addr}", w.addr) : "";
++  $("#warpRenew").classList.toggle("hidden", !w.addr);
++}
++async function loadWarp() { showWarp(await api("GET", "api/warp")); }
++async function saveWarp(renew) {
++  const btns = $("#warpForm").querySelectorAll("button"); btns.forEach((b) => (b.disabled = true));
++  try {
++    showWarp(await api("POST", "api/warp", { on: $("#warpOn").checked, domains: $("#warpForm").domains.value, renew }));
++    toast(t("saved"));
++  } finally { btns.forEach((b) => (b.disabled = false)); }
++}
++$("#warpForm").addEventListener("submit", guard(async (e) => { e.preventDefault(); await saveWarp(false); }));
++$("#warpRenew").onclick = guard(async () => { if (confirm(t("warpRenewQ"))) await saveWarp(true); });
+ $("#liveOpt").addEventListener("change", guard(async (e) => {
+   await api("POST", "api/settings/live", { on: e.target.checked }); toast(t("saved")); await refreshStatus();
+ }));
+diff --git a/web/i18n.js b/web/i18n.js
+index ccad133..a941d33 100644
+--- a/web/i18n.js
++++ b/web/i18n.js
+@@ -445,6 +445,13 @@ const T = {
+ "user": "የተጠቃሚ ስም",
+ "usersHint": "ደንበኛ በብዙ ኢንባውንዶች ላይ ያለ አንድ ስም ነው፤ ለሁሉም አንድ የትራፊክ/የጊዜ ገደብና አንድ የምዝገባ ሊንክ አለው።",
+ "usersTab": "ደንበኞች",
++"warpAcct": "የWARP መለያ ዝግጁ ነው፣ አድራሻ {addr}",
++"warpDoms": "ጣቢያዎች (በእያንዳንዱ መስመር አንድ፤ ስሙ ንዑስ ጎራዎቹንም ያካትታል፤ geosite: ደግሞ ይሰራል)",
++"warpH": "አንዳንድ አገልግሎቶች (አንዳንድ የAI አገልግሎቶች፣ Google) የአገልጋዩን አድራሻ አይቀበሉም። እዚህ የተዘረዘሩ ጣቢያዎች በምትኩ በCloudflare WARP ይወጣሉ። በመጀመሪያ ሲቀመጥ ነፃ የWARP መለያ ይፈጠራል።",
++"warpOn": "እነዚህን ጣቢያዎች በWARP ላክ",
++"warpRenew": "አዲስ የWARP መለያ",
++"warpRenewQ": "አዲስ የWARP መለያ ፈጥሮ የአሁኑን ይተካ?",
++"warpT": "ለተመረጡ ጣቢያዎች የWARP መውጫ",
+ "wgFile": ".conf አውርድ",
+ "wgHint": "ለይፋዊው የWireGuard መተግበሪያ፦ ፋይሉን አውርደው + ከዚያ «Import from file» ን ይንኩ፣ ወይም QRን በ«Create from QR code» ይቃኙ።",
+ "wgTitle": "የWireGuard ፋይል",
+@@ -902,6 +909,13 @@ const T = {
+ "user": "اسم المستخدم",
+ "usersHint": "العميل اسم واحد موجود على عدة إدخالات، بحدّ واحد لحركة المرور والمدة ورابط اشتراك واحد لها جميعًا.",
+ "usersTab": "العملاء",
++"warpAcct": "حساب WARP جاهز، العنوان {addr}",
++"warpDoms": "المواقع (واحد في كل سطر؛ الاسم يشمل نطاقاته الفرعية؛ ويعمل geosite: أيضاً)",
++"warpH": "بعض الخدمات (مثل بعض خدمات الذكاء الاصطناعي وجوجل) ترفض عنوان الخادم. المواقع المدرجة هنا تخرج عبر Cloudflare WARP بدلاً منه. يُنشأ حساب WARP مجاني عند أول حفظ.",
++"warpOn": "تمرير هذه المواقع عبر WARP",
++"warpRenew": "حساب WARP جديد",
++"warpRenewQ": "إنشاء حساب WARP جديد واستبدال الحالي؟",
++"warpT": "مخرج WARP لمواقع مختارة",
+ "wgFile": "تنزيل .conf",
+ "wgHint": "لتطبيق WireGuard الرسمي: نزّل الملف واضغط + ثم «استيراد من ملف»، أو امسح QR عبر «إنشاء من رمز QR».",
+ "wgTitle": "ملف WireGuard",
+@@ -1359,6 +1373,13 @@ const T = {
+ "user": "Імя карыстальніка",
+ "usersHint": "Кліент — гэта адно імя на некалькіх уваходах з адным абмежаваннем трафіку/часу і адной спасылкай на падпіску для ўсіх.",
+ "usersTab": "Кліенты",
++"warpAcct": "Акаўнт WARP гатовы, адрас {addr}",
++"warpDoms": "Сайты (па адным у радку; імя ўключае паддамены; geosite: таксама працуе)",
++"warpH": "Некаторыя сэрвісы (частка ШІ-сэрвісаў, Google) адхіляюць адрас сервера. Сайты са спісу будуць выходзіць праз Cloudflare WARP. Бясплатны акаўнт WARP ствараецца пры першым захаванні.",
++"warpOn": "Пускаць гэтыя сайты праз WARP",
++"warpRenew": "Новы акаўнт WARP",
++"warpRenewQ": "Стварыць новы акаўнт WARP замест цяперашняга?",
++"warpT": "Выхад праз WARP для выбраных сайтаў",
+ "wgFile": "Спампаваць .conf",
+ "wgHint": "Для афіцыйнай праграмы WireGuard: спампуйце файл і націсніце + → «Імпарт з файла» або адсканіруйце QR праз «Стварыць з QR-кода».",
+ "wgTitle": "Файл WireGuard",
+@@ -1816,6 +1837,13 @@ const T = {
+ "user": "Username",
+ "usersHint": "A client is one name that sits on several inbounds, with one traffic/time limit and one subscription link for all of them.",
+ "usersTab": "Clients",
++"warpAcct": "WARP account ready, address {addr}",
++"warpDoms": "Sites (one per line; a name covers its subdomains; geosite: works too)",
++"warpH": "Some services (some AI services, Google) refuse the server's own address. Sites listed here leave through Cloudflare WARP instead. A free WARP account is made on the first save.",
++"warpOn": "Send these sites through WARP",
++"warpRenew": "New WARP account",
++"warpRenewQ": "Make a new WARP account and replace the current one?",
++"warpT": "WARP exit for chosen sites",
+ "wgFile": "Download .conf",
+ "wgHint": "For the official WireGuard app: download the file and tap + then Import from file, or scan the QR with Create from QR code.",
+ "wgTitle": "WireGuard file",
+@@ -2273,6 +2301,13 @@ const T = {
+ "user": "Usuario",
+ "usersHint": "Un cliente es un nombre presente en varias entradas, con un único límite de tráfico/tiempo y un único enlace de suscripción para todas ellas.",
+ "usersTab": "Clientes",
++"warpAcct": "Cuenta WARP lista, dirección {addr}",
++"warpDoms": "Sitios (uno por línea; un nombre incluye sus subdominios; geosite: también sirve)",
++"warpH": "Algunos servicios (algunos de IA, Google) rechazan la dirección del servidor. Los sitios de esta lista salen por Cloudflare WARP. Se crea una cuenta WARP gratuita al guardar por primera vez.",
++"warpOn": "Enviar estos sitios por WARP",
++"warpRenew": "Nueva cuenta WARP",
++"warpRenewQ": "¿Crear una nueva cuenta WARP y reemplazar la actual?",
++"warpT": "Salida WARP para sitios elegidos",
+ "wgFile": "Descargar .conf",
+ "wgHint": "Para la app oficial de WireGuard: descargue el archivo y toque + y luego Importar desde archivo, o escanee el QR con Crear desde código QR.",
+ "wgTitle": "Archivo de WireGuard",
+@@ -2730,6 +2765,13 @@ const T = {
+ "user": "نام کاربری",
+ "usersHint": "هر کلاینت یک اسم است که روی چند اینباند می‌نشیند، با یک محدودیت حجم و زمان و یک لینک سابسکریپشن برای همه.",
+ "usersTab": "کلاینت‌ها",
++"warpAcct": "حساب WARP آماده است، آدرس {addr}",
++"warpDoms": "سایت‌ها (هر خط یکی؛ هر نام زیردامنه‌هایش را هم می‌گیرد؛ geosite: هم کار می‌کند)",
++"warpH": "بعضی سرویس‌ها (مثل برخی سرویس‌های هوش مصنوعی و گوگل) آی‌پی سرور را قبول نمی‌کنند. سایت‌های این فهرست به‌جای آن از Cloudflare WARP خارج می‌شوند. با اولین ذخیره، یک حساب رایگان WARP ساخته می‌شود.",
++"warpOn": "این سایت‌ها از WARP بروند",
++"warpRenew": "حساب WARP جدید",
++"warpRenewQ": "یک حساب WARP جدید ساخته شود و جای حساب فعلی را بگیرد؟",
++"warpT": "خروجی WARP برای سایت‌های انتخابی",
+ "wgFile": "دانلود فایل",
+ "wgHint": "در اپ WireGuard دکمه‌ی + را بزنید، بعد فایل را وارد کنید یا QR را اسکن کنید.",
+ "wgTitle": "فایل WireGuard",
+@@ -3187,6 +3229,13 @@ const T = {
+ "user": "사용자 이름",
+ "usersHint": "클라이언트는 여러 인바운드에 걸쳐 있는 하나의 이름으로, 모든 인바운드에 대해 하나의 트래픽/기간 제한과 하나의 구독 링크를 가집니다.",
+ "usersTab": "클라이언트",
++"warpAcct": "WARP 계정 준비됨, 주소 {addr}",
++"warpDoms": "사이트 (한 줄에 하나; 이름은 하위 도메인 포함; geosite: 도 가능)",
++"warpH": "일부 서비스(일부 AI 서비스, Google)는 서버 주소를 거부합니다. 여기 적은 사이트는 대신 Cloudflare WARP로 나갑니다. 처음 저장할 때 무료 WARP 계정이 만들어집니다.",
++"warpOn": "이 사이트들을 WARP로 보내기",
++"warpRenew": "새 WARP 계정",
++"warpRenewQ": "새 WARP 계정을 만들어 현재 계정을 바꿀까요?",
++"warpT": "선택한 사이트용 WARP 출구",
+ "wgFile": ".conf 다운로드",
+ "wgHint": "공식 WireGuard 앱용: 파일을 다운로드한 후 +를 누르고 파일에서 가져오기를 선택하거나, QR 코드로 생성에서 QR을 스캔하세요.",
+ "wgTitle": "WireGuard 파일",
+@@ -3644,6 +3693,13 @@ const T = {
+ "user": "အသုံးပြုသူအမည်",
+ "usersHint": "ကလိုင်းယင့်ဆိုသည်မှာ inbound အများအပြားပေါ်ရှိ အမည်တစ်ခုဖြစ်ပြီး ၎င်းတို့အားလုံးအတွက် ဒေတာ/အချိန် ကန့်သတ်ချက် တစ်ခုနှင့် subscription လင့်ခ် တစ်ခုသာ ရှိသည်။",
+ "usersTab": "ကလိုင်းယင့်များ",
++"warpAcct": "WARP အကောင့် အဆင်သင့်၊ လိပ်စာ {addr}",
++"warpDoms": "ဆိုက်များ (တစ်ကြောင်းလျှင် တစ်ခု၊ အမည်သည် ၎င်း၏ subdomain များပါ ပါဝင်သည်၊ geosite: လည်း သုံးနိုင်သည်)",
++"warpH": "ဝန်ဆောင်မှုအချို့ (AI ဝန်ဆောင်မှုအချို့၊ Google) သည် ဆာဗာ၏ လိပ်စာကို လက်မခံပါ။ ဤစာရင်းရှိ ဆိုက်များသည် Cloudflare WARP မှတစ်ဆင့် ထွက်မည်။ ပထမဆုံး သိမ်းသည့်အခါ အခမဲ့ WARP အကောင့် ပြုလုပ်မည်။",
++"warpOn": "ဤဆိုက်များကို WARP ဖြင့် ပို့ပါ",
++"warpRenew": "WARP အကောင့်အသစ်",
++"warpRenewQ": "WARP အကောင့်အသစ် ပြုလုပ်ပြီး လက်ရှိအကောင့်ကို အစားထိုးမလား?",
++"warpT": "ရွေးထားသော ဆိုက်များအတွက် WARP ထွက်ပေါက်",
+ "wgFile": ".conf ဒေါင်းလုဒ်",
+ "wgHint": "တရားဝင် WireGuard အက်ပ်အတွက်- ဖိုင်ကို ဒေါင်းလုဒ်လုပ်ပြီး + ကိုနှိပ်ကာ Import from file ကို ရွေးပါ၊ သို့မဟုတ် Create from QR code ဖြင့် QR ကို စကင်ဖတ်ပါ။",
+ "wgTitle": "WireGuard ဖိုင်",
+@@ -4101,6 +4157,13 @@ const T = {
+ "user": "Имя пользователя",
+ "usersHint": "Клиент — это одно имя в нескольких подключениях, с общим лимитом трафика и срока и одной ссылкой подписки на все.",
+ "usersTab": "Клиенты",
++"warpAcct": "Аккаунт WARP готов, адрес {addr}",
++"warpDoms": "Сайты (по одному в строке; имя включает поддомены; geosite: тоже работает)",
++"warpH": "Некоторые сервисы (часть ИИ-сервисов, Google) отклоняют адрес сервера. Сайты из списка будут выходить через Cloudflare WARP. Бесплатный аккаунт WARP создаётся при первом сохранении.",
++"warpOn": "Пускать эти сайты через WARP",
++"warpRenew": "Новый аккаунт WARP",
++"warpRenewQ": "Создать новый аккаунт WARP вместо текущего?",
++"warpT": "Выход через WARP для выбранных сайтов",
+ "wgFile": "Скачать .conf",
+ "wgHint": "Для официального приложения WireGuard: скачайте файл, нажмите + и выберите «Импорт из файла» или отсканируйте QR через «Создать из QR-кода».",
+ "wgTitle": "Файл WireGuard",
+@@ -4558,6 +4621,13 @@ const T = {
+ "user": "ስም ተጠቃሚ",
+ "usersHint": "ዓሚል ኣብ ብዙሓት ኢንባውንድታት ዝርከብ ሓደ ስም እዩ፣ ንኹሎም ሓደ ደረት ትራፊክ/ግዜን ሓደ ሊንክ ምዝገባን ዘለዎ።",
+ "usersTab": "ዓማዊል",
++"warpAcct": "ሕሳብ WARP ድሉው እዩ፣ ኣድራሻ {addr}",
++"warpDoms": "መርበብ (ኣብ ነፍሲ ወከፍ መስመር ሓደ፤ ስም ንኡስ ዶሜይናቱ ውን የጠቓልል፤ geosite: ውን ይሰርሕ)",
++"warpH": "ገለ ኣገልግሎታት (ገለ ናይ AI ኣገልግሎታት፣ Google) ኣድራሻ ሰርቨር ኣይቕበሉን። ኣብዚ ዝተዘርዘሩ መርበብ ብኽንድኡ ብCloudflare WARP ይወጹ። ኣብ ቀዳማይ ምዕቃብ ናጻ ሕሳብ WARP ይፍጠር።",
++"warpOn": "እዞም መርበብ ብWARP ስደድ",
++"warpRenew": "ሓድሽ ሕሳብ WARP",
++"warpRenewQ": "ሓድሽ ሕሳብ WARP ተፈጢሩ ነቲ ሕጂ ዘሎ ይተክኦ?",
++"warpT": "ንዝተመርጹ መርበብ WARP መውጽኢ",
+ "wgFile": ".conf ኣውርድ",
+ "wgHint": "ንወግዓዊ ኣፕ WireGuard፦ ፋይል ኣውሪድካ + ጸቒጥካ Import from file ምረጽ፣ ወይ QR ብCreate from QR code ስካን ግበር።",
+ "wgTitle": "ፋይል WireGuard",
+@@ -5015,6 +5085,13 @@ const T = {
+ "user": "Ulanyjy ady",
+ "usersHint": "Müşderi birnäçe girişde duran bir at bolup, olaryň hemmesi üçin bir trafik/wagt çägi we bir abuna baglanyşygy bar.",
+ "usersTab": "Müşderiler",
++"warpAcct": "WARP hasaby taýýar, salgy {addr}",
++"warpDoms": "Saýtlar (her setirde biri; at kiçi domenlerini hem öz içine alýar; geosite: hem işleýär)",
++"warpH": "Käbir hyzmatlar (käbir AI hyzmatlary, Google) serweriň salgysyny kabul etmeýär. Bu sanawdaky saýtlar Cloudflare WARP arkaly çykýar. Ilkinji ýatda saklamada mugt WARP hasaby döredilýär.",
++"warpOn": "Bu saýtlary WARP arkaly iber",
++"warpRenew": "Täze WARP hasaby",
++"warpRenewQ": "Täze WARP hasaby döredilip, häzirkisiniň ýerine goýulsynmy?",
++"warpT": "Saýlanan saýtlar üçin WARP çykyşy",
+ "wgFile": ".conf ýükläp al",
+ "wgHint": "Resmi WireGuard programmasy üçin: faýly ýükläp alyň we + soňra Import from file basyň ýa-da Create from QR code bilen QR-y skanirläň.",
+ "wgTitle": "WireGuard faýly",
+@@ -5472,6 +5549,13 @@ const T = {
+ "user": "Kullanıcı adı",
+ "usersHint": "İstemci, birden fazla gelen bağlantıda bulunan tek bir addır; hepsi için tek bir trafik/süre sınırı ve tek bir abonelik bağlantısı vardır.",
+ "usersTab": "İstemciler",
++"warpAcct": "WARP hesabı hazır, adres {addr}",
++"warpDoms": "Siteler (her satıra bir tane; ad alt alan adlarını da kapsar; geosite: de çalışır)",
++"warpH": "Bazı hizmetler (bazı yapay zeka hizmetleri, Google) sunucunun adresini reddeder. Buradaki siteler Cloudflare WARP üzerinden çıkar. İlk kayıtta ücretsiz bir WARP hesabı oluşturulur.",
++"warpOn": "Bu siteleri WARP üzerinden gönder",
++"warpRenew": "Yeni WARP hesabı",
++"warpRenewQ": "Yeni bir WARP hesabı oluşturulup mevcut hesabın yerine geçsin mi?",
++"warpT": "Seçili siteler için WARP çıkışı",
+ "wgFile": ".conf indir",
+ "wgHint": "Resmî WireGuard uygulaması için: dosyayı indirip + ve ardından Dosyadan içe aktar'a dokunun ya da QR kodundan oluştur ile QR'ı tarayın.",
+ "wgTitle": "WireGuard dosyası",
+@@ -5929,6 +6013,13 @@ const T = {
+ "user": "صارف نام",
+ "usersHint": "کلائنٹ ایک نام ہے جو کئی اِن باؤنڈز پر ہوتا ہے، سب کے لیے ایک ٹریفک/وقت کی حد اور ایک سبسکرپشن لنک کے ساتھ۔",
+ "usersTab": "کلائنٹس",
++"warpAcct": "WARP اکاؤنٹ تیار ہے، پتہ {addr}",
++"warpDoms": "سائٹس (ہر سطر میں ایک؛ نام اپنی ذیلی ڈومینز بھی شامل کرتا ہے؛ geosite: بھی چلتا ہے)",
++"warpH": "کچھ سروسز (جیسے کچھ AI سروسز اور گوگل) سرور کا پتہ قبول نہیں کرتیں۔ یہاں درج سائٹس اس کی بجائے Cloudflare WARP سے نکلتی ہیں۔ پہلی بار محفوظ کرنے پر ایک مفت WARP اکاؤنٹ بنتا ہے۔",
++"warpOn": "یہ سائٹس WARP سے بھیجیں",
++"warpRenew": "نیا WARP اکاؤنٹ",
++"warpRenewQ": "نیا WARP اکاؤنٹ بنا کر موجودہ کی جگہ رکھیں؟",
++"warpT": "منتخب سائٹس کے لیے WARP راستہ",
+ "wgFile": ".conf ڈاؤن لوڈ کریں",
+ "wgHint": "WireGuard کی آفیشل ایپ کے لیے: فائل ڈاؤن لوڈ کریں اور + پھر Import from file دبائیں، یا Create from QR code سے QR اسکین کریں۔",
+ "wgTitle": "WireGuard فائل",
+@@ -6386,6 +6477,13 @@ const T = {
+ "user": "Tên người dùng",
+ "usersHint": "Một client là một tên nằm trên nhiều inbound, với một giới hạn lưu lượng/thời gian và một liên kết đăng ký chung cho tất cả.",
+ "usersTab": "Client",
++"warpAcct": "Tài khoản WARP sẵn sàng, địa chỉ {addr}",
++"warpDoms": "Trang (mỗi dòng một trang; tên bao gồm cả tên miền con; geosite: cũng dùng được)",
++"warpH": "Một số dịch vụ (một số dịch vụ AI, Google) từ chối địa chỉ của máy chủ. Các trang trong danh sách này sẽ đi qua Cloudflare WARP. Tài khoản WARP miễn phí được tạo khi lưu lần đầu.",
++"warpOn": "Cho các trang này đi qua WARP",
++"warpRenew": "Tài khoản WARP mới",
++"warpRenewQ": "Tạo tài khoản WARP mới thay cho tài khoản hiện tại?",
++"warpT": "Lối ra WARP cho các trang đã chọn",
+ "wgFile": "Tải .conf",
+ "wgHint": "Với ứng dụng WireGuard chính thức: tải tệp xuống rồi nhấn + và chọn Nhập từ tệp, hoặc quét QR bằng Tạo từ mã QR.",
+ "wgTitle": "Tệp WireGuard",
+@@ -6843,6 +6941,13 @@ const T = {
+ "user": "用户名",
+ "usersHint": "一个客户端是一个名称，可同时位于多个入站上，共用一个流量/时间限制和一个订阅链接。",
+ "usersTab": "客户端",
++"warpAcct": "WARP 账户已就绪，地址 {addr}",
++"warpDoms": "网站（每行一个；名称包含其子域名；也支持 geosite:）",
++"warpH": "部分服务（某些 AI 服务、Google）会拒绝服务器自身的地址。此处列出的网站改由 Cloudflare WARP 出口。首次保存时会自动注册免费 WARP 账户。",
++"warpOn": "让这些网站走 WARP",
++"warpRenew": "新建 WARP 账户",
++"warpRenewQ": "新建一个 WARP 账户并替换当前账户？",
++"warpT": "为指定网站使用 WARP 出口",
+ "wgFile": "下载 .conf",
+ "wgHint": "用于官方 WireGuard 应用：下载文件后点击 +，选择“从文件导入”，或通过“从二维码创建”扫描 QR。",
+ "wgTitle": "WireGuard 文件",
+diff --git a/web/index.html b/web/index.html
+index e9c935e..49ebce4 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -158,6 +158,16 @@
+         </form>
+         <p class="muted" data-t="sslHint"></p>
+       </div>
++      <div class="card">
++        <h3 data-t="warpT"></h3>
++        <p class="muted" data-t="warpH"></p>
++        <form id="warpForm" class="form">
++          <label class="inrow"><input type="checkbox" id="warpOn"> <span data-t="warpOn"></span></label>
++          <label><span data-t="warpDoms"></span><textarea name="domains" rows="5" dir="ltr" placeholder="openai.com&#10;gemini.google.com&#10;geosite:openai"></textarea></label>
++          <p class="muted small" id="warpSt"></p>
++          <div class="row-between" style="justify-content:flex-start"><button class="btn primary" data-t="save"></button> <button class="btn ghost" type="button" id="warpRenew" data-t="warpRenew"></button></div>
++        </form>
++      </div>
+       <div class="card">
+         <label class="inrow"><input type="checkbox" id="liveOpt"> <span data-t="liveOptT"></span></label>
+         <p class="muted" data-t="liveOptH"></p>

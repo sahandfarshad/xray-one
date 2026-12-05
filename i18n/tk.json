@@ -494,5 +494,12 @@
  "panel.snapDone": "{n} ulanyjy dikeldildi.",
  "panel.snapConfirm": "Bu paneliň ulanyjylaryny we inboundlaryny ätiýaçlyk nusga bilen çalyşmalymy? (häzirki Xray sazlamasy ilki ätiýaçlanýar)",
  "panel.snapDismiss": "Bu ätiýaçlyk nusgany taşlamalymy? Aralyk serwer ony ýene teklip etmez.",
- "panel.snapBad": "Bu XRay One ätiýaçlyk faýly däl."
+ "panel.snapBad": "Bu XRay One ätiýaçlyk faýly däl.",
+ "panel.warpT": "Saýlanan saýtlar üçin WARP çykyşy",
+ "panel.warpH": "Käbir hyzmatlar (käbir AI hyzmatlary, Google) serweriň salgysyny kabul etmeýär. Bu sanawdaky saýtlar Cloudflare WARP arkaly çykýar. Ilkinji ýatda saklamada mugt WARP hasaby döredilýär.",
+ "panel.warpOn": "Bu saýtlary WARP arkaly iber",
+ "panel.warpDoms": "Saýtlar (her setirde biri; at kiçi domenlerini hem öz içine alýar; geosite: hem işleýär)",
+ "panel.warpAcct": "WARP hasaby taýýar, salgy {addr}",
+ "panel.warpRenew": "Täze WARP hasaby",
+ "panel.warpRenewQ": "Täze WARP hasaby döredilip, häzirkisiniň ýerine goýulsynmy?"
 }

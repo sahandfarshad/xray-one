@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.25.0
+- WARP exit for chosen sites (Settings → "WARP exit for chosen sites"): sites in the list (openai.com, gemini.google.com, geosite:openai, …) leave the main server through Cloudflare WARP, for services that refuse the server's address. A free WARP account is registered on the first save and kept in state.json; "New WARP account" replaces it. Xray gets a `wireguard` outbound `xo-warp` and a rule `xo-warp` placed after XRay One's tunnel rules and before your own rules.
+- خروجی WARP برای سایت‌های انتخابی (تنظیمات): سایت‌های فهرست از Cloudflare WARP خارج می‌شوند. حساب رایگان WARP با اولین ذخیره ساخته می‌شود.
+
 ## v0.24.1
 
 - Fix: the panel froze (login went back to the login page, lists never loaded) once a middle server reported unblocker traffic. The heartbeat counted that traffic while it held the panel's data lock, and counting needs the same lock. It is now counted after the lock is released.

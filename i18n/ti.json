@@ -494,5 +494,12 @@
  "panel.snapDone": "{n} ተጠቀምቲ ተመሊሶም።",
  "panel.snapConfirm": "ተጠቀምትን ኢንባውንድታትን ናይዚ ፓነል ብባክኣፕ ይተካእ ዶ? (ህሉው ውቅር Xray ቅድም ይዕቀብ)",
  "panel.snapDismiss": "እዚ ባክኣፕ ይሓደግ ዶ? ማእከላይ ሰርቨር ደጊሙ ኣየቕርቦን።",
- "panel.snapBad": "እዚ ፋይል ባክኣፕ XRay One ኣይኮነን።"
+ "panel.snapBad": "እዚ ፋይል ባክኣፕ XRay One ኣይኮነን።",
+ "panel.warpT": "ንዝተመርጹ መርበብ WARP መውጽኢ",
+ "panel.warpH": "ገለ ኣገልግሎታት (ገለ ናይ AI ኣገልግሎታት፣ Google) ኣድራሻ ሰርቨር ኣይቕበሉን። ኣብዚ ዝተዘርዘሩ መርበብ ብኽንድኡ ብCloudflare WARP ይወጹ። ኣብ ቀዳማይ ምዕቃብ ናጻ ሕሳብ WARP ይፍጠር።",
+ "panel.warpOn": "እዞም መርበብ ብWARP ስደድ",
+ "panel.warpDoms": "መርበብ (ኣብ ነፍሲ ወከፍ መስመር ሓደ፤ ስም ንኡስ ዶሜይናቱ ውን የጠቓልል፤ geosite: ውን ይሰርሕ)",
+ "panel.warpAcct": "ሕሳብ WARP ድሉው እዩ፣ ኣድራሻ {addr}",
+ "panel.warpRenew": "ሓድሽ ሕሳብ WARP",
+ "panel.warpRenewQ": "ሓድሽ ሕሳብ WARP ተፈጢሩ ነቲ ሕጂ ዘሎ ይተክኦ?"
 }

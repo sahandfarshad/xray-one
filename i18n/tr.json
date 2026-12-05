@@ -494,5 +494,12 @@
  "panel.snapDone": "{n} kullanıcı geri yüklendi.",
  "panel.snapConfirm": "Bu panelin kullanıcıları ve inbound'ları yedekle değiştirilsin mi? (mevcut Xray yapılandırması önce yedeklenir)",
  "panel.snapDismiss": "Bu yedek bırakılsın mı? Ara sunucu bunu tekrar önermez.",
- "panel.snapBad": "Bu bir XRay One yedek dosyası değil."
+ "panel.snapBad": "Bu bir XRay One yedek dosyası değil.",
+ "panel.warpT": "Seçili siteler için WARP çıkışı",
+ "panel.warpH": "Bazı hizmetler (bazı yapay zeka hizmetleri, Google) sunucunun adresini reddeder. Buradaki siteler Cloudflare WARP üzerinden çıkar. İlk kayıtta ücretsiz bir WARP hesabı oluşturulur.",
+ "panel.warpOn": "Bu siteleri WARP üzerinden gönder",
+ "panel.warpDoms": "Siteler (her satıra bir tane; ad alt alan adlarını da kapsar; geosite: de çalışır)",
+ "panel.warpAcct": "WARP hesabı hazır, adres {addr}",
+ "panel.warpRenew": "Yeni WARP hesabı",
+ "panel.warpRenewQ": "Yeni bir WARP hesabı oluşturulup mevcut hesabın yerine geçsin mi?"
 }

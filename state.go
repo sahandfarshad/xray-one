@@ -65,6 +65,8 @@ type Store struct {
 	TunnelMap map[string][]string    `json:"tunnelMap,omitempty"` // v0.4.0, migrated
 	// anti-sanction entry (sni.go)
 	Sni SniSettings `json:"sni,omitempty"`
+	// WARP exit for chosen sites (warp.go)
+	Warp WarpSettings `json:"warp,omitempty"`
 	// folders (folders.go)
 	InFolders  []Folder          `json:"inFolders,omitempty"`
 	ClFolders  []Folder          `json:"clFolders,omitempty"`

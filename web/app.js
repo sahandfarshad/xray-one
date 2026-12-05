@@ -1018,6 +1018,7 @@ async function loadSettings() {
   $("#subAutoBox").textContent = auto.length ? t("subAuto") + " " + auto.join(" · ") : "";
   $("#liveOpt").checked = s.liveDetail !== "false";
   loadXray().catch(() => {});
+  loadWarp().catch(() => {});
   const list = await api("GET", "api/backups");
   $("#backupList").innerHTML = list.length ? list.map((n) => `<div class="item"><span title="${esc(n)}">${bkTime(n)}</span><button class="btn small" data-restore="${esc(n)}">${t("restore")}</button></div>`).join("") : `<p class="muted">—</p>`;
 }
@@ -1027,6 +1028,23 @@ $("#settingsForm").addEventListener("submit", guard(async (e) => {
   d.subCFOnly = $("#subCFOnly").checked;
   await api("POST", "api/settings", d); toast(t("saved")); await refreshStatus(); refreshInbounds();
 }));
+function showWarp(w) {
+  const f = $("#warpForm");
+  $("#warpOn").checked = !!w.on;
+  f.domains.value = w.domains || (w.on ? "" : w.defaults || "");
+  $("#warpSt").textContent = w.addr ? t("warpAcct").replace("{addr}", w.addr) : "";
+  $("#warpRenew").classList.toggle("hidden", !w.addr);
+}
+async function loadWarp() { showWarp(await api("GET", "api/warp")); }
+async function saveWarp(renew) {
+  const btns = $("#warpForm").querySelectorAll("button"); btns.forEach((b) => (b.disabled = true));
+  try {
+    showWarp(await api("POST", "api/warp", { on: $("#warpOn").checked, domains: $("#warpForm").domains.value, renew }));
+    toast(t("saved"));
+  } finally { btns.forEach((b) => (b.disabled = false)); }
+}
+$("#warpForm").addEventListener("submit", guard(async (e) => { e.preventDefault(); await saveWarp(false); }));
+$("#warpRenew").onclick = guard(async () => { if (confirm(t("warpRenewQ"))) await saveWarp(true); });
 $("#liveOpt").addEventListener("change", guard(async (e) => {
   await api("POST", "api/settings/live", { on: e.target.checked }); toast(t("saved")); await refreshStatus();
 }));

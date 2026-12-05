@@ -494,5 +494,12 @@
  "panel.snapDone": "{n}명의 사용자를 복원했습니다.",
  "panel.snapConfirm": "이 패널의 사용자와 인바운드를 백업으로 바꿀까요? (현재 Xray 설정은 먼저 백업됩니다)",
  "panel.snapDismiss": "이 백업을 버릴까요? 중계 서버가 다시 제안하지 않습니다.",
- "panel.snapBad": "XRay One 백업 파일이 아닙니다."
+ "panel.snapBad": "XRay One 백업 파일이 아닙니다.",
+ "panel.warpT": "선택한 사이트용 WARP 출구",
+ "panel.warpH": "일부 서비스(일부 AI 서비스, Google)는 서버 주소를 거부합니다. 여기 적은 사이트는 대신 Cloudflare WARP로 나갑니다. 처음 저장할 때 무료 WARP 계정이 만들어집니다.",
+ "panel.warpOn": "이 사이트들을 WARP로 보내기",
+ "panel.warpDoms": "사이트 (한 줄에 하나; 이름은 하위 도메인 포함; geosite: 도 가능)",
+ "panel.warpAcct": "WARP 계정 준비됨, 주소 {addr}",
+ "panel.warpRenew": "새 WARP 계정",
+ "panel.warpRenewQ": "새 WARP 계정을 만들어 현재 계정을 바꿀까요?"
 }

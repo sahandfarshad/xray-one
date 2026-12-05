@@ -494,5 +494,12 @@
  "panel.snapDone": "Restored {n} users.",
  "panel.snapConfirm": "Replace this panel's users and inbounds with the backup? (the current Xray config is backed up first)",
  "panel.snapDismiss": "Drop this backup? The middle server will not offer it again.",
- "panel.snapBad": "This is not an XRay One backup file."
+ "panel.snapBad": "This is not an XRay One backup file.",
+ "panel.warpT": "WARP exit for chosen sites",
+ "panel.warpH": "Some services (some AI services, Google) refuse the server's own address. Sites listed here leave through Cloudflare WARP instead. A free WARP account is made on the first save.",
+ "panel.warpOn": "Send these sites through WARP",
+ "panel.warpDoms": "Sites (one per line; a name covers its subdomains; geosite: works too)",
+ "panel.warpAcct": "WARP account ready, address {addr}",
+ "panel.warpRenew": "New WARP account",
+ "panel.warpRenewQ": "Make a new WARP account and replace the current one?"
 }
