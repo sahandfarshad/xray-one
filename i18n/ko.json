@@ -506,5 +506,17 @@
  "panel.warpLic": "WARP+ 키 (선택)",
  "panel.warpExit": "출구 {ip} · {loc} ({colo})",
  "panel.warpCheck": "확인",
- "panel.warpWait": "먼저 WARP를 켜고 저장하십시오. 응답하면 인바운드를 고르십시오."
+ "panel.warpWait": "먼저 WARP를 켜고 저장하십시오. 응답하면 인바운드를 고르십시오.",
+ "sub.fromFirst": "첫 연결부터 시작",
+ "sub.resetOn": "트래픽 초기화일",
+ "sub.daily": "일별 사용량 (30일)",
+ "panel.firstUse": "첫 연결부터 계산",
+ "panel.monthly": "매월 트래픽 초기화",
+ "panel.waitFirst": "첫 연결 대기 중",
+ "panel.resetOn": "{date} 초기화",
+ "panel.dailyUse": "일별 사용량, 최근 30일",
+ "panel.debugT": "진단 파일",
+ "panel.debugH": "버전, 서비스 상태, 포트, 최근 로그를 하나의 파일로, 키·비밀번호·UUID·토큰은 제거됩니다. SSH에서도: xray-one debug",
+ "panel.debugDl": "다운로드",
+ "panel.warpRetry": "WARP가 지금 이 서버에 응답하지 않습니다(대개 Cloudflare의 일시적 제한). 몇 시간 뒤 다시 시도하고 IP 변경을 여러 번 누르지 마세요."
 }

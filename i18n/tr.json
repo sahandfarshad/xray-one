@@ -506,5 +506,17 @@
  "panel.warpLic": "WARP+ anahtarı (isteğe bağlı)",
  "panel.warpExit": "Çıkış {ip} · {loc} ({colo})",
  "panel.warpCheck": "Kontrol",
- "panel.warpWait": "Önce WARP'ı açıp kaydedin; yanıt verince inbound seçin."
+ "panel.warpWait": "Önce WARP'ı açıp kaydedin; yanıt verince inbound seçin.",
+ "sub.fromFirst": "İlk bağlantıda başlar",
+ "sub.resetOn": "Trafik sıfırlanma tarihi",
+ "sub.daily": "Günlük kullanım (30 gün)",
+ "panel.firstUse": "İlk bağlantıdan say",
+ "panel.monthly": "Trafiği her ay sıfırla",
+ "panel.waitFirst": "ilk bağlantı bekleniyor",
+ "panel.resetOn": "sıfırlama {date}",
+ "panel.dailyUse": "Günlük kullanım, son 30 gün",
+ "panel.debugT": "Hata ayıklama dosyası",
+ "panel.debugH": "Sürümler, servis durumları, portlar ve son loglar tek dosyada; anahtarlar, parolalar, UUID'ler ve tokenler çıkarılmış. SSH'den de: xray-one debug",
+ "panel.debugDl": "İndir",
+ "panel.warpRetry": "WARP şu anda bu sunucuya yanıt vermiyor (genellikle geçici bir Cloudflare sınırı). Birkaç saat sonra tekrar deneyin ve IP değiştir'e art arda basmayın."
 }

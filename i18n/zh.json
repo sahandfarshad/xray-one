@@ -506,5 +506,17 @@
  "panel.warpLic": "WARP+ 密钥（可选）",
  "panel.warpExit": "出口 {ip} · {loc} ({colo})",
  "panel.warpCheck": "检查",
- "panel.warpWait": "先开启 WARP 并保存；它响应后再选择入站。"
+ "panel.warpWait": "先开启 WARP 并保存；它响应后再选择入站。",
+ "sub.fromFirst": "从首次连接开始计算",
+ "sub.resetOn": "流量重置日期",
+ "sub.daily": "每日用量（30 天）",
+ "panel.firstUse": "从首次连接开始计算",
+ "panel.monthly": "每月重置流量",
+ "panel.waitFirst": "等待首次连接",
+ "panel.resetOn": "{date} 重置",
+ "panel.dailyUse": "每日用量，最近 30 天",
+ "panel.debugT": "诊断文件",
+ "panel.debugH": "版本、服务状态、端口和最近日志汇总到一个文件，已去除密钥、密码、UUID 和令牌。也可在 SSH 中运行：xray-one debug",
+ "panel.debugDl": "下载",
+ "panel.warpRetry": "WARP 目前没有响应此服务器（通常是 Cloudflare 的临时限制）。请几小时后再试，不要连续多次点击更换 IP。"
 }

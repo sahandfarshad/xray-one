@@ -217,6 +217,7 @@ func (a *App) handleAddUser(w http.ResponseWriter, r *http.Request) {
 	a.store.Update(req.Email, func(m *ClientMeta) { applyLimits(m, req.clientReq, true) })
 	if err := a.setUserInbounds(req.Email, a.applyFolders(req.Email, req)); err != nil {
 		a.store.Forget(req.Email)
+		a.usage.forget(req.Email)
 		fail(w, 400, err)
 		return
 	}
@@ -264,6 +265,7 @@ func (a *App) handleDelUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.store.Forget(email)
+	a.usage.forget(email)
 	writeJSONResp(w, 200, map[string]bool{"ok": true})
 }
 

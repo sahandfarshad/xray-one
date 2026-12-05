@@ -506,5 +506,17 @@
  "panel.warpLic": "WARP+ کلید (اختیاری)",
  "panel.warpExit": "ایگزٹ {ip} · {loc} ({colo})",
  "panel.warpCheck": "چیک",
- "panel.warpWait": "پہلے WARP آن کر کے محفوظ کریں؛ جواب ملنے پر ان باؤنڈ چنیں۔"
+ "panel.warpWait": "پہلے WARP آن کر کے محفوظ کریں؛ جواب ملنے پر ان باؤنڈ چنیں۔",
+ "sub.fromFirst": "پہلے کنکشن سے شروع ہوگی",
+ "sub.resetOn": "ڈیٹا دوبارہ صفر ہوگا",
+ "sub.daily": "روزانہ استعمال (30 دن)",
+ "panel.firstUse": "پہلے کنکشن سے گنیں",
+ "panel.monthly": "ہر مہینے ڈیٹا صفر کریں",
+ "panel.waitFirst": "پہلے کنکشن کا انتظار",
+ "panel.resetOn": "صفر {date}",
+ "panel.dailyUse": "روزانہ استعمال، پچھلے 30 دن",
+ "panel.debugT": "ڈیبگ فائل",
+ "panel.debugH": "ورژن، سروسز کی حالت، پورٹس اور حالیہ لاگز ایک فائل میں، کلیدوں، پاس ورڈز، UUIDs اور ٹوکنز کے بغیر۔ SSH سے بھی: xray-one debug",
+ "panel.debugDl": "ڈاؤن لوڈ",
+ "panel.warpRetry": "WARP ابھی اس سرور کو جواب نہیں دے رہا (اکثر Cloudflare کی عارضی حد)۔ چند گھنٹے بعد دوبارہ کوشش کریں اور بار بار IP تبدیل نہ دبائیں۔"
 }

@@ -55,12 +55,7 @@ func (a *App) renameClient(from, to string) error {
 	// traffic counted under the old name until now goes to the client first
 	if core := DetectCore(); core.APIAddr != "" {
 		if st, err := statsQuery(core, core.APIAddr); err == nil {
-			for email, v := range st {
-				if v[0] != 0 || v[1] != 0 {
-					email = a.store.Alias(email)
-					a.store.Update(email, func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
-				}
-			}
+			a.countTraffic(st)
 		}
 	}
 	a.store.SetAlias(from, to) // a late counter for the old name still lands here
@@ -96,6 +91,8 @@ func (a *App) renameClient(from, to string) error {
 		}
 	}
 	a.store.Clients[to] = m
+	a.usage.rename(from, to)
+	a.usage.save(true)
 	return a.store.saveLocked()
 }
 

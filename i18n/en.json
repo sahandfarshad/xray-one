@@ -506,5 +506,17 @@
  "panel.warpLic": "WARP+ key (optional)",
  "panel.warpExit": "Exit {ip} · {loc} ({colo})",
  "panel.warpCheck": "Check",
- "panel.warpWait": "Turn WARP on and save first; once it answers you can pick inbounds."
+ "panel.warpWait": "Turn WARP on and save first; once it answers you can pick inbounds.",
+ "sub.fromFirst": "Starts at the first connection",
+ "sub.resetOn": "Traffic resets on",
+ "sub.daily": "Daily usage (30 days)",
+ "panel.firstUse": "Count from first connection",
+ "panel.monthly": "Reset traffic every month",
+ "panel.waitFirst": "waiting for first connection",
+ "panel.resetOn": "resets {date}",
+ "panel.dailyUse": "Daily usage, last 30 days",
+ "panel.debugT": "Debug file",
+ "panel.debugH": "Versions, service states, ports and recent logs in one file, with keys, passwords, UUIDs and tokens removed. Also from SSH: xray-one debug",
+ "panel.debugDl": "Download",
+ "panel.warpRetry": "WARP is not answering this server right now (often a temporary Cloudflare limit). Try again in a few hours and avoid pressing Change IP many times."
 }

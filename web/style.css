@@ -327,3 +327,8 @@ input[type=checkbox],input[type=radio]{width:16px;height:16px;padding:0;margin:0
 .offer p{margin:0 0 .6rem}
 .howto{margin:.4rem 0;padding-inline-start:1.2rem;line-height:1.7}
 .howto li{margin:.25rem 0}
+.udaily{margin:.6rem 0 .2rem}
+.uchart{display:flex;align-items:flex-end;gap:2px;height:80px;padding-bottom:14px;margin-top:.35rem}
+.uchart .ucol{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;min-width:0}
+.uchart .ucol i{display:block;width:100%;background:var(--accent);border-radius:3px 3px 0 0}
+.uchart .ucol span{position:absolute;bottom:-14px;font-size:9px;color:var(--muted,#888)}

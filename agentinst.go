@@ -402,6 +402,7 @@ func agentMenu() {
 		fmt.Println("   4) Restart services")
 		fmt.Println("   5) Recent log")
 		fmt.Println("   6) Subscription mirror (own domain + SSL, works when the panel is filtered)")
+		fmt.Println("   7) Debug file (no keys or UUIDs, to share)")
 		fmt.Println("   9) Uninstall everything (start fresh)")
 		fmt.Println("   0) Exit")
 		switch ask("  › Choose: ") {
@@ -451,6 +452,10 @@ func agentMenu() {
 			}
 		case "6":
 			agentSubMenu()
+		case "7":
+			if err := cliDebug("/etc/xray-one", ""); err != nil {
+				fmt.Println("Debug file failed:", err)
+			}
 		case "9":
 			agentPurge(false)
 			if len(agentInsts()) == 0 {

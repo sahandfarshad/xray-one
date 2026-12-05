@@ -15,6 +15,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,6 +82,10 @@ type subView struct {
 	DaysN                     int
 	Today                     bool
 	Never                     bool
+	WaitDays                  string // validity starts at the first connection (this many days)
+	ResetDate                 string // next monthly traffic reset
+	Daily                     []subDay
+	HasDaily                  bool
 	SubURL, SubQR             string
 	SubAlt                    []string
 	Configs                   []subCfg
@@ -224,9 +229,15 @@ func (a *App) serveSubPage(w http.ResponseWriter, r *http.Request, m *ClientMeta
 		case time.Until(t) > 0:
 			v.Today = true
 		}
+	} else if m.StartDays > 0 {
+		v.WaitDays = strconv.FormatFloat(m.StartDays, 'f', -1, 64)
 	} else {
 		v.Never = true
 	}
+	if m.Monthly && m.ResetAt > 0 {
+		v.ResetDate = time.Unix(m.ResetAt, 0).Format("2006-01-02")
+	}
+	v.Daily, v.HasDaily = subChart(a.usage.last(m.Email, 30, time.Now()))
 	switch {
 	case !m.Disabled:
 		v.State, v.StateKey = "ok", "active"

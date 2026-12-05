@@ -29,6 +29,11 @@ type ClientMeta struct {
 	Folder     string                     `json:"folder,omitempty"` // client folder (folders.go)
 	Follow     []string                   `json:"follow,omitempty"` // inbound folders the client takes whole
 	Skip       []string                   `json:"skip,omitempty"`   // inbounds of followed folders the admin unticked
+	// limits.go: validity that starts at the first connection, and a
+	// traffic counter that goes back to zero every month
+	StartDays float64 `json:"startDays,omitempty"` // >0: waiting for first use; expiry = first use + this many days
+	Monthly   bool    `json:"monthly,omitempty"`   // traffic resets every month
+	ResetAt   int64   `json:"resetAt,omitempty"`   // next monthly reset (0 = starts at first use)
 }
 
 type PanelConfig struct {

@@ -246,6 +246,12 @@ func runMenu(dir string) {
 			return
 		case "11":
 			backupMenu(dir)
+		case "12":
+			rescueMenu(dir)
+		case "13":
+			if err := cliDebug(dir, ""); err != nil {
+				fmt.Println("Debug file failed:", err)
+			}
 		case "0", "q", "exit":
 			clearScreen()
 			return
@@ -338,6 +344,8 @@ func drawMenu(app *App, c Core) {
 	item("8", "Logs")
 	item("9", "Update XRay One")
 	item("11", "Backup / restore (moving to a new server)")
+	item("12", "Panel rescue (domain / SSL / Cloudflare broken)")
+	item("13", "Debug file (no keys or UUIDs, to share)")
 	item("10", cRed+"Uninstall XRay One"+cReset)
 	fmt.Println()
 	item("0", dim("Exit"))
@@ -547,4 +555,62 @@ func uninstall(dir string) {
 		os.Remove(exe)
 	}
 	fmt.Println("XRay One removed.")
+}
+
+// rescueMenu: when the panel's domain, certificate or Cloudflare breaks,
+// shows where the panel is and can put it back on the server's IP with
+// plain HTTP (no domain, no SSL).
+func rescueMenu(dir string) {
+	st, err := OpenStore(dir)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	app := &App{store: st}
+	cfg := st.Cfg
+	ip := publicIP()
+	fmt.Println()
+	fmt.Println("  Panel rescue")
+	fmt.Println("   Current address: " + bold(app.PanelURL()))
+	if ip != "" {
+		scheme := "http"
+		if cfg.CertFile != "" && cfg.KeyFile != "" {
+			scheme = "https"
+		}
+		fmt.Println("   By IP:           " + scheme + "://" + ip + portOf(cfg.Listen) + cfg.BasePath)
+		if scheme == "https" {
+			fmt.Println("   " + dim("(by IP the browser warns about the certificate; you can still go on)"))
+		}
+	}
+	if strings.HasPrefix(cfg.Listen, "127.0.0.1") {
+		fmt.Println("   " + cYel + "The panel is private: open it through an SSH tunnel, or use option 5 to make it public." + cReset)
+	}
+	fmt.Printf("   Panel service: %s\n", orDefault(svc("is-active", "xray-one"), "?"))
+	fmt.Println()
+	if cfg.Domain == "" && cfg.CertFile == "" {
+		fmt.Println("   The panel already uses the IP without SSL. Nothing to change.")
+		return
+	}
+	fmt.Println("   1) Go back to the IP without domain or SSL (the certificate files stay on disk)")
+	fmt.Println("   0) Back")
+	if prompt("  Choose", "0") != "1" {
+		return
+	}
+	old := cfg.Domain
+	st.Cfg.Domain, st.Cfg.CertFile, st.Cfg.KeyFile, st.Cfg.Managed = "", "", "", false
+	if old != "" && ip != "" && (st.Cfg.PublicHost == old || strings.Contains(st.Cfg.SubBase, old)) {
+		fmt.Println()
+		fmt.Println("   Client links and subscription links also use " + old + ".")
+		fmt.Println("   " + dim("Changing them changes every user's configs; users must update their subscription."))
+		if strings.ToLower(prompt("   Use the IP in client links too? (y/N)", "n")) == "y" {
+			if st.Cfg.PublicHost == old {
+				st.Cfg.PublicHost = ip
+			}
+			if strings.Contains(st.Cfg.SubBase, old) {
+				st.Cfg.SubBase = ""
+			}
+		}
+	}
+	saveAndRestart(st)
+	fmt.Println("   New panel address: " + bold((&App{store: st}).PanelURL()))
 }

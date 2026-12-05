@@ -506,5 +506,17 @@
  "panel.warpLic": "WARP+ açary (hökmany däl)",
  "panel.warpExit": "Çykyş {ip} · {loc} ({colo})",
  "panel.warpCheck": "Barla",
- "panel.warpWait": "Ilki WARP-y açyp ýatda saklaň; jogap berende inbound saýlaň."
+ "panel.warpWait": "Ilki WARP-y açyp ýatda saklaň; jogap berende inbound saýlaň.",
+ "sub.fromFirst": "Ilkinji birikmeden başlaýar",
+ "sub.resetOn": "Trafik täzelenýän sene",
+ "sub.daily": "Gündelik ulanyş (30 gün)",
+ "panel.firstUse": "Ilkinji birikmeden hasapla",
+ "panel.monthly": "Trafigi her aý nola getir",
+ "panel.waitFirst": "ilkinji birikme garaşylýar",
+ "panel.resetOn": "täzelenýär {date}",
+ "panel.dailyUse": "Gündelik ulanyş, soňky 30 gün",
+ "panel.debugT": "Näsazlyk faýly",
+ "panel.debugH": "Wersiýalar, hyzmatlaryň ýagdaýy, portlar we soňky loglar bir faýlda; açarlar, parollar, UUID-ler we tokenler aýrylan. SSH-den hem: xray-one debug",
+ "panel.debugDl": "Ýükläp al",
+ "panel.warpRetry": "WARP häzir bu serwere jogap bermeýär (köplenç Cloudflare-iň wagtlaýyn çägi). Birnäçe sagatdan soň täzeden synanyşyň we IP üýtget düwmesine yzly-yzyna basmaň."
 }

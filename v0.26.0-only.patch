@@ -1,0 +1,2258 @@
+diff --git a/README.md b/README.md
+index b6c2939..415e939 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,14 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.26.0
++- Client validity can start at the first connection ("Count from first connection" in the client window): the days begin when the client first moves traffic.
++- "Reset traffic every month": the client's traffic goes back to zero one month after it was turned on (or after the first connection) and every month after; a client paused only for running out of traffic comes back on by itself.
++- Daily usage chart (last 30 days) in the client window and on the subscription page. Kept in `usage.json` for 62 days.
++- Panel rescue: SSH menu option 12 or `xray-one rescue` shows the panel address and can put the panel back on the server IP with plain HTTP when the domain, certificate or Cloudflare breaks (client links change only if you say yes).
++- Debug file: `xray-one debug [FILE]`, menu option 13 (option 7 on a middle server) or Settings → Debug file. Versions, service states, ports, recent logs and settings in one text file, with keys, passwords, UUIDs, tokens and the secret path removed.
++- WARP: when the check fails because WARP does not answer, the panel suggests trying again in a few hours.
++
+ ## v0.25.1
+ - WARP comes up in two steps: on first use or after Change IP, WARP starts on its own and inbounds and sites move to it only once it answers. If it does not answer, they stay as they are and the panel says so.
+ - Check button: shows WARP's exit IP and location (Cloudflare trace through a loopback-only probe inbound `xo-warp-probe`, hidden from inbound lists).
+diff --git a/agentinst.go b/agentinst.go
+index af40956..8c43a83 100644
+--- a/agentinst.go
++++ b/agentinst.go
+@@ -402,6 +402,7 @@ func agentMenu() {
+ 		fmt.Println("   4) Restart services")
+ 		fmt.Println("   5) Recent log")
+ 		fmt.Println("   6) Subscription mirror (own domain + SSL, works when the panel is filtered)")
++		fmt.Println("   7) Debug file (no keys or UUIDs, to share)")
+ 		fmt.Println("   9) Uninstall everything (start fresh)")
+ 		fmt.Println("   0) Exit")
+ 		switch ask("  › Choose: ") {
+@@ -451,6 +452,10 @@ func agentMenu() {
+ 			}
+ 		case "6":
+ 			agentSubMenu()
++		case "7":
++			if err := cliDebug("/etc/xray-one", ""); err != nil {
++				fmt.Println("Debug file failed:", err)
++			}
+ 		case "9":
+ 			agentPurge(false)
+ 			if len(agentInsts()) == 0 {
+diff --git a/debug.go b/debug.go
+new file mode 100644
+index 0000000..e1b73dd
+--- /dev/null
++++ b/debug.go
+@@ -0,0 +1,222 @@
++package main
++
++// Debug bundle: one text file with versions, service states, listening
++// ports, recent logs and the settings files, with keys, passwords, UUIDs,
++// tokens and the panel's secret path removed. Made with `xray-one debug
++// [FILE]`, menu option 13 (panel or middle server) or GET /api/debug.
++
++import (
++	"bytes"
++	"encoding/json"
++	"fmt"
++	"net/http"
++	"os"
++	"path/filepath"
++	"regexp"
++	"runtime"
++	"sort"
++	"strings"
++	"time"
++)
++
++var (
++	reUUID    = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
++	reB64Key  = regexp.MustCompile(`\b[A-Za-z0-9+/_-]{42,44}={0,2}`)
++	reHexTok  = regexp.MustCompile(`(?i)\b[0-9a-f]{32,}\b`)
++	reBcrypt  = regexp.MustCompile(`\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}`)
++	reURLPass = regexp.MustCompile(`(://[^:/@\s]+:)[^@\s]+@`)
++	reSecret  = regexp.MustCompile(`(?i)("?(?:password|passwd|pass|secret|secretkey|privatekey|presharedkey|token|license|auth|authorization|key|seed|psk|shortids?|subtoken|passhash|obfs-password)"?\s*[:=]\s*)("[^"]*"|\[[^\]]*\]|[^\s,}]+)`)
++)
++
++// debugRedactKeys: JSON keys whose values are always hidden.
++var debugRedactKeys = map[string]bool{
++	"id": true, "password": true, "pass": true, "secret": true, "secretkey": true, "privatekey": true,
++	"presharedkey": true, "token": true, "license": true, "auth": true, "key": true, "seed": true,
++	"psk": true, "shortids": true, "shortid": true, "subtoken": true, "passhash": true, "mldsa65seed": true,
++	"decryption": true, "encryption": true, "publickey": true, "pbk": true, "sid": true, "acct": true,
++	"saved": true, "basepath": true, "spiderx": true,
++}
++
++// redactJSON hides secret values in any JSON document; it falls back to
++// text redaction when the input is not JSON.
++func redactJSON(b []byte) []byte {
++	var v any
++	if json.Unmarshal(b, &v) != nil {
++		return []byte(redactText(string(b)))
++	}
++	v = redactValue(v)
++	out, _ := json.MarshalIndent(v, "", "  ")
++	return []byte(redactText(string(out)))
++}
++
++func redactValue(v any) any {
++	switch t := v.(type) {
++	case map[string]any:
++		for k, x := range t {
++			if debugRedactKeys[strings.ToLower(k)] {
++				if x != nil && x != "" {
++					t[k] = "[hidden]"
++				}
++				continue
++			}
++			t[k] = redactValue(x)
++		}
++	case []any:
++		for i := range t {
++			t[i] = redactValue(t[i])
++		}
++	}
++	return v
++}
++
++func redactText(s string) string {
++	s = reBcrypt.ReplaceAllString(s, "[hidden]")
++	s = reURLPass.ReplaceAllString(s, "${1}[hidden]@")
++	s = reSecret.ReplaceAllString(s, "${1}[hidden]")
++	s = reUUID.ReplaceAllString(s, "[uuid]")
++	s = reHexTok.ReplaceAllString(s, "[token]")
++	s = reB64Key.ReplaceAllString(s, "[key]")
++	return s
++}
++
++// buildDebug collects the bundle. dir is the panel's state folder.
++func buildDebug(dir string) []byte {
++	var b bytes.Buffer
++	sec := func(name string) { fmt.Fprintf(&b, "\n===== %s =====\n", name) }
++	cmd := func(timeout time.Duration, name string, args ...string) string {
++		out, err := run(timeout, name, args...)
++		if err != nil && out == "" {
++			return "(" + err.Error() + ")\n"
++		}
++		return out
++	}
++	fmt.Fprintf(&b, "XRay One debug bundle\nmade: %s\nversion: %s  %s/%s\n", time.Now().UTC().Format(time.RFC3339), version, runtime.GOOS, runtime.GOARCH)
++	fmt.Fprintln(&b, "Keys, passwords, UUIDs, tokens and the secret path are removed.")
++
++	sec("system")
++	if r, err := os.ReadFile("/etc/os-release"); err == nil {
++		for _, l := range strings.Split(string(r), "\n") {
++			if strings.HasPrefix(l, "PRETTY_NAME=") {
++				b.WriteString(l + "\n")
++			}
++		}
++	}
++	b.WriteString(cmd(5*time.Second, "uname", "-r"))
++	b.WriteString(cmd(5*time.Second, "uptime"))
++	b.WriteString(cmd(5*time.Second, "free", "-m"))
++	b.WriteString(cmd(5*time.Second, "df", "-h", "/"))
++
++	sec("xray")
++	c := DetectCore()
++	fmt.Fprintf(&b, "installed=%v version=%s service=%s config=%s api=%v configOK=%v\n", c.Installed, c.Version, c.Active, c.ConfigPath, c.APIAddr != "", c.ConfigOK)
++	if c.ConfigPath != "" && c.Bin != "" {
++		b.WriteString(redactText(cmd(20*time.Second, c.Bin, "run", "-test", "-c", c.ConfigPath)))
++	}
++
++	sec("services")
++	units := cmd(10*time.Second, "systemctl", "list-units", "--all", "--no-legend", "--plain", "xray*", "xo-*")
++	b.WriteString(units)
++	var names []string
++	for _, l := range strings.Split(units, "\n") {
++		if f := strings.Fields(l); len(f) > 0 && strings.HasSuffix(f[0], ".service") {
++			names = append(names, f[0])
++		}
++	}
++
++	sec("listening ports (xray / xray-one / carriers)")
++	for _, l := range strings.Split(cmd(10*time.Second, "ss", "-H", "-ltnup"), "\n") {
++		if strings.Contains(l, "xray") || strings.Contains(l, "xo-") || strings.Contains(l, "frp") || strings.Contains(l, "backhaul") {
++			b.WriteString(l + "\n")
++		}
++	}
++
++	sec("network")
++	b.WriteString(cmd(5*time.Second, "ip", "-br", "addr"))
++	b.WriteString(cmd(5*time.Second, "ip", "rule"))
++
++	for _, u := range names {
++		sec("log " + u + " (last 150 lines)")
++		b.WriteString(redactText(cmd(15*time.Second, "journalctl", "-u", u, "-n", "150", "--no-pager", "-o", "short-iso")))
++	}
++
++	// settings files of the panel and of every middle-server instance
++	dirs := []string{dir}
++	if m, _ := filepath.Glob(agentBaseDir + "*"); len(m) > 0 {
++		dirs = append(dirs, m...)
++	}
++	for _, d := range dirs {
++		files, _ := filepath.Glob(filepath.Join(d, "*.json"))
++		sort.Strings(files)
++		for _, f := range files {
++			base := filepath.Base(f)
++			if base == "traffic.json" || base == "usage.json" || strings.HasSuffix(base, ".tmp") {
++				continue
++			}
++			raw, err := os.ReadFile(f)
++			if err != nil || len(raw) > 4<<20 {
++				continue
++			}
++			sec(f)
++			if base == "state.json" {
++				raw = debugStateSummary(raw)
++			}
++			b.Write(redactJSON(raw))
++			b.WriteString("\n")
++		}
++	}
++	if c.ConfigPath != "" {
++		if raw, err := os.ReadFile(c.ConfigPath); err == nil {
++			sec(c.ConfigPath)
++			b.Write(redactJSON(raw))
++			b.WriteString("\n")
++		}
++	}
++	return b.Bytes()
++}
++
++// debugStateSummary keeps state.json but replaces the client list with a
++// count, so the bundle stays small and holds no user list.
++func debugStateSummary(raw []byte) []byte {
++	var m map[string]any
++	if json.Unmarshal(raw, &m) != nil {
++		return raw
++	}
++	if cl, ok := m["clients"].(map[string]any); ok {
++		dis := 0
++		for _, v := range cl {
++			if c, ok := v.(map[string]any); ok && c["disabled"] == true {
++				dis++
++			}
++		}
++		m["clients"] = fmt.Sprintf("%d clients (%d paused)", len(cl), dis)
++	}
++	out, _ := json.Marshal(m)
++	return out
++}
++
++func debugFileName() string {
++	return "xray-one-debug-" + time.Now().Format("20060102-150405") + ".txt"
++}
++
++func cliDebug(dir, file string) error {
++	if file == "" {
++		file = filepath.Join("/root", debugFileName())
++		if _, err := os.Stat("/root"); err != nil {
++			file = debugFileName()
++		}
++	}
++	if err := os.WriteFile(file, buildDebug(dir), 0o600); err != nil {
++		return err
++	}
++	fmt.Println("Debug file:", file)
++	fmt.Println("Keys, passwords, UUIDs and tokens are removed. Look it over before you share it.")
++	return nil
++}
++
++// GET /api/debug: the same bundle as a download.
++func (a *App) handleDebug(w http.ResponseWriter, r *http.Request) {
++	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
++	w.Header().Set("Content-Disposition", `attachment; filename="`+debugFileName()+`"`)
++	w.Header().Set("Cache-Control", "no-store")
++	_, _ = w.Write(buildDebug(a.store.dir))
++}
+diff --git a/i18n/am.json b/i18n/am.json
+index 62414cc..597b4f3 100644
+--- a/i18n/am.json
++++ b/i18n/am.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "የWARP+ ቁልፍ (አማራጭ)",
+  "panel.warpExit": "መውጫ {ip} · {loc} ({colo})",
+  "panel.warpCheck": "አረጋግጥ",
+- "panel.warpWait": "መጀመሪያ WARPን አብርተህ አስቀምጥ፤ ሲመልስ inbound ምረጥ።"
++ "panel.warpWait": "መጀመሪያ WARPን አብርተህ አስቀምጥ፤ ሲመልስ inbound ምረጥ።",
++ "sub.fromFirst": "ከመጀመሪያው ግንኙነት ይጀምራል",
++ "sub.resetOn": "ዳታ የሚታደስበት",
++ "sub.daily": "የቀን አጠቃቀም (30 ቀናት)",
++ "panel.firstUse": "ከመጀመሪያው ግንኙነት ጀምሮ ቁጠር",
++ "panel.monthly": "በየወሩ ዳታን አድስ",
++ "panel.waitFirst": "የመጀመሪያ ግንኙነት በመጠበቅ ላይ",
++ "panel.resetOn": "ይታደሳል {date}",
++ "panel.dailyUse": "የቀን አጠቃቀም፣ ያለፉት 30 ቀናት",
++ "panel.debugT": "የችግር መፈለጊያ ፋይል",
++ "panel.debugH": "ስሪቶች፣ የአገልግሎቶች ሁኔታ፣ ፖርቶች እና የቅርብ ሎጎች በአንድ ፋይል፣ ቁልፎች፣ የይለፍ ቃሎች፣ UUIDዎች እና ቶክኖች ተወግደው። ከSSHም: xray-one debug",
++ "panel.debugDl": "አውርድ",
++ "panel.warpRetry": "WARP አሁን ለዚህ ሰርቨር መልስ እየሰጠ አይደለም (ብዙውን ጊዜ የCloudflare ጊዜያዊ ገደብ)። ከጥቂት ሰዓታት በኋላ እንደገና ይሞክሩ፣ IP ቀይርን ደጋግመው አይጫኑ።"
+ }
+diff --git a/i18n/ar.json b/i18n/ar.json
+index b44cd19..724fa37 100644
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "مفتاح WARP+ (اختياري)",
+  "panel.warpExit": "المخرج {ip} · {loc} ({colo})",
+  "panel.warpCheck": "فحص",
+- "panel.warpWait": "شغّل WARP واحفظ أولاً؛ عندما يستجيب اختر الواردات."
++ "panel.warpWait": "شغّل WARP واحفظ أولاً؛ عندما يستجيب اختر الواردات.",
++ "sub.fromFirst": "تبدأ من أول اتصال",
++ "sub.resetOn": "يُعاد تعيين الحجم في",
++ "sub.daily": "الاستهلاك اليومي (30 يومًا)",
++ "panel.firstUse": "العد من أول اتصال",
++ "panel.monthly": "تصفير الحجم كل شهر",
++ "panel.waitFirst": "بانتظار أول اتصال",
++ "panel.resetOn": "تصفير {date}",
++ "panel.dailyUse": "الاستهلاك اليومي، آخر 30 يومًا",
++ "panel.debugT": "ملف التشخيص",
++ "panel.debugH": "الإصدارات وحالة الخدمات والمنافذ والسجلات الأخيرة في ملف واحد، بدون المفاتيح وكلمات المرور وUUID والرموز. من SSH أيضًا: xray-one debug",
++ "panel.debugDl": "تنزيل",
++ "panel.warpRetry": "WARP لا يستجيب لهذا الخادم الآن (غالبًا قيد مؤقت من Cloudflare). حاول مجددًا بعد بضع ساعات وتجنّب الضغط على تغيير IP مرات كثيرة."
+ }
+diff --git a/i18n/be.json b/i18n/be.json
+index c67f42a..140d93e 100644
+--- a/i18n/be.json
++++ b/i18n/be.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "Ключ WARP+ (неабавязкова)",
+  "panel.warpExit": "Выхад {ip} · {loc} ({colo})",
+  "panel.warpCheck": "Праверыць",
+- "panel.warpWait": "Спачатку ўключыце WARP і захавайце; калі ён адкажа, выберыце ўваходныя."
++ "panel.warpWait": "Спачатку ўключыце WARP і захавайце; калі ён адкажа, выберыце ўваходныя.",
++ "sub.fromFirst": "Пачнецца з першага падключэння",
++ "sub.resetOn": "Трафік абнуліцца",
++ "sub.daily": "Расход па днях (30 дзён)",
++ "panel.firstUse": "Лічыць з першага падключэння",
++ "panel.monthly": "Абнуляць трафік кожны месяц",
++ "panel.waitFirst": "чакае першага падключэння",
++ "panel.resetOn": "абнуленне {date}",
++ "panel.dailyUse": "Расход па днях, апошнія 30 дзён",
++ "panel.debugT": "Файл дыягностыкі",
++ "panel.debugH": "Версіі, стан службаў, порты і свежыя логі ў адным файле, без ключоў, пароляў, UUID і токенаў. Таксама з SSH: xray-one debug",
++ "panel.debugDl": "Спампаваць",
++ "panel.warpRetry": "WARP зараз не адказвае гэтаму серверу (звычайна часовае абмежаванне Cloudflare). Паспрабуйце праз некалькі гадзін і не націскайце «Змяніць IP» шмат разоў запар."
+ }
+diff --git a/i18n/en.json b/i18n/en.json
+index fae2931..89ed790 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "WARP+ key (optional)",
+  "panel.warpExit": "Exit {ip} · {loc} ({colo})",
+  "panel.warpCheck": "Check",
+- "panel.warpWait": "Turn WARP on and save first; once it answers you can pick inbounds."
++ "panel.warpWait": "Turn WARP on and save first; once it answers you can pick inbounds.",
++ "sub.fromFirst": "Starts at the first connection",
++ "sub.resetOn": "Traffic resets on",
++ "sub.daily": "Daily usage (30 days)",
++ "panel.firstUse": "Count from first connection",
++ "panel.monthly": "Reset traffic every month",
++ "panel.waitFirst": "waiting for first connection",
++ "panel.resetOn": "resets {date}",
++ "panel.dailyUse": "Daily usage, last 30 days",
++ "panel.debugT": "Debug file",
++ "panel.debugH": "Versions, service states, ports and recent logs in one file, with keys, passwords, UUIDs and tokens removed. Also from SSH: xray-one debug",
++ "panel.debugDl": "Download",
++ "panel.warpRetry": "WARP is not answering this server right now (often a temporary Cloudflare limit). Try again in a few hours and avoid pressing Change IP many times."
+ }
+diff --git a/i18n/es.json b/i18n/es.json
+index 207bde3..229fe56 100644
+--- a/i18n/es.json
++++ b/i18n/es.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "Clave WARP+ (opcional)",
+  "panel.warpExit": "Salida {ip} · {loc} ({colo})",
+  "panel.warpCheck": "Comprobar",
+- "panel.warpWait": "Activa WARP y guarda primero; cuando responda, elige los inbounds."
++ "panel.warpWait": "Activa WARP y guarda primero; cuando responda, elige los inbounds.",
++ "sub.fromFirst": "Empieza con la primera conexión",
++ "sub.resetOn": "El tráfico se reinicia el",
++ "sub.daily": "Uso diario (30 días)",
++ "panel.firstUse": "Contar desde la primera conexión",
++ "panel.monthly": "Reiniciar el tráfico cada mes",
++ "panel.waitFirst": "esperando la primera conexión",
++ "panel.resetOn": "se reinicia {date}",
++ "panel.dailyUse": "Uso diario, últimos 30 días",
++ "panel.debugT": "Archivo de diagnóstico",
++ "panel.debugH": "Versiones, estado de servicios, puertos y registros recientes en un archivo, sin claves, contraseñas, UUID ni tokens. También desde SSH: xray-one debug",
++ "panel.debugDl": "Descargar",
++ "panel.warpRetry": "WARP no responde a este servidor ahora (suele ser un límite temporal de Cloudflare). Inténtelo de nuevo en unas horas y no pulse Cambiar IP muchas veces seguidas."
+ }
+diff --git a/i18n/fa.json b/i18n/fa.json
+index 18867df..b0c1002 100644
+--- a/i18n/fa.json
++++ b/i18n/fa.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "کلید WARP+ (اختیاری)",
+  "panel.warpExit": "خروجی {ip} · {loc} ({colo})",
+  "panel.warpCheck": "بررسی",
+- "panel.warpWait": "اول WARP را روشن و ذخیره کن؛ وقتی جواب داد اینباندها را انتخاب کن."
++ "panel.warpWait": "اول WARP را روشن و ذخیره کن؛ وقتی جواب داد اینباندها را انتخاب کن.",
++ "sub.fromFirst": "از اولین اتصال شروع می‌شود",
++ "sub.resetOn": "صفر شدن حجم در",
++ "sub.daily": "مصرف روزانه (۳۰ روز)",
++ "panel.firstUse": "شروع از اولین اتصال",
++ "panel.monthly": "هر ماه حجم صفر شود",
++ "panel.waitFirst": "در انتظار اولین اتصال",
++ "panel.resetOn": "صفر شدن {date}",
++ "panel.dailyUse": "مصرف روزانه، ۳۰ روز اخیر",
++ "panel.debugT": "فایل عیب‌یابی",
++ "panel.debugH": "نسخه‌ها، وضعیت سرویس‌ها، پورت‌ها و لاگ‌های اخیر در یک فایل، بدون کلیدها، رمزها، UUIDها و توکن‌ها. از SSH هم: xray-one debug",
++ "panel.debugDl": "دانلود",
++ "panel.warpRetry": "WARP الان به این سرور جواب نمی‌دهد (معمولاً محدودیت موقت Cloudflare). چند ساعت بعد دوباره امتحان کنید و «تغییر IP» را پشت سر هم نزنید."
+ }
+diff --git a/i18n/ko.json b/i18n/ko.json
+index 09eaf10..8d08971 100644
+--- a/i18n/ko.json
++++ b/i18n/ko.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "WARP+ 키 (선택)",
+  "panel.warpExit": "출구 {ip} · {loc} ({colo})",
+  "panel.warpCheck": "확인",
+- "panel.warpWait": "먼저 WARP를 켜고 저장하십시오. 응답하면 인바운드를 고르십시오."
++ "panel.warpWait": "먼저 WARP를 켜고 저장하십시오. 응답하면 인바운드를 고르십시오.",
++ "sub.fromFirst": "첫 연결부터 시작",
++ "sub.resetOn": "트래픽 초기화일",
++ "sub.daily": "일별 사용량 (30일)",
++ "panel.firstUse": "첫 연결부터 계산",
++ "panel.monthly": "매월 트래픽 초기화",
++ "panel.waitFirst": "첫 연결 대기 중",
++ "panel.resetOn": "{date} 초기화",
++ "panel.dailyUse": "일별 사용량, 최근 30일",
++ "panel.debugT": "진단 파일",
++ "panel.debugH": "버전, 서비스 상태, 포트, 최근 로그를 하나의 파일로, 키·비밀번호·UUID·토큰은 제거됩니다. SSH에서도: xray-one debug",
++ "panel.debugDl": "다운로드",
++ "panel.warpRetry": "WARP가 지금 이 서버에 응답하지 않습니다(대개 Cloudflare의 일시적 제한). 몇 시간 뒤 다시 시도하고 IP 변경을 여러 번 누르지 마세요."
+ }
+diff --git a/i18n/my.json b/i18n/my.json
+index 1b4f8e9..a0f296c 100644
+--- a/i18n/my.json
++++ b/i18n/my.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "WARP+ ကီး (ရွေးချယ်ရန်)",
+  "panel.warpExit": "ထွက်ပေါက် {ip} · {loc} ({colo})",
+  "panel.warpCheck": "စစ်ရန်",
+- "panel.warpWait": "WARP ကို အရင်ဖွင့်ပြီး သိမ်းပါ၊ တုံ့ပြန်လာမှ inbound ရွေးပါ။"
++ "panel.warpWait": "WARP ကို အရင်ဖွင့်ပြီး သိမ်းပါ၊ တုံ့ပြန်လာမှ inbound ရွေးပါ။",
++ "sub.fromFirst": "ပထမဆုံး ချိတ်ဆက်ချိန်မှ စတင်မည်",
++ "sub.resetOn": "ဒေတာ ပြန်စမည့်ရက်",
++ "sub.daily": "နေ့စဉ် သုံးစွဲမှု (ရက် 30)",
++ "panel.firstUse": "ပထမ ချိတ်ဆက်ချိန်မှ စတွက်",
++ "panel.monthly": "လစဉ် ဒေတာ ပြန်စ",
++ "panel.waitFirst": "ပထမ ချိတ်ဆက်မှု စောင့်နေ",
++ "panel.resetOn": "{date} တွင် ပြန်စ",
++ "panel.dailyUse": "နေ့စဉ် သုံးစွဲမှု၊ နောက်ဆုံး ရက် 30",
++ "panel.debugT": "ပြဿနာရှာ ဖိုင်",
++ "panel.debugH": "ဗားရှင်း၊ ဝန်ဆောင်မှု အခြေအနေ၊ ပေါ့တ်များနှင့် လတ်တလော log များကို ဖိုင်တစ်ခုတည်းတွင်၊ key၊ စကားဝှက်၊ UUID နှင့် token များ ဖယ်ရှားထားသည်။ SSH မှလည်း: xray-one debug",
++ "panel.debugDl": "ဒေါင်းလုဒ်",
++ "panel.warpRetry": "WARP သည် ယခု ဤဆာဗာကို မတုံ့ပြန်ပါ (များသောအားဖြင့် Cloudflare ၏ ယာယီကန့်သတ်ချက်)။ နာရီအနည်းငယ်ကြာမှ ပြန်စမ်းပြီး IP ပြောင်းကို အကြိမ်များစွာ မနှိပ်ပါနှင့်။"
+ }
+diff --git a/i18n/ru.json b/i18n/ru.json
+index d34d9b8..6c8839d 100644
+--- a/i18n/ru.json
++++ b/i18n/ru.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "Ключ WARP+ (необязательно)",
+  "panel.warpExit": "Выход {ip} · {loc} ({colo})",
+  "panel.warpCheck": "Проверить",
+- "panel.warpWait": "Сначала включите WARP и сохраните; когда он ответит, выберите входящие."
++ "panel.warpWait": "Сначала включите WARP и сохраните; когда он ответит, выберите входящие.",
++ "sub.fromFirst": "Начнётся с первого подключения",
++ "sub.resetOn": "Трафик обнулится",
++ "sub.daily": "Расход по дням (30 дней)",
++ "panel.firstUse": "Считать с первого подключения",
++ "panel.monthly": "Обнулять трафик каждый месяц",
++ "panel.waitFirst": "ждёт первого подключения",
++ "panel.resetOn": "обнуление {date}",
++ "panel.dailyUse": "Расход по дням, последние 30 дней",
++ "panel.debugT": "Файл диагностики",
++ "panel.debugH": "Версии, состояние служб, порты и свежие логи в одном файле, без ключей, паролей, UUID и токенов. Также из SSH: xray-one debug",
++ "panel.debugDl": "Скачать",
++ "panel.warpRetry": "WARP сейчас не отвечает этому серверу (обычно временное ограничение Cloudflare). Попробуйте через несколько часов и не нажимайте «Сменить IP» много раз подряд."
+ }
+diff --git a/i18n/ti.json b/i18n/ti.json
+index 59c5993..f30c780 100644
+--- a/i18n/ti.json
++++ b/i18n/ti.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "መፍትሕ WARP+ (ኣማራጺ)",
+  "panel.warpExit": "መውጽኢ {ip} · {loc} ({colo})",
+  "panel.warpCheck": "ኣረጋግጽ",
+- "panel.warpWait": "መጀመርታ WARP ኣብሪኻ ዓቅብ፤ ምስ መለሰ inbound ምረጽ።"
++ "panel.warpWait": "መጀመርታ WARP ኣብሪኻ ዓቅብ፤ ምስ መለሰ inbound ምረጽ።",
++ "sub.fromFirst": "ካብ ቀዳማይ ምትእስሳር ይጅምር",
++ "sub.resetOn": "ዳታ ዝሕደሰሉ",
++ "sub.daily": "መዓልታዊ ኣጠቓቕማ (30 መዓልቲ)",
++ "panel.firstUse": "ካብ ቀዳማይ ምትእስሳር ቁጸር",
++ "panel.monthly": "ኣብ ነፍሲ ወከፍ ወርሒ ዳታ ሓድስ",
++ "panel.waitFirst": "ቀዳማይ ምትእስሳር ይጽበ",
++ "panel.resetOn": "ይሕደስ {date}",
++ "panel.dailyUse": "መዓልታዊ ኣጠቓቕማ፣ ዝሓለፉ 30 መዓልቲ",
++ "panel.debugT": "ፋይል መጽናዕቲ ጸገም",
++ "panel.debugH": "ስሪታት፣ ኩነታት ኣገልግሎታት፣ ፖርትታትን ናይ ቀረባ ሎግታትን ኣብ ሓደ ፋይል፣ ብዘይ መፍትሕታት፣ ቃላት ምሕላፍ፣ UUIDን ቶከንን። ካብ SSH እውን: xray-one debug",
++ "panel.debugDl": "ኣውርድ",
++ "panel.warpRetry": "WARP ሕጂ ነዚ ሰርቨር መልሲ ኣይህብን ዘሎ (መብዛሕትኡ ግዜ ግዝያዊ ደረት Cloudflare)። ድሕሪ ገለ ሰዓታት ደጊምኩም ፈትኑ፣ IP ቀይር ብተደጋጋሚ ኣይትጸቕጡ።"
+ }
+diff --git a/i18n/tk.json b/i18n/tk.json
+index 85915d3..a1cb12a 100644
+--- a/i18n/tk.json
++++ b/i18n/tk.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "WARP+ açary (hökmany däl)",
+  "panel.warpExit": "Çykyş {ip} · {loc} ({colo})",
+  "panel.warpCheck": "Barla",
+- "panel.warpWait": "Ilki WARP-y açyp ýatda saklaň; jogap berende inbound saýlaň."
++ "panel.warpWait": "Ilki WARP-y açyp ýatda saklaň; jogap berende inbound saýlaň.",
++ "sub.fromFirst": "Ilkinji birikmeden başlaýar",
++ "sub.resetOn": "Trafik täzelenýän sene",
++ "sub.daily": "Gündelik ulanyş (30 gün)",
++ "panel.firstUse": "Ilkinji birikmeden hasapla",
++ "panel.monthly": "Trafigi her aý nola getir",
++ "panel.waitFirst": "ilkinji birikme garaşylýar",
++ "panel.resetOn": "täzelenýär {date}",
++ "panel.dailyUse": "Gündelik ulanyş, soňky 30 gün",
++ "panel.debugT": "Näsazlyk faýly",
++ "panel.debugH": "Wersiýalar, hyzmatlaryň ýagdaýy, portlar we soňky loglar bir faýlda; açarlar, parollar, UUID-ler we tokenler aýrylan. SSH-den hem: xray-one debug",
++ "panel.debugDl": "Ýükläp al",
++ "panel.warpRetry": "WARP häzir bu serwere jogap bermeýär (köplenç Cloudflare-iň wagtlaýyn çägi). Birnäçe sagatdan soň täzeden synanyşyň we IP üýtget düwmesine yzly-yzyna basmaň."
+ }
+diff --git a/i18n/tr.json b/i18n/tr.json
+index c4bed56..2fbdbec 100644
+--- a/i18n/tr.json
++++ b/i18n/tr.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "WARP+ anahtarı (isteğe bağlı)",
+  "panel.warpExit": "Çıkış {ip} · {loc} ({colo})",
+  "panel.warpCheck": "Kontrol",
+- "panel.warpWait": "Önce WARP'ı açıp kaydedin; yanıt verince inbound seçin."
++ "panel.warpWait": "Önce WARP'ı açıp kaydedin; yanıt verince inbound seçin.",
++ "sub.fromFirst": "İlk bağlantıda başlar",
++ "sub.resetOn": "Trafik sıfırlanma tarihi",
++ "sub.daily": "Günlük kullanım (30 gün)",
++ "panel.firstUse": "İlk bağlantıdan say",
++ "panel.monthly": "Trafiği her ay sıfırla",
++ "panel.waitFirst": "ilk bağlantı bekleniyor",
++ "panel.resetOn": "sıfırlama {date}",
++ "panel.dailyUse": "Günlük kullanım, son 30 gün",
++ "panel.debugT": "Hata ayıklama dosyası",
++ "panel.debugH": "Sürümler, servis durumları, portlar ve son loglar tek dosyada; anahtarlar, parolalar, UUID'ler ve tokenler çıkarılmış. SSH'den de: xray-one debug",
++ "panel.debugDl": "İndir",
++ "panel.warpRetry": "WARP şu anda bu sunucuya yanıt vermiyor (genellikle geçici bir Cloudflare sınırı). Birkaç saat sonra tekrar deneyin ve IP değiştir'e art arda basmayın."
+ }
+diff --git a/i18n/ur.json b/i18n/ur.json
+index 0ae3d2a..38ebff2 100644
+--- a/i18n/ur.json
++++ b/i18n/ur.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "WARP+ کلید (اختیاری)",
+  "panel.warpExit": "ایگزٹ {ip} · {loc} ({colo})",
+  "panel.warpCheck": "چیک",
+- "panel.warpWait": "پہلے WARP آن کر کے محفوظ کریں؛ جواب ملنے پر ان باؤنڈ چنیں۔"
++ "panel.warpWait": "پہلے WARP آن کر کے محفوظ کریں؛ جواب ملنے پر ان باؤنڈ چنیں۔",
++ "sub.fromFirst": "پہلے کنکشن سے شروع ہوگی",
++ "sub.resetOn": "ڈیٹا دوبارہ صفر ہوگا",
++ "sub.daily": "روزانہ استعمال (30 دن)",
++ "panel.firstUse": "پہلے کنکشن سے گنیں",
++ "panel.monthly": "ہر مہینے ڈیٹا صفر کریں",
++ "panel.waitFirst": "پہلے کنکشن کا انتظار",
++ "panel.resetOn": "صفر {date}",
++ "panel.dailyUse": "روزانہ استعمال، پچھلے 30 دن",
++ "panel.debugT": "ڈیبگ فائل",
++ "panel.debugH": "ورژن، سروسز کی حالت، پورٹس اور حالیہ لاگز ایک فائل میں، کلیدوں، پاس ورڈز، UUIDs اور ٹوکنز کے بغیر۔ SSH سے بھی: xray-one debug",
++ "panel.debugDl": "ڈاؤن لوڈ",
++ "panel.warpRetry": "WARP ابھی اس سرور کو جواب نہیں دے رہا (اکثر Cloudflare کی عارضی حد)۔ چند گھنٹے بعد دوبارہ کوشش کریں اور بار بار IP تبدیل نہ دبائیں۔"
+ }
+diff --git a/i18n/vi.json b/i18n/vi.json
+index 5e94b20..2132ca6 100644
+--- a/i18n/vi.json
++++ b/i18n/vi.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "Khóa WARP+ (tùy chọn)",
+  "panel.warpExit": "Lối ra {ip} · {loc} ({colo})",
+  "panel.warpCheck": "Kiểm tra",
+- "panel.warpWait": "Bật WARP và lưu trước; khi nó phản hồi hãy chọn inbound."
++ "panel.warpWait": "Bật WARP và lưu trước; khi nó phản hồi hãy chọn inbound.",
++ "sub.fromFirst": "Bắt đầu từ lần kết nối đầu tiên",
++ "sub.resetOn": "Dung lượng đặt lại vào",
++ "sub.daily": "Dùng theo ngày (30 ngày)",
++ "panel.firstUse": "Tính từ lần kết nối đầu",
++ "panel.monthly": "Đặt lại dung lượng mỗi tháng",
++ "panel.waitFirst": "chờ kết nối đầu tiên",
++ "panel.resetOn": "đặt lại {date}",
++ "panel.dailyUse": "Dùng theo ngày, 30 ngày qua",
++ "panel.debugT": "Tệp chẩn đoán",
++ "panel.debugH": "Phiên bản, trạng thái dịch vụ, cổng và log gần đây trong một tệp, đã xóa khóa, mật khẩu, UUID và token. Cũng có thể từ SSH: xray-one debug",
++ "panel.debugDl": "Tải xuống",
++ "panel.warpRetry": "WARP hiện không phản hồi máy chủ này (thường là giới hạn tạm thời của Cloudflare). Hãy thử lại sau vài giờ và đừng bấm Đổi IP nhiều lần liên tiếp."
+ }
+diff --git a/i18n/zh.json b/i18n/zh.json
+index 3390640..0882608 100644
+--- a/i18n/zh.json
++++ b/i18n/zh.json
+@@ -506,5 +506,17 @@
+  "panel.warpLic": "WARP+ 密钥（可选）",
+  "panel.warpExit": "出口 {ip} · {loc} ({colo})",
+  "panel.warpCheck": "检查",
+- "panel.warpWait": "先开启 WARP 并保存；它响应后再选择入站。"
++ "panel.warpWait": "先开启 WARP 并保存；它响应后再选择入站。",
++ "sub.fromFirst": "从首次连接开始计算",
++ "sub.resetOn": "流量重置日期",
++ "sub.daily": "每日用量（30 天）",
++ "panel.firstUse": "从首次连接开始计算",
++ "panel.monthly": "每月重置流量",
++ "panel.waitFirst": "等待首次连接",
++ "panel.resetOn": "{date} 重置",
++ "panel.dailyUse": "每日用量，最近 30 天",
++ "panel.debugT": "诊断文件",
++ "panel.debugH": "版本、服务状态、端口和最近日志汇总到一个文件，已去除密钥、密码、UUID 和令牌。也可在 SSH 中运行：xray-one debug",
++ "panel.debugDl": "下载",
++ "panel.warpRetry": "WARP 目前没有响应此服务器（通常是 Cloudflare 的临时限制）。请几小时后再试，不要连续多次点击更换 IP。"
+ }
+diff --git a/i18n_gen.go b/i18n_gen.go
+index 82e550b..d42e0d1 100644
+--- a/i18n_gen.go
++++ b/i18n_gen.go
+@@ -4,6 +4,6 @@ package main
+ 
+ const i18nLangs = "[[\"en\", \"English\", \"English\", false], [\"fa\", \"فارسی\", \"Persian\", true], [\"ar\", \"العربية\", \"Arabic\", true], [\"ur\", \"اردو\", \"Urdu\", true], [\"tr\", \"Türkçe\", \"Turkish\", false], [\"tk\", \"Türkmençe\", \"Turkmen\", false], [\"ru\", \"Русский\", \"Russian\", false], [\"be\", \"Беларуская\", \"Belarusian\", false], [\"zh\", \"中文\", \"Chinese\", false], [\"ko\", \"조선어\", \"Korean\", false], [\"my\", \"မြန်မာ\", \"Burmese\", false], [\"vi\", \"Tiếng Việt\", \"Vietnamese\", false], [\"es\", \"Español\", \"Spanish\", false], [\"am\", \"አማርኛ\", \"Amharic\", false], [\"ti\", \"ትግርኛ\", \"Tigrinya\", false]]"
+ 
+-const i18nSub = "{\"am\": {\"active\": \"ንቁ\", \"add\": \"ወደ መተግበሪያ አክል\", \"apps\": \"መተግበሪያዎች\", \"configs\": \"ኮንፊጎች\", \"copied\": \"ተቀድቷል\", \"copy\": \"ቅዳ\", \"days\": \"ቀናት\", \"down\": \"ማውረድ\", \"download\": \"አውርድ\", \"expired\": \"ጊዜው አልፏል\", \"expiry\": \"የሚያበቃበት\", \"langQ\": \"ፈልግ\", \"langT\": \"ቋንቋ\", \"left\": \"ቀርቷል\", \"never\": \"የማብቂያ ቀን የለም\", \"none\": \"ንቁ ኮንፊግ የለም።\", \"of\": \"ከ\", \"paused\": \"ቆሟል\", \"qr\": \"QR\", \"sni\": \"የጨዋታ እገዳ ማንሻ\", \"sniAct\": \"አግብር\", \"sniDNS\": \"DNS\", \"sniHint\": \"የኢራን አድራሻዎችን ለማይቀበሉ ጨዋታዎችና ሳይቶች፣ ያለ VPN። VPNን ያጥፉ፣ «አግብር» ን ይጫኑ፣ ከዚያ የስልክዎን ወይም የኮንሶልዎን DNS ወደዚህ አድራሻ ያዘጋጁ። ኢንተርኔትዎ በተቀየረ ቁጥር እንደገና ያግብሩ።\", \"sub\": \"የምዝገባ ሊንክ\", \"subAlt\": \"ለተመሳሳይ ምዝገባ ሌሎች አድራሻዎች (ከላይ ያለው አገናኝ ካልተከፈተ አንዱን ይጠቀሙ):\", \"subHint\": \"ሁሉም ኮንፊጎች በራሳቸው እንዲዘምኑ ይህን ሊንክ ወደ መተግበሪያዎ ያክሉ።\", \"theme\": \"ጨለማ / ብርሃን\", \"title\": \"ምዝገባ\", \"today\": \"ዛሬ\", \"traffic\": \"ዳታው አልቋል\", \"unlimited\": \"ያልተገደበ\", \"up\": \"መጫን\", \"used\": \"ጥቅም ላይ የዋለ\", \"wg\": \"WireGuard\", \"wgFile\": \"ፋይል አውርድ\", \"wgHint\": \"ፋይሉን ወደ ይፋዊው የWireGuard መተግበሪያ ያስገቡ፣ ወይም QRን ይቃኙ።\"}, \"ar\": {\"active\": \"نشط\", \"add\": \"إضافة إلى التطبيق\", \"apps\": \"التطبيقات\", \"configs\": \"التكوينات\", \"copied\": \"تم النسخ\", \"copy\": \"نسخ\", \"days\": \"يوم\", \"down\": \"التنزيل\", \"download\": \"تنزيل\", \"expired\": \"منتهي الصلاحية\", \"expiry\": \"ينتهي في\", \"langQ\": \"بحث\", \"langT\": \"اللغة\", \"left\": \"متبقٍ\", \"never\": \"بلا تاريخ انتهاء\", \"none\": \"لا توجد تكوينات نشطة.\", \"of\": \"من\", \"paused\": \"موقوف مؤقتًا\", \"qr\": \"QR\", \"sni\": \"فك حظر الألعاب\", \"sniAct\": \"تفعيل\", \"sniDNS\": \"DNS\", \"sniHint\": \"للألعاب والمواقع التي ترفض العناوين الإيرانية، بدون VPN. أوقف VPN، واضغط «تفعيل»، ثم اضبط DNS هاتفك أو جهاز الألعاب على هذا العنوان. فعّل مجددًا كلما تغيّر اتصالك بالإنترنت.\", \"sub\": \"رابط الاشتراك\", \"subAlt\": \"عناوين أخرى لنفس الاشتراك (استخدم أحدها إذا لم يفتح الرابط أعلاه):\", \"subHint\": \"أضف هذا الرابط إلى تطبيقك لتتحدّث جميع التكوينات تلقائيًا.\", \"theme\": \"داكن / فاتح\", \"title\": \"الاشتراك\", \"today\": \"اليوم\", \"traffic\": \"نفدت البيانات\", \"unlimited\": \"غير محدود\", \"up\": \"الرفع\", \"used\": \"المستخدم\", \"wg\": \"WireGuard\", \"wgFile\": \"تنزيل الملف\", \"wgHint\": \"استورد الملف في تطبيق WireGuard الرسمي، أو امسح QR.\"}, \"be\": {\"active\": \"Актыўна\", \"add\": \"Дадаць у праграму\", \"apps\": \"Праграмы\", \"configs\": \"Канфігурацыі\", \"copied\": \"Скапіявана\", \"copy\": \"Капіяваць\", \"days\": \"дзён\", \"down\": \"Спампоўка\", \"download\": \"Спампаваць\", \"expired\": \"Тэрмін скончыўся\", \"expiry\": \"Дзейнічае да\", \"langQ\": \"Пошук\", \"langT\": \"Мова\", \"left\": \"засталося\", \"never\": \"Бестэрмінова\", \"none\": \"Няма актыўных канфігурацый.\", \"of\": \"з\", \"paused\": \"Прыпынена\", \"qr\": \"QR\", \"sni\": \"Разблакоўшчык гульняў\", \"sniAct\": \"Актываваць\", \"sniDNS\": \"DNS\", \"sniHint\": \"Для гульняў і сайтаў, якія адмаўляюць іранскім адрасам, без VPN. Выключыце VPN, націсніце «Актываваць», потым укажыце гэты адрас як DNS на тэлефоне або кансолі. Актывуйце зноў кожны раз, калі мяняецца ваш інтэрнэт.\", \"sub\": \"Спасылка на падпіску\", \"subAlt\": \"Іншыя адрасы гэтай падпіскі (калі спасылка вышэй не адкрываецца):\", \"subHint\": \"Дадайце гэту спасылку ў праграму, і ўсе канфігурацыі будуць абнаўляцца самі.\", \"theme\": \"Цёмная / Светлая\", \"title\": \"Падпіска\", \"today\": \"сёння\", \"traffic\": \"Трафік вычарпаны\", \"unlimited\": \"Без абмежаванняў\", \"up\": \"Запампоўка\", \"used\": \"Выкарыстана\", \"wg\": \"WireGuard\", \"wgFile\": \"Спампаваць файл\", \"wgHint\": \"Імпартуйце файл у афіцыйную праграму WireGuard або адсканіруйце QR.\"}, \"en\": {\"active\": \"Active\", \"add\": \"Add to app\", \"apps\": \"Apps\", \"configs\": \"Configs\", \"copied\": \"Copied\", \"copy\": \"Copy\", \"days\": \"days\", \"down\": \"Download\", \"download\": \"Download\", \"expired\": \"Expired\", \"expiry\": \"Expires\", \"langQ\": \"Search\", \"langT\": \"Language\", \"left\": \"left\", \"never\": \"No expiry date\", \"none\": \"No active configs.\", \"of\": \"of\", \"paused\": \"Paused\", \"qr\": \"QR\", \"sni\": \"Game unblocker\", \"sniAct\": \"Activate\", \"sniDNS\": \"DNS\", \"sniHint\": \"For games and sites that refuse Iranian addresses, with no VPN. Turn the VPN off, press Activate, then set your phone's or console's DNS to this address. Activate again whenever your internet changes.\", \"sub\": \"Subscription link\", \"subAlt\": \"Other addresses for the same subscription (use one if the link above does not open):\", \"subHint\": \"Add this link to your app so every config updates by itself.\", \"theme\": \"Dark / Light\", \"title\": \"Subscription\", \"today\": \"today\", \"traffic\": \"Data used up\", \"unlimited\": \"Unlimited\", \"up\": \"Upload\", \"used\": \"Used\", \"wg\": \"WireGuard\", \"wgFile\": \"Download file\", \"wgHint\": \"Import the file into the official WireGuard app, or scan the QR.\"}, \"es\": {\"active\": \"Activa\", \"add\": \"Añadir a la app\", \"apps\": \"Apps\", \"configs\": \"Configuraciones\", \"copied\": \"Copiado\", \"copy\": \"Copiar\", \"days\": \"días\", \"down\": \"Descarga\", \"download\": \"Descargar\", \"expired\": \"Vencida\", \"expiry\": \"Vence\", \"langQ\": \"Buscar\", \"langT\": \"Idioma\", \"left\": \"restante\", \"never\": \"Sin fecha de vencimiento\", \"none\": \"No hay configuraciones activas.\", \"of\": \"de\", \"paused\": \"En pausa\", \"qr\": \"QR\", \"sni\": \"Desbloqueador de juegos\", \"sniAct\": \"Activar\", \"sniDNS\": \"DNS\", \"sniHint\": \"Para juegos y sitios que rechazan direcciones iraníes, sin VPN. Desactive la VPN, pulse Activar y luego configure el DNS de su teléfono o consola con esta dirección. Vuelva a activar cada vez que cambie su conexión a internet.\", \"sub\": \"Enlace de suscripción\", \"subAlt\": \"Otras direcciones de la misma suscripción (usa una si el enlace de arriba no abre):\", \"subHint\": \"Añada este enlace a su app para que todas las configuraciones se actualicen solas.\", \"theme\": \"Oscuro / Claro\", \"title\": \"Suscripción\", \"today\": \"hoy\", \"traffic\": \"Datos agotados\", \"unlimited\": \"Ilimitado\", \"up\": \"Subida\", \"used\": \"Usado\", \"wg\": \"WireGuard\", \"wgFile\": \"Descargar archivo\", \"wgHint\": \"Importe el archivo en la app oficial de WireGuard o escanee el QR.\"}, \"fa\": {\"active\": \"فعال\", \"add\": \"افزودن به برنامه\", \"apps\": \"برنامه‌ها\", \"configs\": \"کانفیگ‌ها\", \"copied\": \"کپی شد\", \"copy\": \"کپی\", \"days\": \"روز\", \"down\": \"دانلود\", \"download\": \"دانلود\", \"expired\": \"منقضی شده\", \"expiry\": \"انقضا\", \"langQ\": \"جستجو\", \"langT\": \"زبان\", \"left\": \"باقی‌مانده\", \"never\": \"بدون تاریخ انقضا\", \"none\": \"کانفیگ فعالی وجود ندارد.\", \"of\": \"از\", \"paused\": \"متوقف\", \"qr\": \"QR\", \"sni\": \"تحریم‌شکن بازی‌ها\", \"sniAct\": \"فعال‌سازی\", \"sniDNS\": \"دی‌ان‌اس\", \"sniHint\": \"برای بازی‌ها و سایت‌هایی که آی‌پی ایران را راه نمی‌دهند، بدون فیلترشکن. اول فیلترشکن را خاموش کنید و دکمه‌ی فعال‌سازی را بزنید، بعد دی‌ان‌اس گوشی یا کنسول را روی همین آدرس بگذارید. با عوض شدن اینترنت دوباره فعال کنید.\", \"sub\": \"لینک اشتراک\", \"subAlt\": \"آدرس‌های دیگر همین اشتراک (اگر لینک بالا باز نشد از یکی از این‌ها استفاده کنید):\", \"subHint\": \"این لینک را در برنامه اضافه کنید تا همه‌ی کانفیگ‌ها خودکار به‌روز شوند.\", \"theme\": \"تاریک / روشن\", \"title\": \"اشتراک\", \"today\": \"امروز\", \"traffic\": \"حجم تمام شده\", \"unlimited\": \"نامحدود\", \"up\": \"آپلود\", \"used\": \"مصرف شده\", \"wg\": \"وایرگارد\", \"wgFile\": \"دانلود فایل\", \"wgHint\": \"فایل را در برنامه‌ی رسمی WireGuard وارد کنید یا QR را اسکن کنید.\"}, \"ko\": {\"active\": \"활성\", \"add\": \"앱에 추가\", \"apps\": \"앱\", \"configs\": \"설정\", \"copied\": \"복사됨\", \"copy\": \"복사\", \"days\": \"일\", \"down\": \"다운로드\", \"download\": \"다운로드\", \"expired\": \"만료됨\", \"expiry\": \"만료일\", \"langQ\": \"검색\", \"langT\": \"언어\", \"left\": \"남음\", \"never\": \"만료일 없음\", \"none\": \"활성 설정이 없습니다.\", \"of\": \"/\", \"paused\": \"일시 중지됨\", \"qr\": \"QR\", \"sni\": \"게임 차단 해제\", \"sniAct\": \"활성화\", \"sniDNS\": \"DNS\", \"sniHint\": \"이란 주소를 거부하는 게임과 사이트를 VPN 없이 이용하기 위한 기능입니다. VPN을 끄고 활성화를 누른 다음, 휴대폰이나 콘솔의 DNS를 이 주소로 설정하세요. 인터넷 연결이 바뀔 때마다 다시 활성화하세요.\", \"sub\": \"구독 링크\", \"subAlt\": \"같은 구독의 다른 주소 (위 링크가 열리지 않으면 사용):\", \"subHint\": \"이 링크를 앱에 추가하면 모든 설정이 자동으로 업데이트됩니다.\", \"theme\": \"다크 / 라이트\", \"title\": \"구독\", \"today\": \"오늘\", \"traffic\": \"데이터 소진\", \"unlimited\": \"무제한\", \"up\": \"업로드\", \"used\": \"사용량\", \"wg\": \"WireGuard\", \"wgFile\": \"파일 다운로드\", \"wgHint\": \"공식 WireGuard 앱에서 파일을 가져오거나 QR을 스캔하세요.\"}, \"my\": {\"active\": \"အသက်ဝင်နေသည်\", \"add\": \"အက်ပ်ထဲ ထည့်ရန်\", \"apps\": \"အက်ပ်များ\", \"configs\": \"Config များ\", \"copied\": \"ကူးပြီး\", \"copy\": \"ကူးရန်\", \"days\": \"ရက်\", \"down\": \"ဒေါင်းလုဒ်\", \"download\": \"ဒေါင်းလုဒ်\", \"expired\": \"သက်တမ်းကုန်\", \"expiry\": \"သက်တမ်းကုန်ရက်\", \"langQ\": \"ရှာရန်\", \"langT\": \"ဘာသာစကား\", \"left\": \"ကျန်\", \"never\": \"သက်တမ်းကုန်ရက် မရှိ\", \"none\": \"အသက်ဝင်နေသော config မရှိပါ။\", \"of\": \"/\", \"paused\": \"ခဏရပ်ထား\", \"qr\": \"QR\", \"sni\": \"ဂိမ်း ပိတ်ဆို့မှုဖြေ\", \"sniAct\": \"Activate\", \"sniDNS\": \"DNS\", \"sniHint\": \"အီရန်လိပ်စာများကို လက်မခံသော ဂိမ်းများနှင့် ဆိုက်များအတွက်၊ VPN မလိုပါ။ VPN ကို ပိတ်ပြီး Activate ကို နှိပ်ကာ ဖုန်း သို့မဟုတ် ဂိမ်းစက်၏ DNS ကို ဤလိပ်စာသို့ သတ်မှတ်ပါ။ အင်တာနက် ပြောင်းတိုင်း ပြန် Activate လုပ်ပါ။\", \"sub\": \"Subscription လင့်ခ်\", \"subAlt\": \"တူညီသော subscription ၏ အခြားလိပ်စာများ (အပေါ်ရှိ link မဖွင့်ပါက တစ်ခုကို သုံးပါ):\", \"subHint\": \"Config အားလုံး အလိုအလျောက် အပ်ဒိတ်ဖြစ်စေရန် ဤလင့်ခ်ကို သင့်အက်ပ်ထဲ ထည့်ပါ။\", \"theme\": \"အမှောင် / အလင်း\", \"title\": \"Subscription\", \"today\": \"ယနေ့\", \"traffic\": \"ဒေတာ ကုန်သွားပြီ\", \"unlimited\": \"အကန့်အသတ်မဲ့\", \"up\": \"အပ်လုဒ်\", \"used\": \"သုံးပြီး\", \"wg\": \"WireGuard\", \"wgFile\": \"ဖိုင် ဒေါင်းလုဒ်\", \"wgHint\": \"ဖိုင်ကို တရားဝင် WireGuard အက်ပ်ထဲ import လုပ်ပါ၊ သို့မဟုတ် QR ကို စကင်ဖတ်ပါ။\"}, \"ru\": {\"active\": \"Активна\", \"add\": \"Добавить в приложение\", \"apps\": \"Приложения\", \"configs\": \"Конфигурации\", \"copied\": \"Скопировано\", \"copy\": \"Копировать\", \"days\": \"дн.\", \"down\": \"Загрузка\", \"download\": \"Скачать\", \"expired\": \"Истекла\", \"expiry\": \"Истекает\", \"langQ\": \"Поиск\", \"langT\": \"Язык\", \"left\": \"осталось\", \"never\": \"Бессрочно\", \"none\": \"Нет активных конфигураций.\", \"of\": \"из\", \"paused\": \"Приостановлена\", \"qr\": \"QR\", \"sni\": \"Разблокировщик игр\", \"sniAct\": \"Активировать\", \"sniDNS\": \"DNS\", \"sniHint\": \"Для игр и сайтов, которые не принимают иранские адреса, без VPN. Выключите VPN, нажмите «Активировать», затем укажите этот адрес в DNS телефона или консоли. Активируйте заново при каждой смене интернета.\", \"sub\": \"Ссылка подписки\", \"subAlt\": \"Другие адреса этой подписки (если ссылка выше не открывается):\", \"subHint\": \"Добавьте эту ссылку в приложение, чтобы все конфигурации обновлялись автоматически.\", \"theme\": \"Тёмная / Светлая\", \"title\": \"Подписка\", \"today\": \"сегодня\", \"traffic\": \"Трафик исчерпан\", \"unlimited\": \"Без ограничений\", \"up\": \"Отдача\", \"used\": \"Использовано\", \"wg\": \"WireGuard\", \"wgFile\": \"Скачать файл\", \"wgHint\": \"Импортируйте файл в официальное приложение WireGuard или отсканируйте QR.\"}, \"ti\": {\"active\": \"ንቑሕ\", \"add\": \"ናብ ኣፕ ወስኽ\", \"apps\": \"ኣፕታት\", \"configs\": \"ኮንፊግታት\", \"copied\": \"ተቐዲሑ\", \"copy\": \"ቅዳሕ\", \"days\": \"መዓልቲ\", \"down\": \"ምውራድ\", \"download\": \"ኣውርድ\", \"expired\": \"ግዜኡ ሓሊፉ\", \"expiry\": \"ዝውዳእሉ\", \"langQ\": \"ድለ\", \"langT\": \"ቋንቋ\", \"left\": \"ተሪፉ\", \"never\": \"ዕለት ውድቀት የብሉን\", \"none\": \"ንቑሕ ኮንፊግ የለን።\", \"of\": \"ካብ\", \"paused\": \"ተኣጊዱ\", \"qr\": \"QR\", \"sni\": \"ከፋቲ ጸወታታት\", \"sniAct\": \"ኣንቅሕ\", \"sniDNS\": \"DNS\", \"sniHint\": \"ንጸወታታትን ሳይታትን ኣድራሻታት ኢራን ዝነጽጉ፣ ብዘይ VPN። VPN ኣጥፊእካ ኣንቅሕ ጸቐጥ፣ ድሕሪኡ DNS ተሌፎንካ ወይ ኮንሶልካ ናብዚ ኣድራሻ ኣቐምጦ። ኢንተርነትካ ምስ ዝቕየር ዳግም ኣንቅሕ።\", \"sub\": \"ሊንክ ምዝገባ\", \"subAlt\": \"ካልኦት ኣድራሻታት ናይ ተመሳሳሊ ምዝገባ (እቲ ላዕሊ ዘሎ መላግቦ እንተዘይተኸፊቱ ሓደ ተጠቐሙ):\", \"subHint\": \"ኩሉ ኮንፊግ ባዕሉ ምእንቲ ክሕደስ፣ ነዚ ሊንክ ናብ ኣፕካ ወስኾ።\", \"theme\": \"ጸልማት / ብርሃን\", \"title\": \"ምዝገባ\", \"today\": \"ሎሚ\", \"traffic\": \"ዳታ ተወዲኡ\", \"unlimited\": \"ደረት ዘይብሉ\", \"up\": \"ምልኣኽ\", \"used\": \"ዝተጠቐምካዮ\", \"wg\": \"WireGuard\", \"wgFile\": \"ፋይል ኣውርድ\", \"wgHint\": \"ፋይል ናብ ወግዓዊ ኣፕ WireGuard ኣእቱ፣ ወይ QR ስካን ግበር።\"}, \"tk\": {\"active\": \"Işjeň\", \"add\": \"Programma goş\", \"apps\": \"Programmalar\", \"configs\": \"Konfigler\", \"copied\": \"Göçürildi\", \"copy\": \"Göçür\", \"days\": \"gün\", \"down\": \"Alnan\", \"download\": \"Ýükläp al\", \"expired\": \"Möhleti geçdi\", \"expiry\": \"Möhleti\", \"langQ\": \"Gözleg\", \"langT\": \"Dil\", \"left\": \"galdy\", \"never\": \"Möhletsiz\", \"none\": \"Işjeň konfig ýok.\", \"of\": \"/\", \"paused\": \"Togtadyldy\", \"qr\": \"QR\", \"sni\": \"Oýun petik açyjysy\", \"sniAct\": \"Işjeňleşdir\", \"sniDNS\": \"DNS\", \"sniHint\": \"Eýran salgylaryny kabul etmeýän oýunlar we saýtlar üçin, VPN-siz. VPN-i öçüriň, Işjeňleşdir basyň, soňra telefonyňyzyň ýa-da konsolyňyzyň DNS-ini şu salga sazlaň. Internetiňiz üýtgände ýene işjeňleşdiriň.\", \"sub\": \"Abuna baglanyşygy\", \"subAlt\": \"Şol bir abunanyň beýleki salgylary (ýokardaky salgy açylmasa birini ulanyň):\", \"subHint\": \"Ähli konfigler özbaşdak täzelener ýaly bu baglanyşygy programmaňyza goşuň.\", \"theme\": \"Garaňky / Ýagty\", \"title\": \"Abuna\", \"today\": \"şu gün\", \"traffic\": \"Trafik gutardy\", \"unlimited\": \"Çäksiz\", \"up\": \"Iberilen\", \"used\": \"Ulanylan\", \"wg\": \"WireGuard\", \"wgFile\": \"Faýly ýükläp al\", \"wgHint\": \"Faýly resmi WireGuard programmasyna import ediň ýa-da QR-y skanirläň.\"}, \"tr\": {\"active\": \"Etkin\", \"add\": \"Uygulamaya ekle\", \"apps\": \"Uygulamalar\", \"configs\": \"Yapılandırmalar\", \"copied\": \"Kopyalandı\", \"copy\": \"Kopyala\", \"days\": \"gün\", \"down\": \"İndirme\", \"download\": \"İndir\", \"expired\": \"Süresi doldu\", \"expiry\": \"Bitiş tarihi\", \"langQ\": \"Ara\", \"langT\": \"Dil\", \"left\": \"kaldı\", \"never\": \"Süresiz\", \"none\": \"Etkin yapılandırma yok.\", \"of\": \"/\", \"paused\": \"Duraklatıldı\", \"qr\": \"QR\", \"sni\": \"Oyun engel aşıcı\", \"sniAct\": \"Etkinleştir\", \"sniDNS\": \"DNS\", \"sniHint\": \"VPN olmadan, İran adreslerini reddeden oyunlar ve siteler için. VPN'i kapatın, Etkinleştir'e basın, ardından telefonunuzun veya konsolunuzun DNS'ini bu adrese ayarlayın. İnternetiniz her değiştiğinde yeniden etkinleştirin.\", \"sub\": \"Abonelik bağlantısı\", \"subAlt\": \"Aynı aboneliğin diğer adresleri (yukarıdaki bağlantı açılmazsa birini kullanın):\", \"subHint\": \"Tüm yapılandırmaların kendiliğinden güncellenmesi için bu bağlantıyı uygulamanıza ekleyin.\", \"theme\": \"Koyu / Açık\", \"title\": \"Abonelik\", \"today\": \"bugün\", \"traffic\": \"Trafik bitti\", \"unlimited\": \"Sınırsız\", \"up\": \"Yükleme\", \"used\": \"Kullanılan\", \"wg\": \"WireGuard\", \"wgFile\": \"Dosyayı indir\", \"wgHint\": \"Dosyayı resmî WireGuard uygulamasına aktarın veya QR'ı tarayın.\"}, \"ur\": {\"active\": \"فعال\", \"add\": \"ایپ میں شامل کریں\", \"apps\": \"ایپس\", \"configs\": \"کنفیگز\", \"copied\": \"کاپی ہو گیا\", \"copy\": \"کاپی\", \"days\": \"دن\", \"down\": \"ڈاؤن لوڈ\", \"download\": \"ڈاؤن لوڈ\", \"expired\": \"میعاد ختم\", \"expiry\": \"میعاد\", \"langQ\": \"تلاش\", \"langT\": \"زبان\", \"left\": \"باقی\", \"never\": \"کوئی میعاد نہیں\", \"none\": \"کوئی فعال کنفیگ نہیں۔\", \"of\": \"میں سے\", \"paused\": \"معطل\", \"qr\": \"QR\", \"sni\": \"گیم ان بلاکر\", \"sniAct\": \"فعال کریں\", \"sniDNS\": \"DNS\", \"sniHint\": \"ان گیمز اور سائٹس کے لیے جو ایرانی پتوں کو قبول نہیں کرتیں، VPN کے بغیر۔ VPN بند کریں، \\\"فعال کریں\\\" دبائیں، پھر اپنے فون یا کنسول کا DNS اس پتے پر سیٹ کریں۔ جب بھی آپ کا انٹرنیٹ بدلے، دوبارہ فعال کریں۔\", \"sub\": \"سبسکرپشن لنک\", \"subAlt\": \"اسی سبسکرپشن کے دوسرے پتے (اگر اوپر والا لنک نہ کھلے تو ان میں سے ایک استعمال کریں):\", \"subHint\": \"یہ لنک اپنی ایپ میں شامل کریں تاکہ تمام کنفیگز خود بخود اپڈیٹ ہوں۔\", \"theme\": \"ڈارک / لائٹ\", \"title\": \"سبسکرپشن\", \"today\": \"آج\", \"traffic\": \"ڈیٹا ختم\", \"unlimited\": \"لامحدود\", \"up\": \"اپ لوڈ\", \"used\": \"استعمال شدہ\", \"wg\": \"WireGuard\", \"wgFile\": \"فائل ڈاؤن لوڈ کریں\", \"wgHint\": \"فائل کو WireGuard کی آفیشل ایپ میں امپورٹ کریں، یا QR اسکین کریں۔\"}, \"vi\": {\"active\": \"Đang hoạt động\", \"add\": \"Thêm vào ứng dụng\", \"apps\": \"Ứng dụng\", \"configs\": \"Cấu hình\", \"copied\": \"Đã sao chép\", \"copy\": \"Sao chép\", \"days\": \"ngày\", \"down\": \"Tải xuống\", \"download\": \"Tải xuống\", \"expired\": \"Đã hết hạn\", \"expiry\": \"Hết hạn\", \"langQ\": \"Tìm kiếm\", \"langT\": \"Ngôn ngữ\", \"left\": \"còn lại\", \"never\": \"Không có ngày hết hạn\", \"none\": \"Không có cấu hình nào đang hoạt động.\", \"of\": \"trên\", \"paused\": \"Tạm dừng\", \"qr\": \"QR\", \"sni\": \"Mở chặn game\", \"sniAct\": \"Kích hoạt\", \"sniDNS\": \"DNS\", \"sniHint\": \"Dành cho game và trang web từ chối địa chỉ Iran, không cần VPN. Tắt VPN, nhấn Kích hoạt, rồi đặt DNS của điện thoại hoặc máy chơi game thành địa chỉ này. Hãy kích hoạt lại mỗi khi kết nối internet thay đổi.\", \"sub\": \"Liên kết đăng ký\", \"subAlt\": \"Các địa chỉ khác của cùng gói đăng ký (dùng nếu liên kết trên không mở được):\", \"subHint\": \"Thêm liên kết này vào ứng dụng để mọi cấu hình tự cập nhật.\", \"theme\": \"Tối / Sáng\", \"title\": \"Gói đăng ký\", \"today\": \"hôm nay\", \"traffic\": \"Đã hết dữ liệu\", \"unlimited\": \"Không giới hạn\", \"up\": \"Tải lên\", \"used\": \"Đã dùng\", \"wg\": \"WireGuard\", \"wgFile\": \"Tải tệp\", \"wgHint\": \"Nhập tệp vào ứng dụng WireGuard chính thức, hoặc quét mã QR.\"}, \"zh\": {\"active\": \"有效\", \"add\": \"添加到应用\", \"apps\": \"应用\", \"configs\": \"配置\", \"copied\": \"已复制\", \"copy\": \"复制\", \"days\": \"天\", \"down\": \"下载\", \"download\": \"下载\", \"expired\": \"已过期\", \"expiry\": \"到期时间\", \"langQ\": \"搜索\", \"langT\": \"语言\", \"left\": \"剩余\", \"never\": \"无到期日\", \"none\": \"没有有效的配置。\", \"of\": \"/\", \"paused\": \"已暂停\", \"qr\": \"QR\", \"sni\": \"游戏解锁\", \"sniAct\": \"激活\", \"sniDNS\": \"DNS\", \"sniHint\": \"适用于拒绝伊朗地址的游戏和网站，无需 VPN。请关闭 VPN，点击“激活”，然后将手机或游戏机的 DNS 设为此地址。每当网络发生变化时，请重新激活。\", \"sub\": \"订阅链接\", \"subAlt\": \"同一订阅的其他地址（上面的链接打不开时使用）：\", \"subHint\": \"将此链接添加到应用中，所有配置都会自动更新。\", \"theme\": \"深色 / 浅色\", \"title\": \"订阅\", \"today\": \"今天\", \"traffic\": \"流量已用完\", \"unlimited\": \"不限\", \"up\": \"上传\", \"used\": \"已用\", \"wg\": \"WireGuard\", \"wgFile\": \"下载文件\", \"wgHint\": \"将文件导入官方 WireGuard 应用，或扫描 QR。\"}}"
++const i18nSub = "{\"am\": {\"active\": \"ንቁ\", \"add\": \"ወደ መተግበሪያ አክል\", \"apps\": \"መተግበሪያዎች\", \"configs\": \"ኮንፊጎች\", \"copied\": \"ተቀድቷል\", \"copy\": \"ቅዳ\", \"daily\": \"የቀን አጠቃቀም (30 ቀናት)\", \"days\": \"ቀናት\", \"down\": \"ማውረድ\", \"download\": \"አውርድ\", \"expired\": \"ጊዜው አልፏል\", \"expiry\": \"የሚያበቃበት\", \"fromFirst\": \"ከመጀመሪያው ግንኙነት ይጀምራል\", \"langQ\": \"ፈልግ\", \"langT\": \"ቋንቋ\", \"left\": \"ቀርቷል\", \"never\": \"የማብቂያ ቀን የለም\", \"none\": \"ንቁ ኮንፊግ የለም።\", \"of\": \"ከ\", \"paused\": \"ቆሟል\", \"qr\": \"QR\", \"resetOn\": \"ዳታ የሚታደስበት\", \"sni\": \"የጨዋታ እገዳ ማንሻ\", \"sniAct\": \"አግብር\", \"sniDNS\": \"DNS\", \"sniHint\": \"የኢራን አድራሻዎችን ለማይቀበሉ ጨዋታዎችና ሳይቶች፣ ያለ VPN። VPNን ያጥፉ፣ «አግብር» ን ይጫኑ፣ ከዚያ የስልክዎን ወይም የኮንሶልዎን DNS ወደዚህ አድራሻ ያዘጋጁ። ኢንተርኔትዎ በተቀየረ ቁጥር እንደገና ያግብሩ።\", \"sub\": \"የምዝገባ ሊንክ\", \"subAlt\": \"ለተመሳሳይ ምዝገባ ሌሎች አድራሻዎች (ከላይ ያለው አገናኝ ካልተከፈተ አንዱን ይጠቀሙ):\", \"subHint\": \"ሁሉም ኮንፊጎች በራሳቸው እንዲዘምኑ ይህን ሊንክ ወደ መተግበሪያዎ ያክሉ።\", \"theme\": \"ጨለማ / ብርሃን\", \"title\": \"ምዝገባ\", \"today\": \"ዛሬ\", \"traffic\": \"ዳታው አልቋል\", \"unlimited\": \"ያልተገደበ\", \"up\": \"መጫን\", \"used\": \"ጥቅም ላይ የዋለ\", \"wg\": \"WireGuard\", \"wgFile\": \"ፋይል አውርድ\", \"wgHint\": \"ፋይሉን ወደ ይፋዊው የWireGuard መተግበሪያ ያስገቡ፣ ወይም QRን ይቃኙ።\"}, \"ar\": {\"active\": \"نشط\", \"add\": \"إضافة إلى التطبيق\", \"apps\": \"التطبيقات\", \"configs\": \"التكوينات\", \"copied\": \"تم النسخ\", \"copy\": \"نسخ\", \"daily\": \"الاستهلاك اليومي (30 يومًا)\", \"days\": \"يوم\", \"down\": \"التنزيل\", \"download\": \"تنزيل\", \"expired\": \"منتهي الصلاحية\", \"expiry\": \"ينتهي في\", \"fromFirst\": \"تبدأ من أول اتصال\", \"langQ\": \"بحث\", \"langT\": \"اللغة\", \"left\": \"متبقٍ\", \"never\": \"بلا تاريخ انتهاء\", \"none\": \"لا توجد تكوينات نشطة.\", \"of\": \"من\", \"paused\": \"موقوف مؤقتًا\", \"qr\": \"QR\", \"resetOn\": \"يُعاد تعيين الحجم في\", \"sni\": \"فك حظر الألعاب\", \"sniAct\": \"تفعيل\", \"sniDNS\": \"DNS\", \"sniHint\": \"للألعاب والمواقع التي ترفض العناوين الإيرانية، بدون VPN. أوقف VPN، واضغط «تفعيل»، ثم اضبط DNS هاتفك أو جهاز الألعاب على هذا العنوان. فعّل مجددًا كلما تغيّر اتصالك بالإنترنت.\", \"sub\": \"رابط الاشتراك\", \"subAlt\": \"عناوين أخرى لنفس الاشتراك (استخدم أحدها إذا لم يفتح الرابط أعلاه):\", \"subHint\": \"أضف هذا الرابط إلى تطبيقك لتتحدّث جميع التكوينات تلقائيًا.\", \"theme\": \"داكن / فاتح\", \"title\": \"الاشتراك\", \"today\": \"اليوم\", \"traffic\": \"نفدت البيانات\", \"unlimited\": \"غير محدود\", \"up\": \"الرفع\", \"used\": \"المستخدم\", \"wg\": \"WireGuard\", \"wgFile\": \"تنزيل الملف\", \"wgHint\": \"استورد الملف في تطبيق WireGuard الرسمي، أو امسح QR.\"}, \"be\": {\"active\": \"Актыўна\", \"add\": \"Дадаць у праграму\", \"apps\": \"Праграмы\", \"configs\": \"Канфігурацыі\", \"copied\": \"Скапіявана\", \"copy\": \"Капіяваць\", \"daily\": \"Расход па днях (30 дзён)\", \"days\": \"дзён\", \"down\": \"Спампоўка\", \"download\": \"Спампаваць\", \"expired\": \"Тэрмін скончыўся\", \"expiry\": \"Дзейнічае да\", \"fromFirst\": \"Пачнецца з першага падключэння\", \"langQ\": \"Пошук\", \"langT\": \"Мова\", \"left\": \"засталося\", \"never\": \"Бестэрмінова\", \"none\": \"Няма актыўных канфігурацый.\", \"of\": \"з\", \"paused\": \"Прыпынена\", \"qr\": \"QR\", \"resetOn\": \"Трафік абнуліцца\", \"sni\": \"Разблакоўшчык гульняў\", \"sniAct\": \"Актываваць\", \"sniDNS\": \"DNS\", \"sniHint\": \"Для гульняў і сайтаў, якія адмаўляюць іранскім адрасам, без VPN. Выключыце VPN, націсніце «Актываваць», потым укажыце гэты адрас як DNS на тэлефоне або кансолі. Актывуйце зноў кожны раз, калі мяняецца ваш інтэрнэт.\", \"sub\": \"Спасылка на падпіску\", \"subAlt\": \"Іншыя адрасы гэтай падпіскі (калі спасылка вышэй не адкрываецца):\", \"subHint\": \"Дадайце гэту спасылку ў праграму, і ўсе канфігурацыі будуць абнаўляцца самі.\", \"theme\": \"Цёмная / Светлая\", \"title\": \"Падпіска\", \"today\": \"сёння\", \"traffic\": \"Трафік вычарпаны\", \"unlimited\": \"Без абмежаванняў\", \"up\": \"Запампоўка\", \"used\": \"Выкарыстана\", \"wg\": \"WireGuard\", \"wgFile\": \"Спампаваць файл\", \"wgHint\": \"Імпартуйце файл у афіцыйную праграму WireGuard або адсканіруйце QR.\"}, \"en\": {\"active\": \"Active\", \"add\": \"Add to app\", \"apps\": \"Apps\", \"configs\": \"Configs\", \"copied\": \"Copied\", \"copy\": \"Copy\", \"daily\": \"Daily usage (30 days)\", \"days\": \"days\", \"down\": \"Download\", \"download\": \"Download\", \"expired\": \"Expired\", \"expiry\": \"Expires\", \"fromFirst\": \"Starts at the first connection\", \"langQ\": \"Search\", \"langT\": \"Language\", \"left\": \"left\", \"never\": \"No expiry date\", \"none\": \"No active configs.\", \"of\": \"of\", \"paused\": \"Paused\", \"qr\": \"QR\", \"resetOn\": \"Traffic resets on\", \"sni\": \"Game unblocker\", \"sniAct\": \"Activate\", \"sniDNS\": \"DNS\", \"sniHint\": \"For games and sites that refuse Iranian addresses, with no VPN. Turn the VPN off, press Activate, then set your phone's or console's DNS to this address. Activate again whenever your internet changes.\", \"sub\": \"Subscription link\", \"subAlt\": \"Other addresses for the same subscription (use one if the link above does not open):\", \"subHint\": \"Add this link to your app so every config updates by itself.\", \"theme\": \"Dark / Light\", \"title\": \"Subscription\", \"today\": \"today\", \"traffic\": \"Data used up\", \"unlimited\": \"Unlimited\", \"up\": \"Upload\", \"used\": \"Used\", \"wg\": \"WireGuard\", \"wgFile\": \"Download file\", \"wgHint\": \"Import the file into the official WireGuard app, or scan the QR.\"}, \"es\": {\"active\": \"Activa\", \"add\": \"Añadir a la app\", \"apps\": \"Apps\", \"configs\": \"Configuraciones\", \"copied\": \"Copiado\", \"copy\": \"Copiar\", \"daily\": \"Uso diario (30 días)\", \"days\": \"días\", \"down\": \"Descarga\", \"download\": \"Descargar\", \"expired\": \"Vencida\", \"expiry\": \"Vence\", \"fromFirst\": \"Empieza con la primera conexión\", \"langQ\": \"Buscar\", \"langT\": \"Idioma\", \"left\": \"restante\", \"never\": \"Sin fecha de vencimiento\", \"none\": \"No hay configuraciones activas.\", \"of\": \"de\", \"paused\": \"En pausa\", \"qr\": \"QR\", \"resetOn\": \"El tráfico se reinicia el\", \"sni\": \"Desbloqueador de juegos\", \"sniAct\": \"Activar\", \"sniDNS\": \"DNS\", \"sniHint\": \"Para juegos y sitios que rechazan direcciones iraníes, sin VPN. Desactive la VPN, pulse Activar y luego configure el DNS de su teléfono o consola con esta dirección. Vuelva a activar cada vez que cambie su conexión a internet.\", \"sub\": \"Enlace de suscripción\", \"subAlt\": \"Otras direcciones de la misma suscripción (usa una si el enlace de arriba no abre):\", \"subHint\": \"Añada este enlace a su app para que todas las configuraciones se actualicen solas.\", \"theme\": \"Oscuro / Claro\", \"title\": \"Suscripción\", \"today\": \"hoy\", \"traffic\": \"Datos agotados\", \"unlimited\": \"Ilimitado\", \"up\": \"Subida\", \"used\": \"Usado\", \"wg\": \"WireGuard\", \"wgFile\": \"Descargar archivo\", \"wgHint\": \"Importe el archivo en la app oficial de WireGuard o escanee el QR.\"}, \"fa\": {\"active\": \"فعال\", \"add\": \"افزودن به برنامه\", \"apps\": \"برنامه‌ها\", \"configs\": \"کانفیگ‌ها\", \"copied\": \"کپی شد\", \"copy\": \"کپی\", \"daily\": \"مصرف روزانه (۳۰ روز)\", \"days\": \"روز\", \"down\": \"دانلود\", \"download\": \"دانلود\", \"expired\": \"منقضی شده\", \"expiry\": \"انقضا\", \"fromFirst\": \"از اولین اتصال شروع می‌شود\", \"langQ\": \"جستجو\", \"langT\": \"زبان\", \"left\": \"باقی‌مانده\", \"never\": \"بدون تاریخ انقضا\", \"none\": \"کانفیگ فعالی وجود ندارد.\", \"of\": \"از\", \"paused\": \"متوقف\", \"qr\": \"QR\", \"resetOn\": \"صفر شدن حجم در\", \"sni\": \"تحریم‌شکن بازی‌ها\", \"sniAct\": \"فعال‌سازی\", \"sniDNS\": \"دی‌ان‌اس\", \"sniHint\": \"برای بازی‌ها و سایت‌هایی که آی‌پی ایران را راه نمی‌دهند، بدون فیلترشکن. اول فیلترشکن را خاموش کنید و دکمه‌ی فعال‌سازی را بزنید، بعد دی‌ان‌اس گوشی یا کنسول را روی همین آدرس بگذارید. با عوض شدن اینترنت دوباره فعال کنید.\", \"sub\": \"لینک اشتراک\", \"subAlt\": \"آدرس‌های دیگر همین اشتراک (اگر لینک بالا باز نشد از یکی از این‌ها استفاده کنید):\", \"subHint\": \"این لینک را در برنامه اضافه کنید تا همه‌ی کانفیگ‌ها خودکار به‌روز شوند.\", \"theme\": \"تاریک / روشن\", \"title\": \"اشتراک\", \"today\": \"امروز\", \"traffic\": \"حجم تمام شده\", \"unlimited\": \"نامحدود\", \"up\": \"آپلود\", \"used\": \"مصرف شده\", \"wg\": \"وایرگارد\", \"wgFile\": \"دانلود فایل\", \"wgHint\": \"فایل را در برنامه‌ی رسمی WireGuard وارد کنید یا QR را اسکن کنید.\"}, \"ko\": {\"active\": \"활성\", \"add\": \"앱에 추가\", \"apps\": \"앱\", \"configs\": \"설정\", \"copied\": \"복사됨\", \"copy\": \"복사\", \"daily\": \"일별 사용량 (30일)\", \"days\": \"일\", \"down\": \"다운로드\", \"download\": \"다운로드\", \"expired\": \"만료됨\", \"expiry\": \"만료일\", \"fromFirst\": \"첫 연결부터 시작\", \"langQ\": \"검색\", \"langT\": \"언어\", \"left\": \"남음\", \"never\": \"만료일 없음\", \"none\": \"활성 설정이 없습니다.\", \"of\": \"/\", \"paused\": \"일시 중지됨\", \"qr\": \"QR\", \"resetOn\": \"트래픽 초기화일\", \"sni\": \"게임 차단 해제\", \"sniAct\": \"활성화\", \"sniDNS\": \"DNS\", \"sniHint\": \"이란 주소를 거부하는 게임과 사이트를 VPN 없이 이용하기 위한 기능입니다. VPN을 끄고 활성화를 누른 다음, 휴대폰이나 콘솔의 DNS를 이 주소로 설정하세요. 인터넷 연결이 바뀔 때마다 다시 활성화하세요.\", \"sub\": \"구독 링크\", \"subAlt\": \"같은 구독의 다른 주소 (위 링크가 열리지 않으면 사용):\", \"subHint\": \"이 링크를 앱에 추가하면 모든 설정이 자동으로 업데이트됩니다.\", \"theme\": \"다크 / 라이트\", \"title\": \"구독\", \"today\": \"오늘\", \"traffic\": \"데이터 소진\", \"unlimited\": \"무제한\", \"up\": \"업로드\", \"used\": \"사용량\", \"wg\": \"WireGuard\", \"wgFile\": \"파일 다운로드\", \"wgHint\": \"공식 WireGuard 앱에서 파일을 가져오거나 QR을 스캔하세요.\"}, \"my\": {\"active\": \"အသက်ဝင်နေသည်\", \"add\": \"အက်ပ်ထဲ ထည့်ရန်\", \"apps\": \"အက်ပ်များ\", \"configs\": \"Config များ\", \"copied\": \"ကူးပြီး\", \"copy\": \"ကူးရန်\", \"daily\": \"နေ့စဉ် သုံးစွဲမှု (ရက် 30)\", \"days\": \"ရက်\", \"down\": \"ဒေါင်းလုဒ်\", \"download\": \"ဒေါင်းလုဒ်\", \"expired\": \"သက်တမ်းကုန်\", \"expiry\": \"သက်တမ်းကုန်ရက်\", \"fromFirst\": \"ပထမဆုံး ချိတ်ဆက်ချိန်မှ စတင်မည်\", \"langQ\": \"ရှာရန်\", \"langT\": \"ဘာသာစကား\", \"left\": \"ကျန်\", \"never\": \"သက်တမ်းကုန်ရက် မရှိ\", \"none\": \"အသက်ဝင်နေသော config မရှိပါ။\", \"of\": \"/\", \"paused\": \"ခဏရပ်ထား\", \"qr\": \"QR\", \"resetOn\": \"ဒေတာ ပြန်စမည့်ရက်\", \"sni\": \"ဂိမ်း ပိတ်ဆို့မှုဖြေ\", \"sniAct\": \"Activate\", \"sniDNS\": \"DNS\", \"sniHint\": \"အီရန်လိပ်စာများကို လက်မခံသော ဂိမ်းများနှင့် ဆိုက်များအတွက်၊ VPN မလိုပါ။ VPN ကို ပိတ်ပြီး Activate ကို နှိပ်ကာ ဖုန်း သို့မဟုတ် ဂိမ်းစက်၏ DNS ကို ဤလိပ်စာသို့ သတ်မှတ်ပါ။ အင်တာနက် ပြောင်းတိုင်း ပြန် Activate လုပ်ပါ။\", \"sub\": \"Subscription လင့်ခ်\", \"subAlt\": \"တူညီသော subscription ၏ အခြားလိပ်စာများ (အပေါ်ရှိ link မဖွင့်ပါက တစ်ခုကို သုံးပါ):\", \"subHint\": \"Config အားလုံး အလိုအလျောက် အပ်ဒိတ်ဖြစ်စေရန် ဤလင့်ခ်ကို သင့်အက်ပ်ထဲ ထည့်ပါ။\", \"theme\": \"အမှောင် / အလင်း\", \"title\": \"Subscription\", \"today\": \"ယနေ့\", \"traffic\": \"ဒေတာ ကုန်သွားပြီ\", \"unlimited\": \"အကန့်အသတ်မဲ့\", \"up\": \"အပ်လုဒ်\", \"used\": \"သုံးပြီး\", \"wg\": \"WireGuard\", \"wgFile\": \"ဖိုင် ဒေါင်းလုဒ်\", \"wgHint\": \"ဖိုင်ကို တရားဝင် WireGuard အက်ပ်ထဲ import လုပ်ပါ၊ သို့မဟုတ် QR ကို စကင်ဖတ်ပါ။\"}, \"ru\": {\"active\": \"Активна\", \"add\": \"Добавить в приложение\", \"apps\": \"Приложения\", \"configs\": \"Конфигурации\", \"copied\": \"Скопировано\", \"copy\": \"Копировать\", \"daily\": \"Расход по дням (30 дней)\", \"days\": \"дн.\", \"down\": \"Загрузка\", \"download\": \"Скачать\", \"expired\": \"Истекла\", \"expiry\": \"Истекает\", \"fromFirst\": \"Начнётся с первого подключения\", \"langQ\": \"Поиск\", \"langT\": \"Язык\", \"left\": \"осталось\", \"never\": \"Бессрочно\", \"none\": \"Нет активных конфигураций.\", \"of\": \"из\", \"paused\": \"Приостановлена\", \"qr\": \"QR\", \"resetOn\": \"Трафик обнулится\", \"sni\": \"Разблокировщик игр\", \"sniAct\": \"Активировать\", \"sniDNS\": \"DNS\", \"sniHint\": \"Для игр и сайтов, которые не принимают иранские адреса, без VPN. Выключите VPN, нажмите «Активировать», затем укажите этот адрес в DNS телефона или консоли. Активируйте заново при каждой смене интернета.\", \"sub\": \"Ссылка подписки\", \"subAlt\": \"Другие адреса этой подписки (если ссылка выше не открывается):\", \"subHint\": \"Добавьте эту ссылку в приложение, чтобы все конфигурации обновлялись автоматически.\", \"theme\": \"Тёмная / Светлая\", \"title\": \"Подписка\", \"today\": \"сегодня\", \"traffic\": \"Трафик исчерпан\", \"unlimited\": \"Без ограничений\", \"up\": \"Отдача\", \"used\": \"Использовано\", \"wg\": \"WireGuard\", \"wgFile\": \"Скачать файл\", \"wgHint\": \"Импортируйте файл в официальное приложение WireGuard или отсканируйте QR.\"}, \"ti\": {\"active\": \"ንቑሕ\", \"add\": \"ናብ ኣፕ ወስኽ\", \"apps\": \"ኣፕታት\", \"configs\": \"ኮንፊግታት\", \"copied\": \"ተቐዲሑ\", \"copy\": \"ቅዳሕ\", \"daily\": \"መዓልታዊ ኣጠቓቕማ (30 መዓልቲ)\", \"days\": \"መዓልቲ\", \"down\": \"ምውራድ\", \"download\": \"ኣውርድ\", \"expired\": \"ግዜኡ ሓሊፉ\", \"expiry\": \"ዝውዳእሉ\", \"fromFirst\": \"ካብ ቀዳማይ ምትእስሳር ይጅምር\", \"langQ\": \"ድለ\", \"langT\": \"ቋንቋ\", \"left\": \"ተሪፉ\", \"never\": \"ዕለት ውድቀት የብሉን\", \"none\": \"ንቑሕ ኮንፊግ የለን።\", \"of\": \"ካብ\", \"paused\": \"ተኣጊዱ\", \"qr\": \"QR\", \"resetOn\": \"ዳታ ዝሕደሰሉ\", \"sni\": \"ከፋቲ ጸወታታት\", \"sniAct\": \"ኣንቅሕ\", \"sniDNS\": \"DNS\", \"sniHint\": \"ንጸወታታትን ሳይታትን ኣድራሻታት ኢራን ዝነጽጉ፣ ብዘይ VPN። VPN ኣጥፊእካ ኣንቅሕ ጸቐጥ፣ ድሕሪኡ DNS ተሌፎንካ ወይ ኮንሶልካ ናብዚ ኣድራሻ ኣቐምጦ። ኢንተርነትካ ምስ ዝቕየር ዳግም ኣንቅሕ።\", \"sub\": \"ሊንክ ምዝገባ\", \"subAlt\": \"ካልኦት ኣድራሻታት ናይ ተመሳሳሊ ምዝገባ (እቲ ላዕሊ ዘሎ መላግቦ እንተዘይተኸፊቱ ሓደ ተጠቐሙ):\", \"subHint\": \"ኩሉ ኮንፊግ ባዕሉ ምእንቲ ክሕደስ፣ ነዚ ሊንክ ናብ ኣፕካ ወስኾ።\", \"theme\": \"ጸልማት / ብርሃን\", \"title\": \"ምዝገባ\", \"today\": \"ሎሚ\", \"traffic\": \"ዳታ ተወዲኡ\", \"unlimited\": \"ደረት ዘይብሉ\", \"up\": \"ምልኣኽ\", \"used\": \"ዝተጠቐምካዮ\", \"wg\": \"WireGuard\", \"wgFile\": \"ፋይል ኣውርድ\", \"wgHint\": \"ፋይል ናብ ወግዓዊ ኣፕ WireGuard ኣእቱ፣ ወይ QR ስካን ግበር።\"}, \"tk\": {\"active\": \"Işjeň\", \"add\": \"Programma goş\", \"apps\": \"Programmalar\", \"configs\": \"Konfigler\", \"copied\": \"Göçürildi\", \"copy\": \"Göçür\", \"daily\": \"Gündelik ulanyş (30 gün)\", \"days\": \"gün\", \"down\": \"Alnan\", \"download\": \"Ýükläp al\", \"expired\": \"Möhleti geçdi\", \"expiry\": \"Möhleti\", \"fromFirst\": \"Ilkinji birikmeden başlaýar\", \"langQ\": \"Gözleg\", \"langT\": \"Dil\", \"left\": \"galdy\", \"never\": \"Möhletsiz\", \"none\": \"Işjeň konfig ýok.\", \"of\": \"/\", \"paused\": \"Togtadyldy\", \"qr\": \"QR\", \"resetOn\": \"Trafik täzelenýän sene\", \"sni\": \"Oýun petik açyjysy\", \"sniAct\": \"Işjeňleşdir\", \"sniDNS\": \"DNS\", \"sniHint\": \"Eýran salgylaryny kabul etmeýän oýunlar we saýtlar üçin, VPN-siz. VPN-i öçüriň, Işjeňleşdir basyň, soňra telefonyňyzyň ýa-da konsolyňyzyň DNS-ini şu salga sazlaň. Internetiňiz üýtgände ýene işjeňleşdiriň.\", \"sub\": \"Abuna baglanyşygy\", \"subAlt\": \"Şol bir abunanyň beýleki salgylary (ýokardaky salgy açylmasa birini ulanyň):\", \"subHint\": \"Ähli konfigler özbaşdak täzelener ýaly bu baglanyşygy programmaňyza goşuň.\", \"theme\": \"Garaňky / Ýagty\", \"title\": \"Abuna\", \"today\": \"şu gün\", \"traffic\": \"Trafik gutardy\", \"unlimited\": \"Çäksiz\", \"up\": \"Iberilen\", \"used\": \"Ulanylan\", \"wg\": \"WireGuard\", \"wgFile\": \"Faýly ýükläp al\", \"wgHint\": \"Faýly resmi WireGuard programmasyna import ediň ýa-da QR-y skanirläň.\"}, \"tr\": {\"active\": \"Etkin\", \"add\": \"Uygulamaya ekle\", \"apps\": \"Uygulamalar\", \"configs\": \"Yapılandırmalar\", \"copied\": \"Kopyalandı\", \"copy\": \"Kopyala\", \"daily\": \"Günlük kullanım (30 gün)\", \"days\": \"gün\", \"down\": \"İndirme\", \"download\": \"İndir\", \"expired\": \"Süresi doldu\", \"expiry\": \"Bitiş tarihi\", \"fromFirst\": \"İlk bağlantıda başlar\", \"langQ\": \"Ara\", \"langT\": \"Dil\", \"left\": \"kaldı\", \"never\": \"Süresiz\", \"none\": \"Etkin yapılandırma yok.\", \"of\": \"/\", \"paused\": \"Duraklatıldı\", \"qr\": \"QR\", \"resetOn\": \"Trafik sıfırlanma tarihi\", \"sni\": \"Oyun engel aşıcı\", \"sniAct\": \"Etkinleştir\", \"sniDNS\": \"DNS\", \"sniHint\": \"VPN olmadan, İran adreslerini reddeden oyunlar ve siteler için. VPN'i kapatın, Etkinleştir'e basın, ardından telefonunuzun veya konsolunuzun DNS'ini bu adrese ayarlayın. İnternetiniz her değiştiğinde yeniden etkinleştirin.\", \"sub\": \"Abonelik bağlantısı\", \"subAlt\": \"Aynı aboneliğin diğer adresleri (yukarıdaki bağlantı açılmazsa birini kullanın):\", \"subHint\": \"Tüm yapılandırmaların kendiliğinden güncellenmesi için bu bağlantıyı uygulamanıza ekleyin.\", \"theme\": \"Koyu / Açık\", \"title\": \"Abonelik\", \"today\": \"bugün\", \"traffic\": \"Trafik bitti\", \"unlimited\": \"Sınırsız\", \"up\": \"Yükleme\", \"used\": \"Kullanılan\", \"wg\": \"WireGuard\", \"wgFile\": \"Dosyayı indir\", \"wgHint\": \"Dosyayı resmî WireGuard uygulamasına aktarın veya QR'ı tarayın.\"}, \"ur\": {\"active\": \"فعال\", \"add\": \"ایپ میں شامل کریں\", \"apps\": \"ایپس\", \"configs\": \"کنفیگز\", \"copied\": \"کاپی ہو گیا\", \"copy\": \"کاپی\", \"daily\": \"روزانہ استعمال (30 دن)\", \"days\": \"دن\", \"down\": \"ڈاؤن لوڈ\", \"download\": \"ڈاؤن لوڈ\", \"expired\": \"میعاد ختم\", \"expiry\": \"میعاد\", \"fromFirst\": \"پہلے کنکشن سے شروع ہوگی\", \"langQ\": \"تلاش\", \"langT\": \"زبان\", \"left\": \"باقی\", \"never\": \"کوئی میعاد نہیں\", \"none\": \"کوئی فعال کنفیگ نہیں۔\", \"of\": \"میں سے\", \"paused\": \"معطل\", \"qr\": \"QR\", \"resetOn\": \"ڈیٹا دوبارہ صفر ہوگا\", \"sni\": \"گیم ان بلاکر\", \"sniAct\": \"فعال کریں\", \"sniDNS\": \"DNS\", \"sniHint\": \"ان گیمز اور سائٹس کے لیے جو ایرانی پتوں کو قبول نہیں کرتیں، VPN کے بغیر۔ VPN بند کریں، \\\"فعال کریں\\\" دبائیں، پھر اپنے فون یا کنسول کا DNS اس پتے پر سیٹ کریں۔ جب بھی آپ کا انٹرنیٹ بدلے، دوبارہ فعال کریں۔\", \"sub\": \"سبسکرپشن لنک\", \"subAlt\": \"اسی سبسکرپشن کے دوسرے پتے (اگر اوپر والا لنک نہ کھلے تو ان میں سے ایک استعمال کریں):\", \"subHint\": \"یہ لنک اپنی ایپ میں شامل کریں تاکہ تمام کنفیگز خود بخود اپڈیٹ ہوں۔\", \"theme\": \"ڈارک / لائٹ\", \"title\": \"سبسکرپشن\", \"today\": \"آج\", \"traffic\": \"ڈیٹا ختم\", \"unlimited\": \"لامحدود\", \"up\": \"اپ لوڈ\", \"used\": \"استعمال شدہ\", \"wg\": \"WireGuard\", \"wgFile\": \"فائل ڈاؤن لوڈ کریں\", \"wgHint\": \"فائل کو WireGuard کی آفیشل ایپ میں امپورٹ کریں، یا QR اسکین کریں۔\"}, \"vi\": {\"active\": \"Đang hoạt động\", \"add\": \"Thêm vào ứng dụng\", \"apps\": \"Ứng dụng\", \"configs\": \"Cấu hình\", \"copied\": \"Đã sao chép\", \"copy\": \"Sao chép\", \"daily\": \"Dùng theo ngày (30 ngày)\", \"days\": \"ngày\", \"down\": \"Tải xuống\", \"download\": \"Tải xuống\", \"expired\": \"Đã hết hạn\", \"expiry\": \"Hết hạn\", \"fromFirst\": \"Bắt đầu từ lần kết nối đầu tiên\", \"langQ\": \"Tìm kiếm\", \"langT\": \"Ngôn ngữ\", \"left\": \"còn lại\", \"never\": \"Không có ngày hết hạn\", \"none\": \"Không có cấu hình nào đang hoạt động.\", \"of\": \"trên\", \"paused\": \"Tạm dừng\", \"qr\": \"QR\", \"resetOn\": \"Dung lượng đặt lại vào\", \"sni\": \"Mở chặn game\", \"sniAct\": \"Kích hoạt\", \"sniDNS\": \"DNS\", \"sniHint\": \"Dành cho game và trang web từ chối địa chỉ Iran, không cần VPN. Tắt VPN, nhấn Kích hoạt, rồi đặt DNS của điện thoại hoặc máy chơi game thành địa chỉ này. Hãy kích hoạt lại mỗi khi kết nối internet thay đổi.\", \"sub\": \"Liên kết đăng ký\", \"subAlt\": \"Các địa chỉ khác của cùng gói đăng ký (dùng nếu liên kết trên không mở được):\", \"subHint\": \"Thêm liên kết này vào ứng dụng để mọi cấu hình tự cập nhật.\", \"theme\": \"Tối / Sáng\", \"title\": \"Gói đăng ký\", \"today\": \"hôm nay\", \"traffic\": \"Đã hết dữ liệu\", \"unlimited\": \"Không giới hạn\", \"up\": \"Tải lên\", \"used\": \"Đã dùng\", \"wg\": \"WireGuard\", \"wgFile\": \"Tải tệp\", \"wgHint\": \"Nhập tệp vào ứng dụng WireGuard chính thức, hoặc quét mã QR.\"}, \"zh\": {\"active\": \"有效\", \"add\": \"添加到应用\", \"apps\": \"应用\", \"configs\": \"配置\", \"copied\": \"已复制\", \"copy\": \"复制\", \"daily\": \"每日用量（30 天）\", \"days\": \"天\", \"down\": \"下载\", \"download\": \"下载\", \"expired\": \"已过期\", \"expiry\": \"到期时间\", \"fromFirst\": \"从首次连接开始计算\", \"langQ\": \"搜索\", \"langT\": \"语言\", \"left\": \"剩余\", \"never\": \"无到期日\", \"none\": \"没有有效的配置。\", \"of\": \"/\", \"paused\": \"已暂停\", \"qr\": \"QR\", \"resetOn\": \"流量重置日期\", \"sni\": \"游戏解锁\", \"sniAct\": \"激活\", \"sniDNS\": \"DNS\", \"sniHint\": \"适用于拒绝伊朗地址的游戏和网站，无需 VPN。请关闭 VPN，点击“激活”，然后将手机或游戏机的 DNS 设为此地址。每当网络发生变化时，请重新激活。\", \"sub\": \"订阅链接\", \"subAlt\": \"同一订阅的其他地址（上面的链接打不开时使用）：\", \"subHint\": \"将此链接添加到应用中，所有配置都会自动更新。\", \"theme\": \"深色 / 浅色\", \"title\": \"订阅\", \"today\": \"今天\", \"traffic\": \"流量已用完\", \"unlimited\": \"不限\", \"up\": \"上传\", \"used\": \"已用\", \"wg\": \"WireGuard\", \"wgFile\": \"下载文件\", \"wgHint\": \"将文件导入官方 WireGuard 应用，或扫描 QR。\"}}"
+ 
+ const i18nAct = "{\"am\": {\"badMsg\": \"ይህ የማግበሪያ ሊንክ ልክ አይደለም፣ ወይም ምዝገባዎ ንቁ አይደለም።\", \"badTitle\": \"ልክ ያልሆነ ሊንክ\", \"okHint\": \"ኢንተርኔትዎ ወይም ሲም ካርድዎ በተቀየረ ቁጥር ወይም ጊዜው ሲያልቅ ይህን ሊንክ እንደገና ይክፈቱ።\", \"okMsg\": \"ይህ የኢንተርኔት ግንኙነት ለ{h} ሰዓታት ንቁ ነው። የስልክዎን ወይም የኮንሶልዎን DNS ወደዚህ አድራሻ ያዘጋጁ፦\", \"okTitle\": \"ነቅቷል\"}, \"ar\": {\"badMsg\": \"رابط التفعيل هذا غير صالح، أو أن اشتراكك غير نشط.\", \"badTitle\": \"رابط غير صالح\", \"okHint\": \"افتح هذا الرابط مجددًا كلما تغيّر اتصالك بالإنترنت أو شريحة SIM، أو عند انتهاء المدة.\", \"okMsg\": \"اتصال الإنترنت هذا مفعّل لمدة {h} ساعة. اضبط DNS هاتفك أو جهاز الألعاب على هذا العنوان:\", \"okTitle\": \"تم التفعيل\"}, \"be\": {\"badMsg\": \"Гэта спасылка для актывацыі несапраўдная, або ваша падпіска не актыўная.\", \"badTitle\": \"Несапраўдная спасылка\", \"okHint\": \"Адкрыйце гэту спасылку зноў, калі зменіцца ваш інтэрнэт або SIM-картка ці калі скончыцца час.\", \"okMsg\": \"Гэта інтэрнэт-злучэнне актыўнае на {h} гадз. Укажыце гэты адрас як DNS на тэлефоне або кансолі:\", \"okTitle\": \"Актывавана\"}, \"en\": {\"badMsg\": \"This activation link is not valid, or your subscription is not active.\", \"badTitle\": \"Invalid link\", \"okHint\": \"Open this link again whenever your internet or SIM card changes, or when the time runs out.\", \"okMsg\": \"This internet connection is active for {h} hours. Set your phone's or console's DNS to this address:\", \"okTitle\": \"Activated\"}, \"es\": {\"badMsg\": \"Este enlace de activación no es válido o su suscripción no está activa.\", \"badTitle\": \"Enlace no válido\", \"okHint\": \"Vuelva a abrir este enlace cada vez que cambie su conexión a internet o su tarjeta SIM, o cuando se agote el tiempo.\", \"okMsg\": \"Esta conexión a internet está activa durante {h} horas. Configure el DNS de su teléfono o consola con esta dirección:\", \"okTitle\": \"Activado\"}, \"fa\": {\"badMsg\": \"این لینک فعال‌سازی معتبر نیست یا اشتراک شما فعال نیست.\", \"badTitle\": \"لینک معتبر نیست\", \"okHint\": \"هر وقت اینترنت یا سیم‌کارت عوض شد، یا زمانش تمام شد، دوباره همین لینک را باز کنید.\", \"okMsg\": \"این اینترنت برای {h} ساعت فعال شد. دی‌ان‌اس گوشی یا کنسول را روی این آدرس بگذارید:\", \"okTitle\": \"فعال شد\"}, \"ko\": {\"badMsg\": \"이 활성화 링크가 유효하지 않거나 구독이 활성 상태가 아닙니다.\", \"badTitle\": \"잘못된 링크\", \"okHint\": \"인터넷 연결이나 SIM 카드가 바뀌거나 시간이 만료되면 이 링크를 다시 여세요.\", \"okMsg\": \"이 인터넷 연결은 {h}시간 동안 활성화됩니다. 휴대폰이나 콘솔의 DNS를 다음 주소로 설정하세요:\", \"okTitle\": \"활성화됨\"}, \"my\": {\"badMsg\": \"ဤ activation လင့်ခ် မမှန်ကန်ပါ၊ သို့မဟုတ် သင့် subscription အသက်မဝင်ပါ။\", \"badTitle\": \"လင့်ခ် မမှန်ကန်ပါ\", \"okHint\": \"အင်တာနက် သို့မဟုတ် SIM ကတ် ပြောင်းတိုင်း၊ သို့မဟုတ် အချိန်ကုန်သွားသည့်အခါ ဤလင့်ခ်ကို ပြန်ဖွင့်ပါ။\", \"okMsg\": \"ဤအင်တာနက်ချိတ်ဆက်မှုသည် {h} နာရီ အသက်ဝင်နေမည်။ ဖုန်း သို့မဟုတ် ဂိမ်းစက်၏ DNS ကို ဤလိပ်စာသို့ သတ်မှတ်ပါ-\", \"okTitle\": \"Activate လုပ်ပြီး\"}, \"ru\": {\"badMsg\": \"Эта ссылка активации недействительна, или ваша подписка неактивна.\", \"badTitle\": \"Недействительная ссылка\", \"okHint\": \"Откройте эту ссылку снова при смене интернета или SIM-карты, а также когда время истечёт.\", \"okMsg\": \"Это интернет-подключение активно на {h} ч. Укажите этот адрес в DNS телефона или консоли:\", \"okTitle\": \"Активировано\"}, \"ti\": {\"badMsg\": \"እዚ ሊንክ ምንቃሕ ቅቡል ኣይኮነን፣ ወይ ምዝገባኻ ንቑሕ ኣይኮነን።\", \"badTitle\": \"ዘይቅቡል ሊንክ\", \"okHint\": \"ኢንተርነትካ ወይ SIM ካርድካ ምስ ዝቕየር፣ ወይ ግዜ ምስ ዝውዳእ፣ ነዚ ሊንክ ደጊምካ ክፈቶ።\", \"okMsg\": \"እዚ ምትእስሳር ኢንተርነት ን{h} ሰዓታት ንቑሕ እዩ። DNS ተሌፎንካ ወይ ኮንሶልካ ናብዚ ኣድራሻ ኣቐምጦ፦\", \"okTitle\": \"ነቒሑ\"}, \"tk\": {\"badMsg\": \"Bu işjeňleşdiriş baglanyşygy nädogry ýa-da abunaňyz işjeň däl.\", \"badTitle\": \"Nädogry baglanyşyk\", \"okHint\": \"Internetiňiz ýa-da SIM kartyňyz üýtgände ýa-da wagt gutaranda bu baglanyşygy ýene açyň.\", \"okMsg\": \"Bu internet birikmesi {h} sagat işjeň. Telefonyňyzyň ýa-da konsolyňyzyň DNS-ini şu salga sazlaň:\", \"okTitle\": \"Işjeňleşdirildi\"}, \"tr\": {\"badMsg\": \"Bu etkinleştirme bağlantısı geçerli değil veya aboneliğiniz etkin değil.\", \"badTitle\": \"Geçersiz bağlantı\", \"okHint\": \"İnternetiniz veya SIM kartınız değiştiğinde ya da süre dolduğunda bu bağlantıyı yeniden açın.\", \"okMsg\": \"Bu internet bağlantısı {h} saat boyunca etkin. Telefonunuzun veya konsolunuzun DNS'ini şu adrese ayarlayın:\", \"okTitle\": \"Etkinleştirildi\"}, \"ur\": {\"badMsg\": \"یہ ایکٹیویشن لنک درست نہیں، یا آپ کی سبسکرپشن فعال نہیں۔\", \"badTitle\": \"غلط لنک\", \"okHint\": \"جب بھی آپ کا انٹرنیٹ یا SIM کارڈ بدلے، یا وقت ختم ہو جائے، یہ لنک دوبارہ کھولیں۔\", \"okMsg\": \"یہ انٹرنیٹ کنکشن {h} گھنٹے کے لیے فعال ہے۔ اپنے فون یا کنسول کا DNS اس پتے پر سیٹ کریں:\", \"okTitle\": \"فعال ہو گیا\"}, \"vi\": {\"badMsg\": \"Liên kết kích hoạt này không hợp lệ, hoặc gói đăng ký của bạn không còn hoạt động.\", \"badTitle\": \"Liên kết không hợp lệ\", \"okHint\": \"Mở lại liên kết này mỗi khi internet hoặc SIM thay đổi, hoặc khi hết thời gian.\", \"okMsg\": \"Kết nối internet này đã được kích hoạt trong {h} giờ. Hãy đặt DNS của điện thoại hoặc máy chơi game thành địa chỉ này:\", \"okTitle\": \"Đã kích hoạt\"}, \"zh\": {\"badMsg\": \"此激活链接无效，或您的订阅未生效。\", \"badTitle\": \"链接无效\", \"okHint\": \"每当网络或 SIM 卡变更，或时间到期时，请重新打开此链接。\", \"okMsg\": \"此网络连接已激活 {h} 小时。请将手机或游戏机的 DNS 设为此地址：\", \"okTitle\": \"已激活\"}}"
+diff --git a/limits.go b/limits.go
+new file mode 100644
+index 0000000..2222811
+--- /dev/null
++++ b/limits.go
+@@ -0,0 +1,97 @@
++package main
++
++// Client limits that move with time: validity that starts at the first
++// connection (ClientMeta.StartDays) and a monthly traffic reset
++// (ClientMeta.Monthly / ResetAt).
++
++import (
++	"log"
++	"time"
++)
++
++// setMonthly turns the monthly reset on or off. When on, the first reset is
++// one month after the first connection for a client waiting for it, else one
++// month from now.
++func setMonthly(m *ClientMeta, on bool, now time.Time) {
++	if !on {
++		m.Monthly, m.ResetAt = false, 0
++		return
++	}
++	if m.Monthly && m.ResetAt > 0 {
++		return // already running: keep its day
++	}
++	m.Monthly = true
++	m.ResetAt = 0
++	if m.StartDays <= 0 {
++		m.ResetAt = now.AddDate(0, 1, 0).Unix()
++	}
++}
++
++// firstUse starts what waits for the first connection. Returns true when
++// something changed.
++func firstUse(m *ClientMeta, now time.Time) bool {
++	changed := false
++	if m.StartDays > 0 {
++		m.ExpiryUnix = now.Add(time.Duration(m.StartDays * 24 * float64(time.Hour))).Unix()
++		m.StartDays = 0
++		changed = true
++	}
++	if m.Monthly && m.ResetAt == 0 {
++		m.ResetAt = now.AddDate(0, 1, 0).Unix()
++		changed = true
++	}
++	return changed
++}
++
++// countTraffic adds core counters to the clients (Up/Down, the daily log)
++// and starts first-use limits.
++func (a *App) countTraffic(st map[string][2]int64) {
++	now := time.Now()
++	for email, v := range st {
++		if v[0] == 0 && v[1] == 0 {
++			continue
++		}
++		email = a.store.Alias(email)
++		a.store.Update(email, func(m *ClientMeta) {
++			m.Up += v[0]
++			m.Down += v[1]
++			if firstUse(m, now) {
++				log.Printf("%s: first connection, limits start now", email)
++			}
++		})
++		if !isTunnelEmail(email) {
++			a.usage.add(email, v[0], v[1], now)
++		}
++	}
++	a.usage.save(false)
++}
++
++// nextReset moves a reset time forward by whole months until it is after now.
++func nextReset(at int64, now time.Time) int64 {
++	t := time.Unix(at, 0)
++	for i := 0; i < 1200 && !t.After(now); i++ {
++		t = t.AddDate(0, 1, 0)
++	}
++	return t.Unix()
++}
++
++// monthlyResets zeroes the traffic of clients whose month is over, and
++// turns back on a client that was paused only for running out of traffic.
++func (a *App) monthlyResets(now time.Time) {
++	for _, m := range a.store.All() {
++		if !m.Monthly || m.ResetAt == 0 || now.Unix() < m.ResetAt {
++			continue
++		}
++		email := m.Email
++		a.store.Update(email, func(c *ClientMeta) {
++			c.Up, c.Down = 0, 0
++			c.ResetAt = nextReset(c.ResetAt, now)
++		})
++		log.Printf("%s: monthly traffic reset", email)
++		if m.Disabled && m.Reason == "traffic" && (m.ExpiryUnix == 0 || now.Unix() < m.ExpiryUnix) {
++			if err := a.enableClient(email); err != nil {
++				log.Printf("%s: could not turn back on after the monthly reset: %v", email, err)
++			}
++		}
++	}
++}
+diff --git a/limits_test.go b/limits_test.go
+new file mode 100644
+index 0000000..b7a273e
+--- /dev/null
++++ b/limits_test.go
+@@ -0,0 +1,99 @@
++package main
++
++import (
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestFirstUseAndMonthly(t *testing.T) {
++	now := time.Date(2026, 1, 31, 10, 0, 0, 0, time.UTC)
++	m := &ClientMeta{}
++	applyLimits(m, clientReq{ExpiryDays: 30, FirstUse: true, Monthly: ptrBool(true)}, true)
++	if m.ExpiryUnix != 0 || m.StartDays != 30 || !m.Monthly || m.ResetAt != 0 {
++		t.Fatalf("pending state wrong: %+v", m)
++	}
++	if !firstUse(m, now) {
++		t.Fatal("first use did nothing")
++	}
++	if got := time.Unix(m.ExpiryUnix, 0).UTC(); !got.Equal(now.Add(30 * 24 * time.Hour)) {
++		t.Fatalf("expiry %v", got)
++	}
++	if m.StartDays != 0 || m.ResetAt != now.AddDate(0, 1, 0).Unix() {
++		t.Fatalf("after first use: %+v", m)
++	}
++	if firstUse(m, now.Add(time.Hour)) {
++		t.Fatal("first use ran twice")
++	}
++	// a reset far in the past moves to the next future month boundary
++	if n := nextReset(now.Unix(), now.AddDate(0, 3, 1)); n <= now.AddDate(0, 3, 1).Unix() {
++		t.Fatalf("nextReset not in the future: %v", time.Unix(n, 0))
++	}
++	// turning monthly off clears it; on again without pending starts from now
++	setMonthly(m, false, now)
++	if m.Monthly || m.ResetAt != 0 {
++		t.Fatal("monthly off failed")
++	}
++	setMonthly(m, true, now)
++	if m.ResetAt != now.AddDate(0, 1, 0).Unix() {
++		t.Fatal("monthly on failed")
++	}
++	// a client that already used traffic gets a normal expiry
++	u := &ClientMeta{Up: 5}
++	applyLimits(u, clientReq{ExpiryDays: 10, FirstUse: true, SetExpiry: true}, false)
++	if u.StartDays != 0 || u.ExpiryUnix == 0 {
++		t.Fatalf("used client: %+v", u)
++	}
++}
++
++func ptrBool(b bool) *bool { return &b }
++
++func TestUsageLog(t *testing.T) {
++	u := openUsageLog(t.TempDir())
++	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
++	u.add("ali", 9, 9, now.AddDate(0, 0, -100))
++	u.add("ali", 50, 0, now.AddDate(0, 0, -1))
++	u.add("ali", 100, 200, now)
++	u.add("ali", 1, 2, now)
++	d := u.last("ali", 3, now)
++	if len(d) != 3 || d[2].Up != 101 || d[2].Down != 202 || d[1].Up != 50 || d[0].Up != 0 {
++		t.Fatalf("days %+v", d)
++	}
++	if len(u.Days["ali"]) != 2 {
++		t.Fatalf("old day not pruned: %v", u.Days["ali"])
++	}
++	u.rename("ali", "reza")
++	if len(u.last("reza", 1, now)) != 1 || u.last("reza", 1, now)[0].Up != 101 {
++		t.Fatal("rename lost data")
++	}
++	u.save(true)
++	v := openUsageLog(u.path[:strings.LastIndex(u.path, "/")])
++	if v.last("reza", 1, now)[0].Down != 202 {
++		t.Fatal("not saved")
++	}
++	bars, any := subChart(d)
++	if !any || len(bars) != 3 || bars[2].H != 100 || bars[0].H != 0 {
++		t.Fatalf("bars %+v", bars)
++	}
++}
++
++func TestRedact(t *testing.T) {
++	in := `{"inbounds":[{"settings":{"clients":[{"id":"6f1c2a3e-1111-4222-8333-123456789abc","email":"ali"}]},
++"streamSettings":{"realitySettings":{"privateKey":"aGVsbG8gd29ybGQgdGhpcyBpcyBhIHRlc3Qga2V5IQ","shortIds":["ab12"],"serverNames":["www.example.com"]}}}],
++"passHash":"$2a$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234","basePath":"/abc123/","note":"uuid 6f1c2a3e-1111-4222-8333-123456789abc token 0123456789abcdef0123456789abcdef"}`
++	out := string(redactJSON([]byte(in)))
++	for _, bad := range []string{"6f1c2a3e", "aGVsbG8", "ab12", "$2a$", "/abc123/", "0123456789abcdef0123"} {
++		if strings.Contains(out, bad) {
++			t.Fatalf("leaked %q in\n%s", bad, out)
++		}
++	}
++	for _, keep := range []string{"ali", "www.example.com"} {
++		if !strings.Contains(out, keep) {
++			t.Fatalf("lost %q", keep)
++		}
++	}
++	txt := redactText("frpc token = s3cr3tvalue\nhttps://user:pw@host/x")
++	if strings.Contains(txt, "s3cr3tvalue") || strings.Contains(txt, "pw@") {
++		t.Fatalf("text leak: %s", txt)
++	}
++}
+diff --git a/main.go b/main.go
+index fa0cd98..3da1cd0 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.25.1"
++var version = "0.26.0"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+@@ -77,10 +77,21 @@ func main() {
+ 			fmt.Println("Restore failed:", err)
+ 			os.Exit(1)
+ 		}
++	case "rescue":
++		rescueMenu(dir)
++	case "debug":
++		f := ""
++		if len(os.Args) > 2 {
++			f = os.Args[2]
++		}
++		if err := cliDebug(dir, f); err != nil {
++			fmt.Println("Debug file failed:", err)
++			os.Exit(1)
++		}
+ 	case "version", "-v", "--version":
+ 		fmt.Println("XRay One", version)
+ 	default:
+-		fmt.Println("usage: xray-one [menu|serve|update|install-xray|backup [FILE]|restore FILE|uninstall|detect|version]\n       on a middle server: xray-one [menu|uninstall [-y]|agent status]")
++		fmt.Println("usage: xray-one [menu|serve|update|install-xray|backup [FILE]|restore FILE|rescue|debug [FILE]|uninstall|detect|version]\n       on a middle server: xray-one [menu|uninstall [-y]|agent status|debug [FILE]]")
+ 	}
+ }
+ 
+diff --git a/menu.go b/menu.go
+index 5dbb0b2..cfdb5b8 100644
+--- a/menu.go
++++ b/menu.go
+@@ -246,6 +246,12 @@ func runMenu(dir string) {
+ 			return
+ 		case "11":
+ 			backupMenu(dir)
++		case "12":
++			rescueMenu(dir)
++		case "13":
++			if err := cliDebug(dir, ""); err != nil {
++				fmt.Println("Debug file failed:", err)
++			}
+ 		case "0", "q", "exit":
+ 			clearScreen()
+ 			return
+@@ -338,6 +344,8 @@ func drawMenu(app *App, c Core) {
+ 	item("8", "Logs")
+ 	item("9", "Update XRay One")
+ 	item("11", "Backup / restore (moving to a new server)")
++	item("12", "Panel rescue (domain / SSL / Cloudflare broken)")
++	item("13", "Debug file (no keys or UUIDs, to share)")
+ 	item("10", cRed+"Uninstall XRay One"+cReset)
+ 	fmt.Println()
+ 	item("0", dim("Exit"))
+@@ -548,3 +556,61 @@ func uninstall(dir string) {
+ 	}
+ 	fmt.Println("XRay One removed.")
+ }
++
++// rescueMenu: when the panel's domain, certificate or Cloudflare breaks,
++// shows where the panel is and can put it back on the server's IP with
++// plain HTTP (no domain, no SSL).
++func rescueMenu(dir string) {
++	st, err := OpenStore(dir)
++	if err != nil {
++		fmt.Println(err)
++		return
++	}
++	app := &App{store: st}
++	cfg := st.Cfg
++	ip := publicIP()
++	fmt.Println()
++	fmt.Println("  Panel rescue")
++	fmt.Println("   Current address: " + bold(app.PanelURL()))
++	if ip != "" {
++		scheme := "http"
++		if cfg.CertFile != "" && cfg.KeyFile != "" {
++			scheme = "https"
++		}
++		fmt.Println("   By IP:           " + scheme + "://" + ip + portOf(cfg.Listen) + cfg.BasePath)
++		if scheme == "https" {
++			fmt.Println("   " + dim("(by IP the browser warns about the certificate; you can still go on)"))
++		}
++	}
++	if strings.HasPrefix(cfg.Listen, "127.0.0.1") {
++		fmt.Println("   " + cYel + "The panel is private: open it through an SSH tunnel, or use option 5 to make it public." + cReset)
++	}
++	fmt.Printf("   Panel service: %s\n", orDefault(svc("is-active", "xray-one"), "?"))
++	fmt.Println()
++	if cfg.Domain == "" && cfg.CertFile == "" {
++		fmt.Println("   The panel already uses the IP without SSL. Nothing to change.")
++		return
++	}
++	fmt.Println("   1) Go back to the IP without domain or SSL (the certificate files stay on disk)")
++	fmt.Println("   0) Back")
++	if prompt("  Choose", "0") != "1" {
++		return
++	}
++	old := cfg.Domain
++	st.Cfg.Domain, st.Cfg.CertFile, st.Cfg.KeyFile, st.Cfg.Managed = "", "", "", false
++	if old != "" && ip != "" && (st.Cfg.PublicHost == old || strings.Contains(st.Cfg.SubBase, old)) {
++		fmt.Println()
++		fmt.Println("   Client links and subscription links also use " + old + ".")
++		fmt.Println("   " + dim("Changing them changes every user's configs; users must update their subscription."))
++		if strings.ToLower(prompt("   Use the IP in client links too? (y/N)", "n")) == "y" {
++			if st.Cfg.PublicHost == old {
++				st.Cfg.PublicHost = ip
++			}
++			if strings.Contains(st.Cfg.SubBase, old) {
++				st.Cfg.SubBase = ""
++			}
++		}
++	}
++	saveAndRestart(st)
++	fmt.Println("   New panel address: " + bold((&App{store: st}).PanelURL()))
++}
+diff --git a/rename.go b/rename.go
+index 79da2f5..69cbdfa 100644
+--- a/rename.go
++++ b/rename.go
+@@ -55,12 +55,7 @@ func (a *App) renameClient(from, to string) error {
+ 	// traffic counted under the old name until now goes to the client first
+ 	if core := DetectCore(); core.APIAddr != "" {
+ 		if st, err := statsQuery(core, core.APIAddr); err == nil {
+-			for email, v := range st {
+-				if v[0] != 0 || v[1] != 0 {
+-					email = a.store.Alias(email)
+-					a.store.Update(email, func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
+-				}
+-			}
++			a.countTraffic(st)
+ 		}
+ 	}
+ 	a.store.SetAlias(from, to) // a late counter for the old name still lands here
+@@ -96,6 +91,8 @@ func (a *App) renameClient(from, to string) error {
+ 		}
+ 	}
+ 	a.store.Clients[to] = m
++	a.usage.rename(from, to)
++	a.usage.save(true)
+ 	return a.store.saveLocked()
+ }
+ 
+diff --git a/state.go b/state.go
+index c24ca35..a5c9331 100644
+--- a/state.go
++++ b/state.go
+@@ -29,6 +29,11 @@ type ClientMeta struct {
+ 	Folder     string                     `json:"folder,omitempty"` // client folder (folders.go)
+ 	Follow     []string                   `json:"follow,omitempty"` // inbound folders the client takes whole
+ 	Skip       []string                   `json:"skip,omitempty"`   // inbounds of followed folders the admin unticked
++	// limits.go: validity that starts at the first connection, and a
++	// traffic counter that goes back to zero every month
++	StartDays float64 `json:"startDays,omitempty"` // >0: waiting for first use; expiry = first use + this many days
++	Monthly   bool    `json:"monthly,omitempty"`   // traffic resets every month
++	ResetAt   int64   `json:"resetAt,omitempty"`   // next monthly reset (0 = starts at first use)
+ }
+ 
+ type PanelConfig struct {
+diff --git a/subpage.go b/subpage.go
+index 612bb75..26284f2 100644
+--- a/subpage.go
++++ b/subpage.go
+@@ -15,6 +15,7 @@ import (
+ 	"math"
+ 	"net/http"
+ 	"net/url"
++	"strconv"
+ 	"strings"
+ 	"time"
+ 
+@@ -81,6 +82,10 @@ type subView struct {
+ 	DaysN                     int
+ 	Today                     bool
+ 	Never                     bool
++	WaitDays                  string // validity starts at the first connection (this many days)
++	ResetDate                 string // next monthly traffic reset
++	Daily                     []subDay
++	HasDaily                  bool
+ 	SubURL, SubQR             string
+ 	SubAlt                    []string
+ 	Configs                   []subCfg
+@@ -224,9 +229,15 @@ func (a *App) serveSubPage(w http.ResponseWriter, r *http.Request, m *ClientMeta
+ 		case time.Until(t) > 0:
+ 			v.Today = true
+ 		}
++	} else if m.StartDays > 0 {
++		v.WaitDays = strconv.FormatFloat(m.StartDays, 'f', -1, 64)
+ 	} else {
+ 		v.Never = true
+ 	}
++	if m.Monthly && m.ResetAt > 0 {
++		v.ResetDate = time.Unix(m.ResetAt, 0).Format("2006-01-02")
++	}
++	v.Daily, v.HasDaily = subChart(a.usage.last(m.Email, 30, time.Now()))
+ 	switch {
+ 	case !m.Disabled:
+ 		v.State, v.StateKey = "ok", "active"
+diff --git a/subpage.html b/subpage.html
+index 9ae9041..5f951a8 100644
+--- a/subpage.html
++++ b/subpage.html
+@@ -31,6 +31,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Vazirmatn,"Seg
+ .bar{height:8px;border-radius:99px;background:var(--soft);overflow:hidden}
+ .bar i{display:block;height:100%;border-radius:99px;background:var(--acc)}
+ .bar i.hot{background:var(--bad)}
++.chart-t{margin:14px 2px 6px;font-size:.85em}
++.chart{display:flex;align-items:flex-end;gap:2px;height:90px;padding-bottom:16px;position:relative}
++.chart .col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;min-width:0}
++.chart .col i{display:block;width:100%;border-radius:3px 3px 0 0;background:var(--acc);min-height:0}
++.chart .col span{position:absolute;bottom:-15px;font-size:9px;color:var(--mut,#888)}
++.chart .col:nth-child(odd) span{visibility:hidden}
+ .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+ .stat{background:var(--soft);border-radius:14px;padding:10px 12px}
+ .stat span{display:block;font-size:12px;color:var(--mut)}
+@@ -81,9 +87,12 @@ h2{font-size:13px;font-weight:600;color:var(--mut);margin:22px 4px 8px;letter-sp
+     <div class="grid">
+       <div class="stat"><span><span data-t="up">{{.T.up}}</span></span><b>{{.Up}}</b></div>
+       <div class="stat"><span><span data-t="down">{{.T.down}}</span></span><b>{{.Dn}}</b></div>
+-      <div class="stat"><span><span data-t="expiry">{{.T.expiry}}</span></span><b class="nb">{{if .Never}}∞{{else if .DaysN}}<span dir="ltr">{{.DaysN}}</span> <span data-t="days">{{.T.days}}</span>{{else if .Today}}<span data-t="today">{{.T.today}}</span>{{else}}—{{end}}</b></div>
++      <div class="stat"><span><span data-t="expiry">{{.T.expiry}}</span></span><b class="nb">{{if .WaitDays}}<span dir="ltr">{{.WaitDays}}</span> <span data-t="days">{{.T.days}}</span>{{else if .Never}}∞{{else if .DaysN}}<span dir="ltr">{{.DaysN}}</span> <span data-t="days">{{.T.days}}</span>{{else if .Today}}<span data-t="today">{{.T.today}}</span>{{else}}—{{end}}</b></div>
+     </div>
+-    <p class="muted" style="margin:10px 2px 0">{{if .Never}}<span data-t="never">{{.T.never}}</span>{{else}}<span data-t="expiry">{{.T.expiry}}</span>: <span dir="ltr">{{.Expiry}}</span>{{end}}</p>
++    <p class="muted" style="margin:10px 2px 0">{{if .WaitDays}}<span data-t="fromFirst">{{.T.fromFirst}}</span>{{else if .Never}}<span data-t="never">{{.T.never}}</span>{{else}}<span data-t="expiry">{{.T.expiry}}</span>: <span dir="ltr">{{.Expiry}}</span>{{end}}</p>
++    {{if .ResetDate}}<p class="muted" style="margin:4px 2px 0"><span data-t="resetOn">{{.T.resetOn}}</span>: <span dir="ltr">{{.ResetDate}}</span></p>{{end}}
++    {{if .HasDaily}}<div class="chart-t muted" data-t="daily">{{.T.daily}}</div>
++    <div class="chart" dir="ltr">{{range .Daily}}<div class="col" title="{{.Tip}}"><i style="height:{{.H}}%"></i><span>{{.Label}}</span></div>{{end}}</div>{{end}}
+   </div>
+ 
+   {{if .Configs}}
+diff --git a/usage.go b/usage.go
+new file mode 100644
+index 0000000..debefda
+--- /dev/null
++++ b/usage.go
+@@ -0,0 +1,189 @@
++package main
++
++// Per-client daily usage: the traffic each client used per day, kept for
++// the last 62 days in usage.json beside state.json. Fed by Enforce from the
++// same counters that fill ClientMeta.Up/Down, shown as a bar chart in the
++// client window of the panel and on the subscription page.
++
++import (
++	"encoding/json"
++	"net/http"
++	"os"
++	"path/filepath"
++	"sort"
++	"strconv"
++	"sync"
++	"time"
++)
++
++const usageKeepDays = 62
++
++type usageLog struct {
++	mu    sync.Mutex
++	path  string
++	Days  map[string]map[string][2]int64 `json:"days"` // email -> "2006-01-02" -> up, down
++	dirty bool
++	saved time.Time
++}
++
++func openUsageLog(dir string) *usageLog {
++	u := &usageLog{path: filepath.Join(dir, "usage.json"), Days: map[string]map[string][2]int64{}}
++	if b, err := os.ReadFile(u.path); err == nil {
++		_ = json.Unmarshal(b, u)
++		if u.Days == nil {
++			u.Days = map[string]map[string][2]int64{}
++		}
++	}
++	return u
++}
++
++func (u *usageLog) add(email string, up, down int64, now time.Time) {
++	if u == nil || email == "" || (up == 0 && down == 0) {
++		return
++	}
++	u.mu.Lock()
++	defer u.mu.Unlock()
++	day := now.Format("2006-01-02")
++	m := u.Days[email]
++	if m == nil {
++		m = map[string][2]int64{}
++		u.Days[email] = m
++	}
++	v, had := m[day]
++	v[0] += up
++	v[1] += down
++	m[day] = v
++	if !had { // a new day: drop days past the window
++		cut := now.AddDate(0, 0, -usageKeepDays).Format("2006-01-02")
++		for k := range m {
++			if k < cut {
++				delete(m, k)
++			}
++		}
++	}
++	u.dirty = true
++}
++
++func (u *usageLog) rename(from, to string) {
++	if u == nil {
++		return
++	}
++	u.mu.Lock()
++	defer u.mu.Unlock()
++	if m, ok := u.Days[from]; ok {
++		u.Days[to] = m
++		delete(u.Days, from)
++		u.dirty = true
++	}
++}
++
++func (u *usageLog) forget(email string) {
++	if u == nil {
++		return
++	}
++	u.mu.Lock()
++	defer u.mu.Unlock()
++	if _, ok := u.Days[email]; ok {
++		delete(u.Days, email)
++		u.dirty = true
++	}
++}
++
++// save writes the file at most every 5 minutes unless force is set.
++func (u *usageLog) save(force bool) {
++	if u == nil {
++		return
++	}
++	u.mu.Lock()
++	defer u.mu.Unlock()
++	if !u.dirty || (!force && time.Since(u.saved) < 5*time.Minute) {
++		return
++	}
++	b, _ := json.Marshal(u)
++	tmp := u.path + ".tmp"
++	if os.WriteFile(tmp, b, 0o600) == nil && os.Rename(tmp, u.path) == nil {
++		u.dirty, u.saved = false, time.Now()
++	}
++}
++
++type dayUse struct {
++	Date string `json:"date"`
++	Up   int64  `json:"up"`
++	Down int64  `json:"down"`
++}
++
++// last returns the last n days (oldest first, today last), zero days included.
++func (u *usageLog) last(email string, n int, now time.Time) []dayUse {
++	out := make([]dayUse, 0, n)
++	if u == nil {
++		return out
++	}
++	u.mu.Lock()
++	defer u.mu.Unlock()
++	m := u.Days[email]
++	for i := n - 1; i >= 0; i-- {
++		d := now.AddDate(0, 0, -i).Format("2006-01-02")
++		v := m[d]
++		out = append(out, dayUse{Date: d, Up: v[0], Down: v[1]})
++	}
++	return out
++}
++
++// GET /api/users/daily?email=NAME&days=30
++func (a *App) handleUserDaily(w http.ResponseWriter, r *http.Request) {
++	email := r.URL.Query().Get("email")
++	n, _ := strconv.Atoi(r.URL.Query().Get("days"))
++	if n <= 0 || n > usageKeepDays {
++		n = 30
++	}
++	days := a.usage.last(email, n, time.Now())
++	var sum int64
++	for _, d := range days {
++		sum += d.Up + d.Down
++	}
++	writeJSONResp(w, 200, map[string]any{"days": days, "total": sum})
++}
++
++// subDay is one bar of the subscription page chart.
++type subDay struct {
++	H     int    // bar height, percent of the busiest day
++	Label string // day of month
++	Tip   string // date and amount
++}
++
++func subChart(days []dayUse) (bars []subDay, any bool) {
++	var max int64
++	for _, d := range days {
++		if t := d.Up + d.Down; t > max {
++			max = t
++		}
++	}
++	for _, d := range days {
++		t := d.Up + d.Down
++		h := 0
++		if max > 0 && t > 0 {
++			h = int(t * 100 / max)
++			if h < 3 {
++				h = 3
++			}
++		}
++		lbl := ""
++		if len(d.Date) == 10 {
++			lbl = d.Date[8:]
++		}
++		bars = append(bars, subDay{H: h, Label: lbl, Tip: d.Date + " · " + humanBytes(t)})
++	}
++	return bars, max > 0
++}
++
++// usageNames lists clients that have usage (for tests and cleanup).
++func (u *usageLog) names() []string {
++	u.mu.Lock()
++	defer u.mu.Unlock()
++	out := make([]string, 0, len(u.Days))
++	for k := range u.Days {
++		out = append(out, k)
++	}
++	sort.Strings(out)
++	return out
++}
+diff --git a/users.go b/users.go
+index 0ec08a9..32957dc 100644
+--- a/users.go
++++ b/users.go
+@@ -217,6 +217,7 @@ func (a *App) handleAddUser(w http.ResponseWriter, r *http.Request) {
+ 	a.store.Update(req.Email, func(m *ClientMeta) { applyLimits(m, req.clientReq, true) })
+ 	if err := a.setUserInbounds(req.Email, a.applyFolders(req.Email, req)); err != nil {
+ 		a.store.Forget(req.Email)
++		a.usage.forget(req.Email)
+ 		fail(w, 400, err)
+ 		return
+ 	}
+@@ -264,6 +265,7 @@ func (a *App) handleDelUser(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	a.store.Forget(email)
++	a.usage.forget(email)
+ 	writeJSONResp(w, 200, map[string]bool{"ok": true})
+ }
+ 
+diff --git a/web.go b/web.go
+index 4cd4b4f..3af3e89 100644
+--- a/web.go
++++ b/web.go
+@@ -35,6 +35,7 @@ type App struct {
+ 	fails   map[string][]time.Time
+ 	tls     bool
+ 	traffic *trafficLog
++	usage   *usageLog
+ }
+ 
+ func NewApp(dir string) (*App, error) {
+@@ -42,7 +43,7 @@ func NewApp(dir string) (*App, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return &App{store: st, traffic: openTrafficLog(dir), cfg: &ConfigStore{backupDir: filepath.Join(dir, "backups")}, job: &Job{},
++	return &App{store: st, traffic: openTrafficLog(dir), usage: openUsageLog(dir), cfg: &ConfigStore{backupDir: filepath.Join(dir, "backups")}, job: &Job{},
+ 		sess: map[string]time.Time{}, fails: map[string][]time.Time{}}, nil
+ }
+ 
+@@ -173,6 +174,8 @@ func (a *App) Routes() http.Handler {
+ 	mux.HandleFunc("POST /api/users", a.api(a.handleAddUser))
+ 	mux.HandleFunc("POST /api/users/edit", a.api(a.handleEditUser))
+ 	mux.HandleFunc("POST /api/users/rename", a.api(a.handleRenameUser))
++	mux.HandleFunc("GET /api/users/daily", a.api(a.handleUserDaily))
++	mux.HandleFunc("GET /api/debug", a.api(a.handleDebug))
+ 	mux.HandleFunc("DELETE /api/users", a.api(a.handleDelUser))
+ 	mux.HandleFunc("POST /api/folders", a.api(a.handleFolderAdd))
+ 	mux.HandleFunc("POST /api/folders/rename", a.api(a.handleFolderRename))
+@@ -434,15 +437,22 @@ type clientReq struct {
+ 	Enable     bool    `json:"enable"`
+ 	SetExpiry  bool    `json:"setExpiry"`
+ 	SetLimit   bool    `json:"setLimit"`
++	FirstUse   bool    `json:"fromFirstUse"` // validity counts from the first connection
++	Monthly    *bool   `json:"monthly"`      // nil = unchanged
+ }
+ 
+ func applyLimits(m *ClientMeta, req clientReq, isNew bool) {
+ 	if isNew || req.SetExpiry {
+-		m.ExpiryUnix = 0
+-		if req.ExpiryDays > 0 {
++		m.ExpiryUnix, m.StartDays = 0, 0
++		if req.ExpiryDays > 0 && req.FirstUse && m.Up+m.Down == 0 {
++			m.StartDays = req.ExpiryDays
++		} else if req.ExpiryDays > 0 {
+ 			m.ExpiryUnix = time.Now().Add(time.Duration(req.ExpiryDays * 24 * float64(time.Hour))).Unix()
+ 		}
+ 	}
++	if req.Monthly != nil {
++		setMonthly(m, *req.Monthly, time.Now())
++	}
+ 	if isNew || req.SetLimit {
+ 		m.LimitBytes = int64(req.LimitGB * 1024 * 1024 * 1024)
+ 	}
+@@ -517,6 +527,7 @@ func (a *App) handleDelClient(w http.ResponseWriter, r *http.Request) {
+ 		m := a.store.Meta(email)
+ 		if len(m.Saved) == 0 {
+ 			a.store.Forget(email)
++			a.usage.forget(email)
+ 		}
+ 	}
+ 	if !found {
+@@ -860,15 +871,11 @@ func (a *App) Enforce() {
+ 			}
+ 			if core.APIAddr != "" {
+ 				if st, err := statsQuery(core, core.APIAddr); err == nil {
+-					for email, v := range st {
+-						if v[0] == 0 && v[1] == 0 {
+-							continue
+-						}
+-						a.store.Update(a.store.Alias(email), func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
+-					}
++					a.countTraffic(st)
+ 				}
+ 			}
+ 			sniCountUse(sniSvc.TakeUsage()) // the unblocker on this server
++			a.monthlyResets(time.Now())
+ 			now := time.Now().Unix()
+ 			for _, m := range a.store.All() {
+ 				if m.Disabled {
+diff --git a/web/app.js b/web/app.js
+index 1cd95ff..ec3cc6f 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -811,7 +811,9 @@ function renderUsers() {
+       <div class="ib-head">
+         <div class="ib-title"><b class="mono">${esc(u.email)}</b>${clientStatus(cl)}
+           <span dir="auto" class="pill gray">${fmtBytes(used)} / ${u.limitBytes ? fmtBytes(u.limitBytes) : t("unlimited")}</span>
+-          <span dir="auto" class="pill gray">${u.inbounds.length ? u.inbounds.length + " " + t("ibCount") : t("noInboundsYet")}</span></div>
++          <span dir="auto" class="pill gray">${u.inbounds.length ? u.inbounds.length + " " + t("ibCount") : t("noInboundsYet")}</span>
++          ${u.startDays ? `<span dir="auto" class="pill gray">${u.startDays} ${t("daysLeft")} · ${t("waitFirst")}</span>` : ""}
++          ${u.monthly && u.resetAt ? `<span dir="auto" class="pill gray">${t("resetOn").replace("{date}", new Date(u.resetAt * 1000).toLocaleDateString())}</span>` : ""}</div>
+         <div class="actions">
+           <button class="btn small primary" data-u="edit" data-i="${i}">${t("editUser")}</button>
+           <button class="btn small" data-u="qr" data-i="${i}">QR</button>
+@@ -854,8 +856,11 @@ function openUser(u) {
+     <label>${t("name")}<input name="email" required pattern="[A-Za-z0-9._@+\\-]{1,64}" ${isNew ? 'placeholder="ali"' : `value="${esc(u.email)}"`}></label>
+     <label>${t("folder")}<select name="folder">${folderOpts(userData.clFolders, u ? u.folder || "" : "")}</select></label>
+     <label>${isNew ? t("expiryDays") : t("setExpiry")}<input name="expiryDays" type="number" min="0" step="1" ${isNew ? 'value="30"' : `placeholder="${t("expiryDays")}"`}></label>
++    <label class="chk"><input type="checkbox" name="fromFirstUse" ${u && u.startDays ? "checked" : ""}> ${t("firstUse")}</label>
+     <label>${isNew ? t("limitGB") : t("setLimit")}<input name="limitGB" type="number" min="0" step="0.5" ${isNew ? 'value="0"' : `placeholder="${t("limitGB")}"`}></label>
++    <label class="chk"><input type="checkbox" name="monthly" ${u && u.monthly ? "checked" : ""}> ${t("monthly")}</label>
+   </form>
++  ${isNew ? "" : `<div class="udaily"><div class="muted small">${t("dailyUse")} <span id="usDayTot" dir="ltr"></span></div><div class="uchart" id="usChart" dir="ltr"></div></div>`}
+   <div class="pickhead"><label>${t("pickInbounds")}</label>${boxes ? `<span><button type="button" class="btn small" id="usAll">${t("selAll")}</button> <button type="button" class="btn small" id="usNone">${t("selNone")}</button></span>` : ""}</div>
+   <div class="ftree" id="usIbs">${boxes || `<p class="muted">${t("noInbounds")}</p>`}</div>
+   <p id="usErr" class="err"></p>
+@@ -868,8 +873,9 @@ function openUser(u) {
+     const d = Object.fromEntries(new FormData($("#usForm")));
+     const inbounds = [...$("#usIbs").querySelectorAll("input[data-ib]:checked")].map((x) => x.dataset.ib);
+     const follow = [...$("#usIbs").querySelectorAll("input[data-follow]:checked")].map((x) => x.dataset.follow);
+-    if (isNew) return { email: d.email.trim(), expiryDays: +d.expiryDays, limitGB: +d.limitGB, inbounds, follow, folder: d.folder || "" };
+-    const body = { email: (d.email || "").trim() || u.email, inbounds, follow, folder: d.folder || "", setInbounds: true, enable: !!u.disabled, ...extra };
++    const fromFirstUse = !!d.fromFirstUse, monthly = !!d.monthly;
++    if (isNew) return { email: d.email.trim(), expiryDays: +d.expiryDays, limitGB: +d.limitGB, fromFirstUse, monthly, inbounds, follow, folder: d.folder || "" };
++    const body = { email: (d.email || "").trim() || u.email, inbounds, follow, folder: d.folder || "", setInbounds: true, enable: !!u.disabled, fromFirstUse, monthly, ...extra };
+     if (d.expiryDays !== "") { body.setExpiry = true; body.expiryDays = +d.expiryDays; }
+     if (d.limitGB !== "") { body.setLimit = true; body.limitGB = +d.limitGB; }
+     return body;
+@@ -899,7 +905,17 @@ function openUser(u) {
+     $("#usAll").onclick = () => setAll(true); $("#usNone").onclick = () => setAll(false);
+     syncFollow();
+   }
+-  if (!isNew) $("#usReset").onclick = () => go({ resetTraffic: true });
++  if (!isNew) {
++    $("#usReset").onclick = () => go({ resetTraffic: true });
++    api("GET", "api/users/daily?days=30&email=" + encodeURIComponent(u.email)).then((r) => {
++      const days = r.days || [], max = Math.max(0, ...days.map((x) => x.up + x.down));
++      $("#usDayTot").textContent = "· " + fmtBytes(r.total || 0);
++      $("#usChart").innerHTML = days.map((x, i) => {
++        const v = x.up + x.down, h = max && v ? Math.max(3, Math.round((v * 100) / max)) : 0;
++        return `<div class="ucol" title="${esc(x.date)} · ${esc(fmtBytes(v))}"><i style="height:${h}%"></i><span>${i % 2 ? x.date.slice(8) : ""}</span></div>`;
++      }).join("");
++    }).catch(() => {});
++  }
+ }
+ $("#relaySelBtn").onclick = () => openRelay([...state.sel]);
+ $("#selAll").onchange = (e) => {
+@@ -1041,7 +1057,7 @@ function showWarp(w) {
+   $("#warpCheck").classList.toggle("hidden", !ready);
+   const ex = $("#warpExit");
+   if (w.trace) { ex.textContent = t("warpExit").replace("{ip}", w.trace.ip || "?").replace("{loc}", w.trace.loc || "?").replace("{colo}", w.trace.colo || "?") + (w.trace.warp === "plus" ? " · WARP+" : ""); ex.classList.remove("hidden"); }
+-  else if (w.traceErr) { ex.textContent = w.traceErr; ex.classList.remove("hidden"); }
++  else if (w.traceErr) { ex.textContent = w.traceErr + (/trace|timeout|deadline|reset|refused|EOF/i.test(w.traceErr) ? " — " + t("warpRetry") : ""); ex.classList.remove("hidden"); }
+   else ex.classList.add("hidden");
+ }
+ async function loadWarp(trace) { showWarp(await api("GET", "api/warp" + (trace ? "?trace=1" : ""))); }
+@@ -1053,6 +1069,9 @@ async function saveWarp(renew) {
+       ...($("#warpForm").license.value.trim() ? { license: $("#warpForm").license.value.trim() } : {}) }));
+     toast(t("saved"));
+     if ($("#warpOn").checked) loadWarp(true).catch(() => {});
++  } catch (e) {
++    if (/trace|timeout|deadline|reset by peer|answer/i.test(e.message || "")) e.message += " — " + t("warpRetry");
++    throw e;
+   } finally { btns.forEach((b) => (b.disabled = false)); }
+ }
+ $("#warpForm").addEventListener("submit", guard(async (e) => { e.preventDefault(); await saveWarp(false); }));
+diff --git a/web/i18n.js b/web/i18n.js
+index a32523e..70e13fb 100644
+--- a/web/i18n.js
++++ b/web/i18n.js
+@@ -42,7 +42,11 @@ const T = {
+ "dMonthLbl": "ወር",
+ "dSince": "መቁጠር የተጀመረው ከ",
+ "dailyTitle": "ዕለታዊ ትራፊክ",
++"dailyUse": "የቀን አጠቃቀም፣ ያለፉት 30 ቀናት",
+ "daysLeft": "ቀናት ቀርተዋል",
++"debugDl": "አውርድ",
++"debugH": "ስሪቶች፣ የአገልግሎቶች ሁኔታ፣ ፖርቶች እና የቅርብ ሎጎች በአንድ ፋይል፣ ቁልፎች፣ የይለፍ ቃሎች፣ UUIDዎች እና ቶክኖች ተወግደው። ከSSHም: xray-one debug",
++"debugT": "የችግር መፈለጊያ ፋይል",
+ "del": "ሰርዝ",
+ "delFolder": "አቃፊ ሰርዝ",
+ "delSel": "ሰርዝ",
+@@ -96,6 +100,7 @@ const T = {
+ "exists": "አለ",
+ "expired": "ጊዜው አልፏል",
+ "expiryDays": "የሚቆይበት (ቀናት፣ 0 = ለዘላለም)",
++"firstUse": "ከመጀመሪያው ግንኙነት ጀምሮ ቁጠር",
+ "folder": "አቃፊ",
+ "folderEmpty": "ባዶ",
+ "folderName": "የአቃፊ ስም",
+@@ -167,6 +172,7 @@ const T = {
+ "mWssD": "WebSocket + TLS። ቀላልና የተረጋጋ።",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS፣ እንደ መደበኛ HTTPS ይመስላል፤ የWS ተተኪ።",
++"monthly": "በየወሩ ዳታን አድስ",
+ "moveSel": "ወደ አቃፊ አንቀሳቅስ",
+ "name": "ስም (ኢሜይል)",
+ "needCert": "መጀመሪያ SSLን በSSH ሜኑ ያዘጋጁ",
+@@ -244,6 +250,7 @@ const T = {
+ "relayPort": "ፖርት (ባዶ = የኢንባውንዱ ፖርት)",
+ "relaySel": "ለተመረጡት የግል ዋሻ አድራሻ",
+ "renameFolder": "እንደገና ሰይም",
++"resetOn": "ይታደሳል {date}",
+ "resetTraffic": "ትራፊክ ዳግም አስጀምር",
+ "restart": "እንደገና አስጀምር",
+ "restore": "መልስ",
+@@ -445,6 +452,7 @@ const T = {
+ "user": "የተጠቃሚ ስም",
+ "usersHint": "ደንበኛ በብዙ ኢንባውንዶች ላይ ያለ አንድ ስም ነው፤ ለሁሉም አንድ የትራፊክ/የጊዜ ገደብና አንድ የምዝገባ ሊንክ አለው።",
+ "usersTab": "ደንበኞች",
++"waitFirst": "የመጀመሪያ ግንኙነት በመጠበቅ ላይ",
+ "warpAcct": "የWARP መለያ ዝግጁ ነው፣ አድራሻ {addr}",
+ "warpCheck": "አረጋግጥ",
+ "warpDoms": "ጣቢያዎች (በእያንዳንዱ መስመር አንድ፤ ስሙ ንዑስ ጎራዎቹንም ያካትታል፤ geosite: ደግሞ ይሰራል)",
+@@ -455,6 +463,7 @@ const T = {
+ "warpOn": "WARPን አብራ",
+ "warpRenew": "IP ቀይር",
+ "warpRenewQ": "አዲስ የWARP መለያ ይፈጠር? የመውጫ IP ይቀየራል።",
++"warpRetry": "WARP አሁን ለዚህ ሰርቨር መልስ እየሰጠ አይደለም (ብዙውን ጊዜ የCloudflare ጊዜያዊ ገደብ)። ከጥቂት ሰዓታት በኋላ እንደገና ይሞክሩ፣ IP ቀይርን ደጋግመው አይጫኑ።",
+ "warpT": "የWARP መውጫ",
+ "warpWait": "መጀመሪያ WARPን አብርተህ አስቀምጥ፤ ሲመልስ inbound ምረጥ።",
+ "wgFile": ".conf አውርድ",
+@@ -511,7 +520,11 @@ const T = {
+ "dMonthLbl": "الشهر",
+ "dSince": "العدّ منذ",
+ "dailyTitle": "حركة المرور اليومية",
++"dailyUse": "الاستهلاك اليومي، آخر 30 يومًا",
+ "daysLeft": "يوم متبقٍ",
++"debugDl": "تنزيل",
++"debugH": "الإصدارات وحالة الخدمات والمنافذ والسجلات الأخيرة في ملف واحد، بدون المفاتيح وكلمات المرور وUUID والرموز. من SSH أيضًا: xray-one debug",
++"debugT": "ملف التشخيص",
+ "del": "حذف",
+ "delFolder": "حذف المجلد",
+ "delSel": "حذف",
+@@ -565,6 +578,7 @@ const T = {
+ "exists": "موجود",
+ "expired": "منتهي الصلاحية",
+ "expiryDays": "مدة الصلاحية (بالأيام، 0 = دائم)",
++"firstUse": "العد من أول اتصال",
+ "folder": "المجلد",
+ "folderEmpty": "فارغ",
+ "folderName": "اسم المجلد",
+@@ -636,6 +650,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. بسيط ومستقر.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS، يبدو كـ HTTPS عادي؛ خليفة WS.",
++"monthly": "تصفير الحجم كل شهر",
+ "moveSel": "نقل إلى مجلد",
+ "name": "الاسم (البريد الإلكتروني)",
+ "needCert": "اضبط SSL من قائمة SSH أولًا",
+@@ -713,6 +728,7 @@ const T = {
+ "relayPort": "المنفذ (فارغ = منفذ الإدخال)",
+ "relaySel": "عنوان النفق الشخصي للمحدد",
+ "renameFolder": "إعادة تسمية",
++"resetOn": "تصفير {date}",
+ "resetTraffic": "تصفير حركة المرور",
+ "restart": "إعادة التشغيل",
+ "restore": "استعادة",
+@@ -914,6 +930,7 @@ const T = {
+ "user": "اسم المستخدم",
+ "usersHint": "العميل اسم واحد موجود على عدة إدخالات، بحدّ واحد لحركة المرور والمدة ورابط اشتراك واحد لها جميعًا.",
+ "usersTab": "العملاء",
++"waitFirst": "بانتظار أول اتصال",
+ "warpAcct": "حساب WARP جاهز، العنوان {addr}",
+ "warpCheck": "فحص",
+ "warpDoms": "المواقع (واحد في كل سطر؛ الاسم يشمل نطاقاته الفرعية؛ ويعمل geosite: أيضاً)",
+@@ -924,6 +941,7 @@ const T = {
+ "warpOn": "تشغيل WARP",
+ "warpRenew": "تغيير IP",
+ "warpRenewQ": "إنشاء حساب WARP جديد؟ سيتغير عنوان الخروج.",
++"warpRetry": "WARP لا يستجيب لهذا الخادم الآن (غالبًا قيد مؤقت من Cloudflare). حاول مجددًا بعد بضع ساعات وتجنّب الضغط على تغيير IP مرات كثيرة.",
+ "warpT": "مخرج WARP",
+ "warpWait": "شغّل WARP واحفظ أولاً؛ عندما يستجيب اختر الواردات.",
+ "wgFile": "تنزيل .conf",
+@@ -980,7 +998,11 @@ const T = {
+ "dMonthLbl": "Месяц",
+ "dSince": "Улік з",
+ "dailyTitle": "Трафік за дзень",
++"dailyUse": "Расход па днях, апошнія 30 дзён",
+ "daysLeft": "дзён засталося",
++"debugDl": "Спампаваць",
++"debugH": "Версіі, стан службаў, порты і свежыя логі ў адным файле, без ключоў, пароляў, UUID і токенаў. Таксама з SSH: xray-one debug",
++"debugT": "Файл дыягностыкі",
+ "del": "Выдаліць",
+ "delFolder": "Выдаліць папку",
+ "delSel": "Выдаліць",
+@@ -1034,6 +1056,7 @@ const T = {
+ "exists": "ужо ёсць",
+ "expired": "Тэрмін скончыўся",
+ "expiryDays": "Тэрмін дзеяння (дзён, 0 = бестэрмінова)",
++"firstUse": "Лічыць з першага падключэння",
+ "folder": "Папка",
+ "folderEmpty": "Пуста",
+ "folderName": "Назва папкі",
+@@ -1105,6 +1128,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. Просты і стабільны.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS, выглядае як звычайны HTTPS; наступнік WS.",
++"monthly": "Абнуляць трафік кожны месяц",
+ "moveSel": "У папку",
+ "name": "Імя (email)",
+ "needCert": "Спачатку наладзьце SSL у меню SSH",
+@@ -1182,6 +1206,7 @@ const T = {
+ "relayPort": "Порт (пуста = порт уваходу)",
+ "relaySel": "Адрас асабістага тунэля для выбраных",
+ "renameFolder": "Перайменаваць",
++"resetOn": "абнуленне {date}",
+ "resetTraffic": "Скінуць трафік",
+ "restart": "Перазапусціць",
+ "restore": "Аднавіць",
+@@ -1383,6 +1408,7 @@ const T = {
+ "user": "Імя карыстальніка",
+ "usersHint": "Кліент — гэта адно імя на некалькіх уваходах з адным абмежаваннем трафіку/часу і адной спасылкай на падпіску для ўсіх.",
+ "usersTab": "Кліенты",
++"waitFirst": "чакае першага падключэння",
+ "warpAcct": "Акаўнт WARP гатовы, адрас {addr}",
+ "warpCheck": "Праверыць",
+ "warpDoms": "Сайты (па адным у радку; імя ўключае паддамены; geosite: таксама працуе)",
+@@ -1393,6 +1419,7 @@ const T = {
+ "warpOn": "Уключыць WARP",
+ "warpRenew": "Змяніць IP",
+ "warpRenewQ": "Стварыць новы акаўнт WARP? Выхадны IP зменіцца.",
++"warpRetry": "WARP зараз не адказвае гэтаму серверу (звычайна часовае абмежаванне Cloudflare). Паспрабуйце праз некалькі гадзін і не націскайце «Змяніць IP» шмат разоў запар.",
+ "warpT": "Выхад WARP",
+ "warpWait": "Спачатку ўключыце WARP і захавайце; калі ён адкажа, выберыце ўваходныя.",
+ "wgFile": "Спампаваць .conf",
+@@ -1449,7 +1476,11 @@ const T = {
+ "dMonthLbl": "Month",
+ "dSince": "Counting since",
+ "dailyTitle": "Daily traffic",
++"dailyUse": "Daily usage, last 30 days",
+ "daysLeft": "days left",
++"debugDl": "Download",
++"debugH": "Versions, service states, ports and recent logs in one file, with keys, passwords, UUIDs and tokens removed. Also from SSH: xray-one debug",
++"debugT": "Debug file",
+ "del": "Delete",
+ "delFolder": "Delete folder",
+ "delSel": "Delete",
+@@ -1503,6 +1534,7 @@ const T = {
+ "exists": "have it",
+ "expired": "Expired",
+ "expiryDays": "Valid for (days, 0 = forever)",
++"firstUse": "Count from first connection",
+ "folder": "Folder",
+ "folderEmpty": "Empty",
+ "folderName": "Folder name",
+@@ -1574,6 +1606,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. Simple and stable.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS, looks like normal HTTPS; WS successor.",
++"monthly": "Reset traffic every month",
+ "moveSel": "Move to folder",
+ "name": "Name (email)",
+ "needCert": "Set SSL in the SSH menu first",
+@@ -1651,6 +1684,7 @@ const T = {
+ "relayPort": "Port (empty = inbound port)",
+ "relaySel": "Personal tunnel address for selected",
+ "renameFolder": "Rename",
++"resetOn": "resets {date}",
+ "resetTraffic": "Reset traffic",
+ "restart": "Restart",
+ "restore": "Restore",
+@@ -1852,6 +1886,7 @@ const T = {
+ "user": "Username",
+ "usersHint": "A client is one name that sits on several inbounds, with one traffic/time limit and one subscription link for all of them.",
+ "usersTab": "Clients",
++"waitFirst": "waiting for first connection",
+ "warpAcct": "WARP account ready, address {addr}",
+ "warpCheck": "Check",
+ "warpDoms": "Sites (one per line; a name covers its subdomains; geosite: works too)",
+@@ -1862,6 +1897,7 @@ const T = {
+ "warpOn": "Turn WARP on",
+ "warpRenew": "Change IP",
+ "warpRenewQ": "Make a new WARP account? The exit IP changes.",
++"warpRetry": "WARP is not answering this server right now (often a temporary Cloudflare limit). Try again in a few hours and avoid pressing Change IP many times.",
+ "warpT": "WARP exit",
+ "warpWait": "Turn WARP on and save first; once it answers you can pick inbounds.",
+ "wgFile": "Download .conf",
+@@ -1918,7 +1954,11 @@ const T = {
+ "dMonthLbl": "Mes",
+ "dSince": "Contando desde",
+ "dailyTitle": "Tráfico diario",
++"dailyUse": "Uso diario, últimos 30 días",
+ "daysLeft": "días restantes",
++"debugDl": "Descargar",
++"debugH": "Versiones, estado de servicios, puertos y registros recientes en un archivo, sin claves, contraseñas, UUID ni tokens. También desde SSH: xray-one debug",
++"debugT": "Archivo de diagnóstico",
+ "del": "Eliminar",
+ "delFolder": "Eliminar carpeta",
+ "delSel": "Eliminar",
+@@ -1972,6 +2012,7 @@ const T = {
+ "exists": "ya existe",
+ "expired": "Vencido",
+ "expiryDays": "Validez (días, 0 = sin límite)",
++"firstUse": "Contar desde la primera conexión",
+ "folder": "Carpeta",
+ "folderEmpty": "Vacía",
+ "folderName": "Nombre de la carpeta",
+@@ -2043,6 +2084,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. Sencillo y estable.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS, parece HTTPS normal; sucesor de WS.",
++"monthly": "Reiniciar el tráfico cada mes",
+ "moveSel": "Mover a carpeta",
+ "name": "Nombre (email)",
+ "needCert": "Primero configure SSL en el menú SSH",
+@@ -2120,6 +2162,7 @@ const T = {
+ "relayPort": "Puerto (vacío = puerto de la entrada)",
+ "relaySel": "Dirección de túnel personal para los seleccionados",
+ "renameFolder": "Renombrar",
++"resetOn": "se reinicia {date}",
+ "resetTraffic": "Restablecer tráfico",
+ "restart": "Reiniciar",
+ "restore": "Restaurar",
+@@ -2321,6 +2364,7 @@ const T = {
+ "user": "Usuario",
+ "usersHint": "Un cliente es un nombre presente en varias entradas, con un único límite de tráfico/tiempo y un único enlace de suscripción para todas ellas.",
+ "usersTab": "Clientes",
++"waitFirst": "esperando la primera conexión",
+ "warpAcct": "Cuenta WARP lista, dirección {addr}",
+ "warpCheck": "Comprobar",
+ "warpDoms": "Sitios (uno por línea; un nombre incluye sus subdominios; geosite: también sirve)",
+@@ -2331,6 +2375,7 @@ const T = {
+ "warpOn": "Activar WARP",
+ "warpRenew": "Cambiar IP",
+ "warpRenewQ": "¿Crear una nueva cuenta WARP? La IP de salida cambiará.",
++"warpRetry": "WARP no responde a este servidor ahora (suele ser un límite temporal de Cloudflare). Inténtelo de nuevo en unas horas y no pulse Cambiar IP muchas veces seguidas.",
+ "warpT": "Salida WARP",
+ "warpWait": "Activa WARP y guarda primero; cuando responda, elige los inbounds.",
+ "wgFile": "Descargar .conf",
+@@ -2387,7 +2432,11 @@ const T = {
+ "dMonthLbl": "ماه",
+ "dSince": "شمارش از",
+ "dailyTitle": "مصرف روزانه",
++"dailyUse": "مصرف روزانه، ۳۰ روز اخیر",
+ "daysLeft": "روز مانده",
++"debugDl": "دانلود",
++"debugH": "نسخه‌ها، وضعیت سرویس‌ها، پورت‌ها و لاگ‌های اخیر در یک فایل، بدون کلیدها، رمزها، UUIDها و توکن‌ها. از SSH هم: xray-one debug",
++"debugT": "فایل عیب‌یابی",
+ "del": "حذف",
+ "delFolder": "حذف پوشه",
+ "delSel": "حذف",
+@@ -2441,6 +2490,7 @@ const T = {
+ "exists": "داری",
+ "expired": "منقضی",
+ "expiryDays": "اعتبار (روز، ۰ = نامحدود)",
++"firstUse": "شروع از اولین اتصال",
+ "folder": "پوشه",
+ "folderEmpty": "خالی",
+ "folderName": "نام پوشه",
+@@ -2512,6 +2562,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. ساده و پایدار.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS، شبیه HTTPS معمولی؛ جایگزین WS.",
++"monthly": "هر ماه حجم صفر شود",
+ "moveSel": "انتقال به پوشه",
+ "name": "نام (ایمیل)",
+ "needCert": "اول SSL را از منوی SSH تنظیم کن",
+@@ -2589,6 +2640,7 @@ const T = {
+ "relayPort": "پورت (خالی = همان پورت اینباند)",
+ "relaySel": "آدرس تانل شخصی برای انتخاب‌شده‌ها",
+ "renameFolder": "تغییر نام",
++"resetOn": "صفر شدن {date}",
+ "resetTraffic": "صفر کردن ترافیک",
+ "restart": "ری‌استارت",
+ "restore": "بازگردانی",
+@@ -2790,6 +2842,7 @@ const T = {
+ "user": "نام کاربری",
+ "usersHint": "هر کلاینت یک اسم است که روی چند اینباند می‌نشیند، با یک محدودیت حجم و زمان و یک لینک سابسکریپشن برای همه.",
+ "usersTab": "کلاینت‌ها",
++"waitFirst": "در انتظار اولین اتصال",
+ "warpAcct": "حساب WARP آماده است، آدرس {addr}",
+ "warpCheck": "بررسی",
+ "warpDoms": "سایت‌ها (هر خط یکی؛ هر نام زیردامنه‌هایش را هم می‌گیرد؛ geosite: هم کار می‌کند)",
+@@ -2800,6 +2853,7 @@ const T = {
+ "warpOn": "روشن کردن WARP",
+ "warpRenew": "تغییر IP",
+ "warpRenewQ": "حساب WARP جدید ساخته شود؟ IP خروجی عوض می‌شود.",
++"warpRetry": "WARP الان به این سرور جواب نمی‌دهد (معمولاً محدودیت موقت Cloudflare). چند ساعت بعد دوباره امتحان کنید و «تغییر IP» را پشت سر هم نزنید.",
+ "warpT": "خروجی WARP",
+ "warpWait": "اول WARP را روشن و ذخیره کن؛ وقتی جواب داد اینباندها را انتخاب کن.",
+ "wgFile": "دانلود فایل",
+@@ -2856,7 +2910,11 @@ const T = {
+ "dMonthLbl": "월",
+ "dSince": "집계 시작",
+ "dailyTitle": "일별 트래픽",
++"dailyUse": "일별 사용량, 최근 30일",
+ "daysLeft": "일 남음",
++"debugDl": "다운로드",
++"debugH": "버전, 서비스 상태, 포트, 최근 로그를 하나의 파일로, 키·비밀번호·UUID·토큰은 제거됩니다. SSH에서도: xray-one debug",
++"debugT": "진단 파일",
+ "del": "삭제",
+ "delFolder": "폴더 삭제",
+ "delSel": "삭제",
+@@ -2910,6 +2968,7 @@ const T = {
+ "exists": "있음",
+ "expired": "만료됨",
+ "expiryDays": "유효 기간(일, 0 = 무기한)",
++"firstUse": "첫 연결부터 계산",
+ "folder": "폴더",
+ "folderEmpty": "비어 있음",
+ "folderName": "폴더 이름",
+@@ -2981,6 +3040,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. 간단하고 안정적입니다.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS, 일반 HTTPS처럼 보이며 WS의 후속 방식입니다.",
++"monthly": "매월 트래픽 초기화",
+ "moveSel": "폴더로 이동",
+ "name": "이름(이메일)",
+ "needCert": "먼저 SSH 메뉴에서 SSL을 설정하세요",
+@@ -3058,6 +3118,7 @@ const T = {
+ "relayPort": "포트(비우면 인바운드 포트)",
+ "relaySel": "선택 항목에 개인 터널 주소",
+ "renameFolder": "이름 바꾸기",
++"resetOn": "{date} 초기화",
+ "resetTraffic": "트래픽 초기화",
+ "restart": "재시작",
+ "restore": "복원",
+@@ -3259,6 +3320,7 @@ const T = {
+ "user": "사용자 이름",
+ "usersHint": "클라이언트는 여러 인바운드에 걸쳐 있는 하나의 이름으로, 모든 인바운드에 대해 하나의 트래픽/기간 제한과 하나의 구독 링크를 가집니다.",
+ "usersTab": "클라이언트",
++"waitFirst": "첫 연결 대기 중",
+ "warpAcct": "WARP 계정 준비됨, 주소 {addr}",
+ "warpCheck": "확인",
+ "warpDoms": "사이트 (한 줄에 하나; 이름은 하위 도메인 포함; geosite: 도 가능)",
+@@ -3269,6 +3331,7 @@ const T = {
+ "warpOn": "WARP 켜기",
+ "warpRenew": "IP 변경",
+ "warpRenewQ": "새 WARP 계정을 만들까요? 출구 IP가 바뀝니다.",
++"warpRetry": "WARP가 지금 이 서버에 응답하지 않습니다(대개 Cloudflare의 일시적 제한). 몇 시간 뒤 다시 시도하고 IP 변경을 여러 번 누르지 마세요.",
+ "warpT": "WARP 출구",
+ "warpWait": "먼저 WARP를 켜고 저장하십시오. 응답하면 인바운드를 고르십시오.",
+ "wgFile": ".conf 다운로드",
+@@ -3325,7 +3388,11 @@ const T = {
+ "dMonthLbl": "လ",
+ "dSince": "စတင်ရေတွက်သည့်နေ့",
+ "dailyTitle": "နေ့စဉ် ဒေတာ",
++"dailyUse": "နေ့စဉ် သုံးစွဲမှု၊ နောက်ဆုံး ရက် 30",
+ "daysLeft": "ရက် ကျန်",
++"debugDl": "ဒေါင်းလုဒ်",
++"debugH": "ဗားရှင်း၊ ဝန်ဆောင်မှု အခြေအနေ၊ ပေါ့တ်များနှင့် လတ်တလော log များကို ဖိုင်တစ်ခုတည်းတွင်၊ key၊ စကားဝှက်၊ UUID နှင့် token များ ဖယ်ရှားထားသည်။ SSH မှလည်း: xray-one debug",
++"debugT": "ပြဿနာရှာ ဖိုင်",
+ "del": "ဖျက်ရန်",
+ "delFolder": "ဖိုင်တွဲဖျက်",
+ "delSel": "ဖျက်ရန်",
+@@ -3379,6 +3446,7 @@ const T = {
+ "exists": "ရှိပြီး",
+ "expired": "သက်တမ်းကုန်",
+ "expiryDays": "သက်တမ်း (ရက်၊ 0 = အမြဲ)",
++"firstUse": "ပထမ ချိတ်ဆက်ချိန်မှ စတွက်",
+ "folder": "ဖိုင်တွဲ",
+ "folderEmpty": "ဗလာ",
+ "folderName": "ဖိုင်တွဲအမည်",
+@@ -3450,6 +3518,7 @@ const T = {
+ "mWssD": "WebSocket + TLS။ ရိုးရှင်းပြီး တည်ငြိမ်သည်။",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS၊ ပုံမှန် HTTPS နှင့်တူသည်၊ WS ၏ ဆက်ခံသူ။",
++"monthly": "လစဉ် ဒေတာ ပြန်စ",
+ "moveSel": "ဖိုင်တွဲသို့ ရွှေ့",
+ "name": "အမည် (email)",
+ "needCert": "SSL ကို SSH မီနူးတွင် အရင်သတ်မှတ်ပါ",
+@@ -3527,6 +3596,7 @@ const T = {
+ "relayPort": "ပေါ့တ် (အလွတ် = inbound ပေါ့တ်)",
+ "relaySel": "ရွေးထားသည်များအတွက် ကိုယ်ပိုင် Tunnel လိပ်စာ",
+ "renameFolder": "အမည်ပြောင်း",
++"resetOn": "{date} တွင် ပြန်စ",
+ "resetTraffic": "ဒေတာ ပြန်စရန်",
+ "restart": "ပြန်စရန်",
+ "restore": "ပြန်ယူရန်",
+@@ -3728,6 +3798,7 @@ const T = {
+ "user": "အသုံးပြုသူအမည်",
+ "usersHint": "ကလိုင်းယင့်ဆိုသည်မှာ inbound အများအပြားပေါ်ရှိ အမည်တစ်ခုဖြစ်ပြီး ၎င်းတို့အားလုံးအတွက် ဒေတာ/အချိန် ကန့်သတ်ချက် တစ်ခုနှင့် subscription လင့်ခ် တစ်ခုသာ ရှိသည်။",
+ "usersTab": "ကလိုင်းယင့်များ",
++"waitFirst": "ပထမ ချိတ်ဆက်မှု စောင့်နေ",
+ "warpAcct": "WARP အကောင့် အဆင်သင့်၊ လိပ်စာ {addr}",
+ "warpCheck": "စစ်ရန်",
+ "warpDoms": "ဆိုက်များ (တစ်ကြောင်းလျှင် တစ်ခု၊ အမည်သည် ၎င်း၏ subdomain များပါ ပါဝင်သည်၊ geosite: လည်း သုံးနိုင်သည်)",
+@@ -3738,6 +3809,7 @@ const T = {
+ "warpOn": "WARP ဖွင့်ရန်",
+ "warpRenew": "IP ပြောင်းရန်",
+ "warpRenewQ": "WARP အကောင့်အသစ် ပြုလုပ်မလား? ထွက် IP ပြောင်းမည်။",
++"warpRetry": "WARP သည် ယခု ဤဆာဗာကို မတုံ့ပြန်ပါ (များသောအားဖြင့် Cloudflare ၏ ယာယီကန့်သတ်ချက်)။ နာရီအနည်းငယ်ကြာမှ ပြန်စမ်းပြီး IP ပြောင်းကို အကြိမ်များစွာ မနှိပ်ပါနှင့်။",
+ "warpT": "WARP ထွက်ပေါက်",
+ "warpWait": "WARP ကို အရင်ဖွင့်ပြီး သိမ်းပါ၊ တုံ့ပြန်လာမှ inbound ရွေးပါ။",
+ "wgFile": ".conf ဒေါင်းလုဒ်",
+@@ -3794,7 +3866,11 @@ const T = {
+ "dMonthLbl": "Месяц",
+ "dSince": "Учёт с",
+ "dailyTitle": "Трафик по дням",
++"dailyUse": "Расход по дням, последние 30 дней",
+ "daysLeft": "дн. осталось",
++"debugDl": "Скачать",
++"debugH": "Версии, состояние служб, порты и свежие логи в одном файле, без ключей, паролей, UUID и токенов. Также из SSH: xray-one debug",
++"debugT": "Файл диагностики",
+ "del": "Удалить",
+ "delFolder": "Удалить папку",
+ "delSel": "Удалить",
+@@ -3848,6 +3924,7 @@ const T = {
+ "exists": "уже есть",
+ "expired": "Истёк",
+ "expiryDays": "Срок действия (дней, 0 = бессрочно)",
++"firstUse": "Считать с первого подключения",
+ "folder": "Папка",
+ "folderEmpty": "Пусто",
+ "folderName": "Имя папки",
+@@ -3919,6 +3996,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. Просто и стабильно.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS, выглядит как обычный HTTPS; преемник WS.",
++"monthly": "Обнулять трафик каждый месяц",
+ "moveSel": "В папку",
+ "name": "Имя (email)",
+ "needCert": "Сначала настройте SSL в SSH-меню",
+@@ -3996,6 +4074,7 @@ const T = {
+ "relayPort": "Порт (пусто = порт подключения)",
+ "relaySel": "Адрес личного туннеля для выбранных",
+ "renameFolder": "Переименовать",
++"resetOn": "обнуление {date}",
+ "resetTraffic": "Сбросить трафик",
+ "restart": "Перезапустить",
+ "restore": "Восстановить",
+@@ -4197,6 +4276,7 @@ const T = {
+ "user": "Имя пользователя",
+ "usersHint": "Клиент — это одно имя в нескольких подключениях, с общим лимитом трафика и срока и одной ссылкой подписки на все.",
+ "usersTab": "Клиенты",
++"waitFirst": "ждёт первого подключения",
+ "warpAcct": "Аккаунт WARP готов, адрес {addr}",
+ "warpCheck": "Проверить",
+ "warpDoms": "Сайты (по одному в строке; имя включает поддомены; geosite: тоже работает)",
+@@ -4207,6 +4287,7 @@ const T = {
+ "warpOn": "Включить WARP",
+ "warpRenew": "Сменить IP",
+ "warpRenewQ": "Создать новый аккаунт WARP? Выходной IP изменится.",
++"warpRetry": "WARP сейчас не отвечает этому серверу (обычно временное ограничение Cloudflare). Попробуйте через несколько часов и не нажимайте «Сменить IP» много раз подряд.",
+ "warpT": "Выход WARP",
+ "warpWait": "Сначала включите WARP и сохраните; когда он ответит, выберите входящие.",
+ "wgFile": "Скачать .conf",
+@@ -4263,7 +4344,11 @@ const T = {
+ "dMonthLbl": "ወርሒ",
+ "dSince": "ቆጸራ ካብ",
+ "dailyTitle": "መዓልታዊ ትራፊክ",
++"dailyUse": "መዓልታዊ ኣጠቓቕማ፣ ዝሓለፉ 30 መዓልቲ",
+ "daysLeft": "መዓልቲ ተሪፉ",
++"debugDl": "ኣውርድ",
++"debugH": "ስሪታት፣ ኩነታት ኣገልግሎታት፣ ፖርትታትን ናይ ቀረባ ሎግታትን ኣብ ሓደ ፋይል፣ ብዘይ መፍትሕታት፣ ቃላት ምሕላፍ፣ UUIDን ቶከንን። ካብ SSH እውን: xray-one debug",
++"debugT": "ፋይል መጽናዕቲ ጸገም",
+ "del": "ደምስስ",
+ "delFolder": "ፎልደር ሰርዝ",
+ "delSel": "ደምስስ",
+@@ -4317,6 +4402,7 @@ const T = {
+ "exists": "ኣሎ",
+ "expired": "ግዜኡ ሓሊፉ",
+ "expiryDays": "ዝጸንሓሉ (መዓልቲ፣ 0 = ንሓዋሩ)",
++"firstUse": "ካብ ቀዳማይ ምትእስሳር ቁጸር",
+ "folder": "ፎልደር",
+ "folderEmpty": "ባዶ",
+ "folderName": "ስም ፎልደር",
+@@ -4388,6 +4474,7 @@ const T = {
+ "mWssD": "WebSocket + TLS። ቀሊልን ርጉእን።",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS፣ ከም ልሙድ HTTPS ይመስል፤ ተኸታሊ WS።",
++"monthly": "ኣብ ነፍሲ ወከፍ ወርሒ ዳታ ሓድስ",
+ "moveSel": "ናብ ፎልደር ኣግዕዝ",
+ "name": "ስም (ኢመይል)",
+ "needCert": "መጀመርታ SSL ኣብ SSH ሜኑ ኣቐምጥ",
+@@ -4465,6 +4552,7 @@ const T = {
+ "relayPort": "ፖርት (ባዶ = ፖርት ኢንባውንድ)",
+ "relaySel": "ንዝተመርጹ ናይ ውልቂ መሕለፊ ኣድራሻ",
+ "renameFolder": "ስም ቀይር",
++"resetOn": "ይሕደስ {date}",
+ "resetTraffic": "ትራፊክ ዳግም ኣቐምጥ",
+ "restart": "ዳግም ጀምር",
+ "restore": "መልስ",
+@@ -4666,6 +4754,7 @@ const T = {
+ "user": "ስም ተጠቃሚ",
+ "usersHint": "ዓሚል ኣብ ብዙሓት ኢንባውንድታት ዝርከብ ሓደ ስም እዩ፣ ንኹሎም ሓደ ደረት ትራፊክ/ግዜን ሓደ ሊንክ ምዝገባን ዘለዎ።",
+ "usersTab": "ዓማዊል",
++"waitFirst": "ቀዳማይ ምትእስሳር ይጽበ",
+ "warpAcct": "ሕሳብ WARP ድሉው እዩ፣ ኣድራሻ {addr}",
+ "warpCheck": "ኣረጋግጽ",
+ "warpDoms": "መርበብ (ኣብ ነፍሲ ወከፍ መስመር ሓደ፤ ስም ንኡስ ዶሜይናቱ ውን የጠቓልል፤ geosite: ውን ይሰርሕ)",
+@@ -4676,6 +4765,7 @@ const T = {
+ "warpOn": "WARP ኣብርህ",
+ "warpRenew": "IP ቀይር",
+ "warpRenewQ": "ሓድሽ ሕሳብ WARP ይፈጠር? IP መውጽኢ ክቕየር እዩ።",
++"warpRetry": "WARP ሕጂ ነዚ ሰርቨር መልሲ ኣይህብን ዘሎ (መብዛሕትኡ ግዜ ግዝያዊ ደረት Cloudflare)። ድሕሪ ገለ ሰዓታት ደጊምኩም ፈትኑ፣ IP ቀይር ብተደጋጋሚ ኣይትጸቕጡ።",
+ "warpT": "መውጽኢ WARP",
+ "warpWait": "መጀመርታ WARP ኣብሪኻ ዓቅብ፤ ምስ መለሰ inbound ምረጽ።",
+ "wgFile": ".conf ኣውርድ",
+@@ -4732,7 +4822,11 @@ const T = {
+ "dMonthLbl": "Aý",
+ "dSince": "Hasap başlanan wagty",
+ "dailyTitle": "Gündelik trafik",
++"dailyUse": "Gündelik ulanyş, soňky 30 gün",
+ "daysLeft": "gün galdy",
++"debugDl": "Ýükläp al",
++"debugH": "Wersiýalar, hyzmatlaryň ýagdaýy, portlar we soňky loglar bir faýlda; açarlar, parollar, UUID-ler we tokenler aýrylan. SSH-den hem: xray-one debug",
++"debugT": "Näsazlyk faýly",
+ "del": "Poz",
+ "delFolder": "Bukjany poz",
+ "delSel": "Poz",
+@@ -4786,6 +4880,7 @@ const T = {
+ "exists": "bar",
+ "expired": "Möhleti geçdi",
+ "expiryDays": "Möhleti (gün, 0 = möhletsiz)",
++"firstUse": "Ilkinji birikmeden hasapla",
+ "folder": "Bukja",
+ "folderEmpty": "Boş",
+ "folderName": "Bukjanyň ady",
+@@ -4857,6 +4952,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. Ýönekeý we durnukly.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS, adaty HTTPS ýaly görünýär; WS-iň mirasdüşeri.",
++"monthly": "Trafigi her aý nola getir",
+ "moveSel": "Bukja geçir",
+ "name": "Ady (email)",
+ "needCert": "Ilki SSH menýusynda SSL sazlaň",
+@@ -4934,6 +5030,7 @@ const T = {
+ "relayPort": "Port (boş = giriş porty)",
+ "relaySel": "Saýlananlar üçin şahsy tunel salgysy",
+ "renameFolder": "Adyny üýtget",
++"resetOn": "täzelenýär {date}",
+ "resetTraffic": "Trafigi nola getir",
+ "restart": "Täzeden başlat",
+ "restore": "Dikelt",
+@@ -5135,6 +5232,7 @@ const T = {
+ "user": "Ulanyjy ady",
+ "usersHint": "Müşderi birnäçe girişde duran bir at bolup, olaryň hemmesi üçin bir trafik/wagt çägi we bir abuna baglanyşygy bar.",
+ "usersTab": "Müşderiler",
++"waitFirst": "ilkinji birikme garaşylýar",
+ "warpAcct": "WARP hasaby taýýar, salgy {addr}",
+ "warpCheck": "Barla",
+ "warpDoms": "Saýtlar (her setirde biri; at kiçi domenlerini hem öz içine alýar; geosite: hem işleýär)",
+@@ -5145,6 +5243,7 @@ const T = {
+ "warpOn": "WARP-y aç",
+ "warpRenew": "IP üýtget",
+ "warpRenewQ": "Täze WARP hasaby döredilsinmi? Çykyş IP üýtgär.",
++"warpRetry": "WARP häzir bu serwere jogap bermeýär (köplenç Cloudflare-iň wagtlaýyn çägi). Birnäçe sagatdan soň täzeden synanyşyň we IP üýtget düwmesine yzly-yzyna basmaň.",
+ "warpT": "WARP çykyşy",
+ "warpWait": "Ilki WARP-y açyp ýatda saklaň; jogap berende inbound saýlaň.",
+ "wgFile": ".conf ýükläp al",
+@@ -5201,7 +5300,11 @@ const T = {
+ "dMonthLbl": "Ay",
+ "dSince": "Sayım başlangıcı",
+ "dailyTitle": "Günlük trafik",
++"dailyUse": "Günlük kullanım, son 30 gün",
+ "daysLeft": "gün kaldı",
++"debugDl": "İndir",
++"debugH": "Sürümler, servis durumları, portlar ve son loglar tek dosyada; anahtarlar, parolalar, UUID'ler ve tokenler çıkarılmış. SSH'den de: xray-one debug",
++"debugT": "Hata ayıklama dosyası",
+ "del": "Sil",
+ "delFolder": "Klasörü sil",
+ "delSel": "Sil",
+@@ -5255,6 +5358,7 @@ const T = {
+ "exists": "mevcut",
+ "expired": "Süresi doldu",
+ "expiryDays": "Geçerlilik (gün, 0 = süresiz)",
++"firstUse": "İlk bağlantıdan say",
+ "folder": "Klasör",
+ "folderEmpty": "Boş",
+ "folderName": "Klasör adı",
+@@ -5326,6 +5430,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. Basit ve kararlı.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS, normal HTTPS gibi görünür; WS'in halefi.",
++"monthly": "Trafiği her ay sıfırla",
+ "moveSel": "Klasöre taşı",
+ "name": "Ad (e-posta)",
+ "needCert": "Önce SSH menüsünden SSL'i ayarlayın",
+@@ -5403,6 +5508,7 @@ const T = {
+ "relayPort": "Port (boş = gelen bağlantı portu)",
+ "relaySel": "Seçilenler için kişisel tünel adresi",
+ "renameFolder": "Yeniden adlandır",
++"resetOn": "sıfırlama {date}",
+ "resetTraffic": "Trafiği sıfırla",
+ "restart": "Yeniden başlat",
+ "restore": "Geri yükle",
+@@ -5604,6 +5710,7 @@ const T = {
+ "user": "Kullanıcı adı",
+ "usersHint": "İstemci, birden fazla gelen bağlantıda bulunan tek bir addır; hepsi için tek bir trafik/süre sınırı ve tek bir abonelik bağlantısı vardır.",
+ "usersTab": "İstemciler",
++"waitFirst": "ilk bağlantı bekleniyor",
+ "warpAcct": "WARP hesabı hazır, adres {addr}",
+ "warpCheck": "Kontrol",
+ "warpDoms": "Siteler (her satıra bir tane; ad alt alan adlarını da kapsar; geosite: de çalışır)",
+@@ -5614,6 +5721,7 @@ const T = {
+ "warpOn": "WARP'ı aç",
+ "warpRenew": "IP değiştir",
+ "warpRenewQ": "Yeni WARP hesabı oluşturulsun mu? Çıkış IP'si değişir.",
++"warpRetry": "WARP şu anda bu sunucuya yanıt vermiyor (genellikle geçici bir Cloudflare sınırı). Birkaç saat sonra tekrar deneyin ve IP değiştir'e art arda basmayın.",
+ "warpT": "WARP çıkışı",
+ "warpWait": "Önce WARP'ı açıp kaydedin; yanıt verince inbound seçin.",
+ "wgFile": ".conf indir",
+@@ -5670,7 +5778,11 @@ const T = {
+ "dMonthLbl": "مہینہ",
+ "dSince": "شمار کا آغاز",
+ "dailyTitle": "روزانہ ٹریفک",
++"dailyUse": "روزانہ استعمال، پچھلے 30 دن",
+ "daysLeft": "دن باقی",
++"debugDl": "ڈاؤن لوڈ",
++"debugH": "ورژن، سروسز کی حالت، پورٹس اور حالیہ لاگز ایک فائل میں، کلیدوں، پاس ورڈز، UUIDs اور ٹوکنز کے بغیر۔ SSH سے بھی: xray-one debug",
++"debugT": "ڈیبگ فائل",
+ "del": "حذف کریں",
+ "delFolder": "فولڈر حذف کریں",
+ "delSel": "حذف کریں",
+@@ -5724,6 +5836,7 @@ const T = {
+ "exists": "موجود ہے",
+ "expired": "میعاد ختم",
+ "expiryDays": "مدت (دن، 0 = ہمیشہ)",
++"firstUse": "پہلے کنکشن سے گنیں",
+ "folder": "فولڈر",
+ "folderEmpty": "خالی",
+ "folderName": "فولڈر کا نام",
+@@ -5795,6 +5908,7 @@ const T = {
+ "mWssD": "WebSocket + TLS۔ سادہ اور مستحکم۔",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS، عام HTTPS جیسا لگتا ہے؛ WS کا جانشین۔",
++"monthly": "ہر مہینے ڈیٹا صفر کریں",
+ "moveSel": "فولڈر میں منتقل کریں",
+ "name": "نام (ای میل)",
+ "needCert": "پہلے SSH مینو میں SSL سیٹ کریں",
+@@ -5872,6 +5986,7 @@ const T = {
+ "relayPort": "پورٹ (خالی = اِن باؤنڈ کا پورٹ)",
+ "relaySel": "منتخب کے لیے ذاتی ٹنل کا پتہ",
+ "renameFolder": "نام بدلیں",
++"resetOn": "صفر {date}",
+ "resetTraffic": "ٹریفک ری سیٹ کریں",
+ "restart": "ری اسٹارٹ",
+ "restore": "ری اسٹور",
+@@ -6073,6 +6188,7 @@ const T = {
+ "user": "صارف نام",
+ "usersHint": "کلائنٹ ایک نام ہے جو کئی اِن باؤنڈز پر ہوتا ہے، سب کے لیے ایک ٹریفک/وقت کی حد اور ایک سبسکرپشن لنک کے ساتھ۔",
+ "usersTab": "کلائنٹس",
++"waitFirst": "پہلے کنکشن کا انتظار",
+ "warpAcct": "WARP اکاؤنٹ تیار ہے، پتہ {addr}",
+ "warpCheck": "چیک",
+ "warpDoms": "سائٹس (ہر سطر میں ایک؛ نام اپنی ذیلی ڈومینز بھی شامل کرتا ہے؛ geosite: بھی چلتا ہے)",
+@@ -6083,6 +6199,7 @@ const T = {
+ "warpOn": "WARP آن کریں",
+ "warpRenew": "IP بدلیں",
+ "warpRenewQ": "نیا WARP اکاؤنٹ بنائیں؟ نکلنے والا IP بدل جائے گا۔",
++"warpRetry": "WARP ابھی اس سرور کو جواب نہیں دے رہا (اکثر Cloudflare کی عارضی حد)۔ چند گھنٹے بعد دوبارہ کوشش کریں اور بار بار IP تبدیل نہ دبائیں۔",
+ "warpT": "WARP ایگزٹ",
+ "warpWait": "پہلے WARP آن کر کے محفوظ کریں؛ جواب ملنے پر ان باؤنڈ چنیں۔",
+ "wgFile": ".conf ڈاؤن لوڈ کریں",
+@@ -6139,7 +6256,11 @@ const T = {
+ "dMonthLbl": "Tháng",
+ "dSince": "Tính từ",
+ "dailyTitle": "Lưu lượng theo ngày",
++"dailyUse": "Dùng theo ngày, 30 ngày qua",
+ "daysLeft": "ngày còn lại",
++"debugDl": "Tải xuống",
++"debugH": "Phiên bản, trạng thái dịch vụ, cổng và log gần đây trong một tệp, đã xóa khóa, mật khẩu, UUID và token. Cũng có thể từ SSH: xray-one debug",
++"debugT": "Tệp chẩn đoán",
+ "del": "Xóa",
+ "delFolder": "Xóa thư mục",
+ "delSel": "Xóa",
+@@ -6193,6 +6314,7 @@ const T = {
+ "exists": "đã có",
+ "expired": "Đã hết hạn",
+ "expiryDays": "Thời hạn (ngày, 0 = vĩnh viễn)",
++"firstUse": "Tính từ lần kết nối đầu",
+ "folder": "Thư mục",
+ "folderEmpty": "Trống",
+ "folderName": "Tên thư mục",
+@@ -6264,6 +6386,7 @@ const T = {
+ "mWssD": "WebSocket + TLS. Đơn giản và ổn định.",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS, trông như HTTPS thông thường; kế thừa WS.",
++"monthly": "Đặt lại dung lượng mỗi tháng",
+ "moveSel": "Chuyển vào thư mục",
+ "name": "Tên (email)",
+ "needCert": "Hãy thiết lập SSL trong menu SSH trước",
+@@ -6341,6 +6464,7 @@ const T = {
+ "relayPort": "Cổng (để trống = cổng inbound)",
+ "relaySel": "Địa chỉ đường hầm riêng cho mục đã chọn",
+ "renameFolder": "Đổi tên",
++"resetOn": "đặt lại {date}",
+ "resetTraffic": "Đặt lại lưu lượng",
+ "restart": "Khởi động lại",
+ "restore": "Khôi phục",
+@@ -6542,6 +6666,7 @@ const T = {
+ "user": "Tên người dùng",
+ "usersHint": "Một client là một tên nằm trên nhiều inbound, với một giới hạn lưu lượng/thời gian và một liên kết đăng ký chung cho tất cả.",
+ "usersTab": "Client",
++"waitFirst": "chờ kết nối đầu tiên",
+ "warpAcct": "Tài khoản WARP sẵn sàng, địa chỉ {addr}",
+ "warpCheck": "Kiểm tra",
+ "warpDoms": "Trang (mỗi dòng một trang; tên bao gồm cả tên miền con; geosite: cũng dùng được)",
+@@ -6552,6 +6677,7 @@ const T = {
+ "warpOn": "Bật WARP",
+ "warpRenew": "Đổi IP",
+ "warpRenewQ": "Tạo tài khoản WARP mới? IP đầu ra sẽ đổi.",
++"warpRetry": "WARP hiện không phản hồi máy chủ này (thường là giới hạn tạm thời của Cloudflare). Hãy thử lại sau vài giờ và đừng bấm Đổi IP nhiều lần liên tiếp.",
+ "warpT": "Lối ra WARP",
+ "warpWait": "Bật WARP và lưu trước; khi nó phản hồi hãy chọn inbound.",
+ "wgFile": "Tải .conf",
+@@ -6608,7 +6734,11 @@ const T = {
+ "dMonthLbl": "本月",
+ "dSince": "统计起始于",
+ "dailyTitle": "每日流量",
++"dailyUse": "每日用量，最近 30 天",
+ "daysLeft": "天剩余",
++"debugDl": "下载",
++"debugH": "版本、服务状态、端口和最近日志汇总到一个文件，已去除密钥、密码、UUID 和令牌。也可在 SSH 中运行：xray-one debug",
++"debugT": "诊断文件",
+ "del": "删除",
+ "delFolder": "删除文件夹",
+ "delSel": "删除",
+@@ -6662,6 +6792,7 @@ const T = {
+ "exists": "已有",
+ "expired": "已过期",
+ "expiryDays": "有效期（天，0 = 永久）",
++"firstUse": "从首次连接开始计算",
+ "folder": "文件夹",
+ "folderEmpty": "空",
+ "folderName": "文件夹名称",
+@@ -6733,6 +6864,7 @@ const T = {
+ "mWssD": "WebSocket + TLS。简单稳定。",
+ "mXhttp": "Xray XHTTP",
+ "mXhttpD": "HTTP/2 + TLS，看起来像普通 HTTPS；WS 的继任者。",
++"monthly": "每月重置流量",
+ "moveSel": "移到文件夹",
+ "name": "名称（email）",
+ "needCert": "请先在 SSH 菜单中设置 SSL",
+@@ -6810,6 +6942,7 @@ const T = {
+ "relayPort": "端口（留空 = 入站端口）",
+ "relaySel": "为所选项设置个人隧道地址",
+ "renameFolder": "重命名",
++"resetOn": "{date} 重置",
+ "resetTraffic": "重置流量",
+ "restart": "重启",
+ "restore": "恢复",
+@@ -7011,6 +7144,7 @@ const T = {
+ "user": "用户名",
+ "usersHint": "一个客户端是一个名称，可同时位于多个入站上，共用一个流量/时间限制和一个订阅链接。",
+ "usersTab": "客户端",
++"waitFirst": "等待首次连接",
+ "warpAcct": "WARP 账户已就绪，地址 {addr}",
+ "warpCheck": "检查",
+ "warpDoms": "网站（每行一个；名称包含其子域名；也支持 geosite:）",
+@@ -7021,6 +7155,7 @@ const T = {
+ "warpOn": "开启 WARP",
+ "warpRenew": "更换 IP",
+ "warpRenewQ": "新建 WARP 账户？出口 IP 会改变。",
++"warpRetry": "WARP 目前没有响应此服务器（通常是 Cloudflare 的临时限制）。请几小时后再试，不要连续多次点击更换 IP。",
+ "warpT": "WARP 出口",
+ "warpWait": "先开启 WARP 并保存；它响应后再选择入站。",
+ "wgFile": "下载 .conf",
+diff --git a/web/index.html b/web/index.html
+index c4b76dc..0c9398d 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -193,6 +193,10 @@
+           <p class="muted" data-t="snapHowNote"></p>
+         </details>
+       </div>
++      <div class="card">
++        <div class="row-between"><h3 data-t="debugT"></h3><a id="debugDl" class="btn small" href="api/debug" download data-t="debugDl"></a></div>
++        <p class="muted" data-t="debugH"></p>
++      </div>
+       <div class="card">
+         <div class="row-between"><h3><span data-t="rawConfig"></span> <span data-qm="qRaw"></span></h3><button id="loadRaw" class="btn small" data-t="show"></button></div>
+         <pre id="rawConfig" class="log hidden"></pre>
+diff --git a/web/style.css b/web/style.css
+index 6eea7b7..a5bc6d0 100644
+--- a/web/style.css
++++ b/web/style.css
+@@ -327,3 +327,8 @@ input[type=checkbox],input[type=radio]{width:16px;height:16px;padding:0;margin:0
+ .offer p{margin:0 0 .6rem}
+ .howto{margin:.4rem 0;padding-inline-start:1.2rem;line-height:1.7}
+ .howto li{margin:.25rem 0}
++.udaily{margin:.6rem 0 .2rem}
++.uchart{display:flex;align-items:flex-end;gap:2px;height:80px;padding-bottom:14px;margin-top:.35rem}
++.uchart .ucol{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;min-width:0}
++.uchart .ucol i{display:block;width:100%;background:var(--accent);border-radius:3px 3px 0 0}
++.uchart .ucol span{position:absolute;bottom:-14px;font-size:9px;color:var(--muted,#888)}

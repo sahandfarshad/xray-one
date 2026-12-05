@@ -506,5 +506,17 @@
  "panel.warpLic": "مفتاح WARP+ (اختياري)",
  "panel.warpExit": "المخرج {ip} · {loc} ({colo})",
  "panel.warpCheck": "فحص",
- "panel.warpWait": "شغّل WARP واحفظ أولاً؛ عندما يستجيب اختر الواردات."
+ "panel.warpWait": "شغّل WARP واحفظ أولاً؛ عندما يستجيب اختر الواردات.",
+ "sub.fromFirst": "تبدأ من أول اتصال",
+ "sub.resetOn": "يُعاد تعيين الحجم في",
+ "sub.daily": "الاستهلاك اليومي (30 يومًا)",
+ "panel.firstUse": "العد من أول اتصال",
+ "panel.monthly": "تصفير الحجم كل شهر",
+ "panel.waitFirst": "بانتظار أول اتصال",
+ "panel.resetOn": "تصفير {date}",
+ "panel.dailyUse": "الاستهلاك اليومي، آخر 30 يومًا",
+ "panel.debugT": "ملف التشخيص",
+ "panel.debugH": "الإصدارات وحالة الخدمات والمنافذ والسجلات الأخيرة في ملف واحد، بدون المفاتيح وكلمات المرور وUUID والرموز. من SSH أيضًا: xray-one debug",
+ "panel.debugDl": "تنزيل",
+ "panel.warpRetry": "WARP لا يستجيب لهذا الخادم الآن (غالبًا قيد مؤقت من Cloudflare). حاول مجددًا بعد بضع ساعات وتجنّب الضغط على تغيير IP مرات كثيرة."
 }

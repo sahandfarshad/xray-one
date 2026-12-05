@@ -506,5 +506,17 @@
  "panel.warpLic": "Clave WARP+ (opcional)",
  "panel.warpExit": "Salida {ip} · {loc} ({colo})",
  "panel.warpCheck": "Comprobar",
- "panel.warpWait": "Activa WARP y guarda primero; cuando responda, elige los inbounds."
+ "panel.warpWait": "Activa WARP y guarda primero; cuando responda, elige los inbounds.",
+ "sub.fromFirst": "Empieza con la primera conexión",
+ "sub.resetOn": "El tráfico se reinicia el",
+ "sub.daily": "Uso diario (30 días)",
+ "panel.firstUse": "Contar desde la primera conexión",
+ "panel.monthly": "Reiniciar el tráfico cada mes",
+ "panel.waitFirst": "esperando la primera conexión",
+ "panel.resetOn": "se reinicia {date}",
+ "panel.dailyUse": "Uso diario, últimos 30 días",
+ "panel.debugT": "Archivo de diagnóstico",
+ "panel.debugH": "Versiones, estado de servicios, puertos y registros recientes en un archivo, sin claves, contraseñas, UUID ni tokens. También desde SSH: xray-one debug",
+ "panel.debugDl": "Descargar",
+ "panel.warpRetry": "WARP no responde a este servidor ahora (suele ser un límite temporal de Cloudflare). Inténtelo de nuevo en unas horas y no pulse Cambiar IP muchas veces seguidas."
 }

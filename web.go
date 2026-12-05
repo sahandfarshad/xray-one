@@ -35,6 +35,7 @@ type App struct {
 	fails   map[string][]time.Time
 	tls     bool
 	traffic *trafficLog
+	usage   *usageLog
 }
 
 func NewApp(dir string) (*App, error) {
@@ -42,7 +43,7 @@ func NewApp(dir string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{store: st, traffic: openTrafficLog(dir), cfg: &ConfigStore{backupDir: filepath.Join(dir, "backups")}, job: &Job{},
+	return &App{store: st, traffic: openTrafficLog(dir), usage: openUsageLog(dir), cfg: &ConfigStore{backupDir: filepath.Join(dir, "backups")}, job: &Job{},
 		sess: map[string]time.Time{}, fails: map[string][]time.Time{}}, nil
 }
 
@@ -173,6 +174,8 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("POST /api/users", a.api(a.handleAddUser))
 	mux.HandleFunc("POST /api/users/edit", a.api(a.handleEditUser))
 	mux.HandleFunc("POST /api/users/rename", a.api(a.handleRenameUser))
+	mux.HandleFunc("GET /api/users/daily", a.api(a.handleUserDaily))
+	mux.HandleFunc("GET /api/debug", a.api(a.handleDebug))
 	mux.HandleFunc("DELETE /api/users", a.api(a.handleDelUser))
 	mux.HandleFunc("POST /api/folders", a.api(a.handleFolderAdd))
 	mux.HandleFunc("POST /api/folders/rename", a.api(a.handleFolderRename))
@@ -434,14 +437,21 @@ type clientReq struct {
 	Enable     bool    `json:"enable"`
 	SetExpiry  bool    `json:"setExpiry"`
 	SetLimit   bool    `json:"setLimit"`
+	FirstUse   bool    `json:"fromFirstUse"` // validity counts from the first connection
+	Monthly    *bool   `json:"monthly"`      // nil = unchanged
 }
 
 func applyLimits(m *ClientMeta, req clientReq, isNew bool) {
 	if isNew || req.SetExpiry {
-		m.ExpiryUnix = 0
-		if req.ExpiryDays > 0 {
+		m.ExpiryUnix, m.StartDays = 0, 0
+		if req.ExpiryDays > 0 && req.FirstUse && m.Up+m.Down == 0 {
+			m.StartDays = req.ExpiryDays
+		} else if req.ExpiryDays > 0 {
 			m.ExpiryUnix = time.Now().Add(time.Duration(req.ExpiryDays * 24 * float64(time.Hour))).Unix()
 		}
+	}
+	if req.Monthly != nil {
+		setMonthly(m, *req.Monthly, time.Now())
 	}
 	if isNew || req.SetLimit {
 		m.LimitBytes = int64(req.LimitGB * 1024 * 1024 * 1024)
@@ -517,6 +527,7 @@ func (a *App) handleDelClient(w http.ResponseWriter, r *http.Request) {
 		m := a.store.Meta(email)
 		if len(m.Saved) == 0 {
 			a.store.Forget(email)
+			a.usage.forget(email)
 		}
 	}
 	if !found {
@@ -860,15 +871,11 @@ func (a *App) Enforce() {
 			}
 			if core.APIAddr != "" {
 				if st, err := statsQuery(core, core.APIAddr); err == nil {
-					for email, v := range st {
-						if v[0] == 0 && v[1] == 0 {
-							continue
-						}
-						a.store.Update(a.store.Alias(email), func(m *ClientMeta) { m.Up += v[0]; m.Down += v[1] })
-					}
+					a.countTraffic(st)
 				}
 			}
 			sniCountUse(sniSvc.TakeUsage()) // the unblocker on this server
+			a.monthlyResets(time.Now())
 			now := time.Now().Unix()
 			for _, m := range a.store.All() {
 				if m.Disabled {

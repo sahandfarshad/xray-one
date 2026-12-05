@@ -811,7 +811,9 @@ function renderUsers() {
       <div class="ib-head">
         <div class="ib-title"><b class="mono">${esc(u.email)}</b>${clientStatus(cl)}
           <span dir="auto" class="pill gray">${fmtBytes(used)} / ${u.limitBytes ? fmtBytes(u.limitBytes) : t("unlimited")}</span>
-          <span dir="auto" class="pill gray">${u.inbounds.length ? u.inbounds.length + " " + t("ibCount") : t("noInboundsYet")}</span></div>
+          <span dir="auto" class="pill gray">${u.inbounds.length ? u.inbounds.length + " " + t("ibCount") : t("noInboundsYet")}</span>
+          ${u.startDays ? `<span dir="auto" class="pill gray">${u.startDays} ${t("daysLeft")} · ${t("waitFirst")}</span>` : ""}
+          ${u.monthly && u.resetAt ? `<span dir="auto" class="pill gray">${t("resetOn").replace("{date}", new Date(u.resetAt * 1000).toLocaleDateString())}</span>` : ""}</div>
         <div class="actions">
           <button class="btn small primary" data-u="edit" data-i="${i}">${t("editUser")}</button>
           <button class="btn small" data-u="qr" data-i="${i}">QR</button>
@@ -854,8 +856,11 @@ function openUser(u) {
     <label>${t("name")}<input name="email" required pattern="[A-Za-z0-9._@+\\-]{1,64}" ${isNew ? 'placeholder="ali"' : `value="${esc(u.email)}"`}></label>
     <label>${t("folder")}<select name="folder">${folderOpts(userData.clFolders, u ? u.folder || "" : "")}</select></label>
     <label>${isNew ? t("expiryDays") : t("setExpiry")}<input name="expiryDays" type="number" min="0" step="1" ${isNew ? 'value="30"' : `placeholder="${t("expiryDays")}"`}></label>
+    <label class="chk"><input type="checkbox" name="fromFirstUse" ${u && u.startDays ? "checked" : ""}> ${t("firstUse")}</label>
     <label>${isNew ? t("limitGB") : t("setLimit")}<input name="limitGB" type="number" min="0" step="0.5" ${isNew ? 'value="0"' : `placeholder="${t("limitGB")}"`}></label>
+    <label class="chk"><input type="checkbox" name="monthly" ${u && u.monthly ? "checked" : ""}> ${t("monthly")}</label>
   </form>
+  ${isNew ? "" : `<div class="udaily"><div class="muted small">${t("dailyUse")} <span id="usDayTot" dir="ltr"></span></div><div class="uchart" id="usChart" dir="ltr"></div></div>`}
   <div class="pickhead"><label>${t("pickInbounds")}</label>${boxes ? `<span><button type="button" class="btn small" id="usAll">${t("selAll")}</button> <button type="button" class="btn small" id="usNone">${t("selNone")}</button></span>` : ""}</div>
   <div class="ftree" id="usIbs">${boxes || `<p class="muted">${t("noInbounds")}</p>`}</div>
   <p id="usErr" class="err"></p>
@@ -868,8 +873,9 @@ function openUser(u) {
     const d = Object.fromEntries(new FormData($("#usForm")));
     const inbounds = [...$("#usIbs").querySelectorAll("input[data-ib]:checked")].map((x) => x.dataset.ib);
     const follow = [...$("#usIbs").querySelectorAll("input[data-follow]:checked")].map((x) => x.dataset.follow);
-    if (isNew) return { email: d.email.trim(), expiryDays: +d.expiryDays, limitGB: +d.limitGB, inbounds, follow, folder: d.folder || "" };
-    const body = { email: (d.email || "").trim() || u.email, inbounds, follow, folder: d.folder || "", setInbounds: true, enable: !!u.disabled, ...extra };
+    const fromFirstUse = !!d.fromFirstUse, monthly = !!d.monthly;
+    if (isNew) return { email: d.email.trim(), expiryDays: +d.expiryDays, limitGB: +d.limitGB, fromFirstUse, monthly, inbounds, follow, folder: d.folder || "" };
+    const body = { email: (d.email || "").trim() || u.email, inbounds, follow, folder: d.folder || "", setInbounds: true, enable: !!u.disabled, fromFirstUse, monthly, ...extra };
     if (d.expiryDays !== "") { body.setExpiry = true; body.expiryDays = +d.expiryDays; }
     if (d.limitGB !== "") { body.setLimit = true; body.limitGB = +d.limitGB; }
     return body;
@@ -899,7 +905,17 @@ function openUser(u) {
     $("#usAll").onclick = () => setAll(true); $("#usNone").onclick = () => setAll(false);
     syncFollow();
   }
-  if (!isNew) $("#usReset").onclick = () => go({ resetTraffic: true });
+  if (!isNew) {
+    $("#usReset").onclick = () => go({ resetTraffic: true });
+    api("GET", "api/users/daily?days=30&email=" + encodeURIComponent(u.email)).then((r) => {
+      const days = r.days || [], max = Math.max(0, ...days.map((x) => x.up + x.down));
+      $("#usDayTot").textContent = "· " + fmtBytes(r.total || 0);
+      $("#usChart").innerHTML = days.map((x, i) => {
+        const v = x.up + x.down, h = max && v ? Math.max(3, Math.round((v * 100) / max)) : 0;
+        return `<div class="ucol" title="${esc(x.date)} · ${esc(fmtBytes(v))}"><i style="height:${h}%"></i><span>${i % 2 ? x.date.slice(8) : ""}</span></div>`;
+      }).join("");
+    }).catch(() => {});
+  }
 }
 $("#relaySelBtn").onclick = () => openRelay([...state.sel]);
 $("#selAll").onchange = (e) => {
@@ -1041,7 +1057,7 @@ function showWarp(w) {
   $("#warpCheck").classList.toggle("hidden", !ready);
   const ex = $("#warpExit");
   if (w.trace) { ex.textContent = t("warpExit").replace("{ip}", w.trace.ip || "?").replace("{loc}", w.trace.loc || "?").replace("{colo}", w.trace.colo || "?") + (w.trace.warp === "plus" ? " · WARP+" : ""); ex.classList.remove("hidden"); }
-  else if (w.traceErr) { ex.textContent = w.traceErr; ex.classList.remove("hidden"); }
+  else if (w.traceErr) { ex.textContent = w.traceErr + (/trace|timeout|deadline|reset|refused|EOF/i.test(w.traceErr) ? " — " + t("warpRetry") : ""); ex.classList.remove("hidden"); }
   else ex.classList.add("hidden");
 }
 async function loadWarp(trace) { showWarp(await api("GET", "api/warp" + (trace ? "?trace=1" : ""))); }
@@ -1053,6 +1069,9 @@ async function saveWarp(renew) {
       ...($("#warpForm").license.value.trim() ? { license: $("#warpForm").license.value.trim() } : {}) }));
     toast(t("saved"));
     if ($("#warpOn").checked) loadWarp(true).catch(() => {});
+  } catch (e) {
+    if (/trace|timeout|deadline|reset by peer|answer/i.test(e.message || "")) e.message += " — " + t("warpRetry");
+    throw e;
   } finally { btns.forEach((b) => (b.disabled = false)); }
 }
 $("#warpForm").addEventListener("submit", guard(async (e) => { e.preventDefault(); await saveWarp(false); }));

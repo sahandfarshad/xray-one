@@ -506,5 +506,17 @@
  "panel.warpLic": "የWARP+ ቁልፍ (አማራጭ)",
  "panel.warpExit": "መውጫ {ip} · {loc} ({colo})",
  "panel.warpCheck": "አረጋግጥ",
- "panel.warpWait": "መጀመሪያ WARPን አብርተህ አስቀምጥ፤ ሲመልስ inbound ምረጥ።"
+ "panel.warpWait": "መጀመሪያ WARPን አብርተህ አስቀምጥ፤ ሲመልስ inbound ምረጥ።",
+ "sub.fromFirst": "ከመጀመሪያው ግንኙነት ይጀምራል",
+ "sub.resetOn": "ዳታ የሚታደስበት",
+ "sub.daily": "የቀን አጠቃቀም (30 ቀናት)",
+ "panel.firstUse": "ከመጀመሪያው ግንኙነት ጀምሮ ቁጠር",
+ "panel.monthly": "በየወሩ ዳታን አድስ",
+ "panel.waitFirst": "የመጀመሪያ ግንኙነት በመጠበቅ ላይ",
+ "panel.resetOn": "ይታደሳል {date}",
+ "panel.dailyUse": "የቀን አጠቃቀም፣ ያለፉት 30 ቀናት",
+ "panel.debugT": "የችግር መፈለጊያ ፋይል",
+ "panel.debugH": "ስሪቶች፣ የአገልግሎቶች ሁኔታ፣ ፖርቶች እና የቅርብ ሎጎች በአንድ ፋይል፣ ቁልፎች፣ የይለፍ ቃሎች፣ UUIDዎች እና ቶክኖች ተወግደው። ከSSHም: xray-one debug",
+ "panel.debugDl": "አውርድ",
+ "panel.warpRetry": "WARP አሁን ለዚህ ሰርቨር መልስ እየሰጠ አይደለም (ብዙውን ጊዜ የCloudflare ጊዜያዊ ገደብ)። ከጥቂት ሰዓታት በኋላ እንደገና ይሞክሩ፣ IP ቀይርን ደጋግመው አይጫኑ።"
 }

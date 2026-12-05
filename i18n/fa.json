@@ -506,5 +506,17 @@
  "panel.warpLic": "کلید WARP+ (اختیاری)",
  "panel.warpExit": "خروجی {ip} · {loc} ({colo})",
  "panel.warpCheck": "بررسی",
- "panel.warpWait": "اول WARP را روشن و ذخیره کن؛ وقتی جواب داد اینباندها را انتخاب کن."
+ "panel.warpWait": "اول WARP را روشن و ذخیره کن؛ وقتی جواب داد اینباندها را انتخاب کن.",
+ "sub.fromFirst": "از اولین اتصال شروع می‌شود",
+ "sub.resetOn": "صفر شدن حجم در",
+ "sub.daily": "مصرف روزانه (۳۰ روز)",
+ "panel.firstUse": "شروع از اولین اتصال",
+ "panel.monthly": "هر ماه حجم صفر شود",
+ "panel.waitFirst": "در انتظار اولین اتصال",
+ "panel.resetOn": "صفر شدن {date}",
+ "panel.dailyUse": "مصرف روزانه، ۳۰ روز اخیر",
+ "panel.debugT": "فایل عیب‌یابی",
+ "panel.debugH": "نسخه‌ها، وضعیت سرویس‌ها، پورت‌ها و لاگ‌های اخیر در یک فایل، بدون کلیدها، رمزها، UUIDها و توکن‌ها. از SSH هم: xray-one debug",
+ "panel.debugDl": "دانلود",
+ "panel.warpRetry": "WARP الان به این سرور جواب نمی‌دهد (معمولاً محدودیت موقت Cloudflare). چند ساعت بعد دوباره امتحان کنید و «تغییر IP» را پشت سر هم نزنید."
 }

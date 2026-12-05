@@ -14,6 +14,14 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.26.0
+- Client validity can start at the first connection ("Count from first connection" in the client window): the days begin when the client first moves traffic.
+- "Reset traffic every month": the client's traffic goes back to zero one month after it was turned on (or after the first connection) and every month after; a client paused only for running out of traffic comes back on by itself.
+- Daily usage chart (last 30 days) in the client window and on the subscription page. Kept in `usage.json` for 62 days.
+- Panel rescue: SSH menu option 12 or `xray-one rescue` shows the panel address and can put the panel back on the server IP with plain HTTP when the domain, certificate or Cloudflare breaks (client links change only if you say yes).
+- Debug file: `xray-one debug [FILE]`, menu option 13 (option 7 on a middle server) or Settings → Debug file. Versions, service states, ports, recent logs and settings in one text file, with keys, passwords, UUIDs, tokens and the secret path removed.
+- WARP: when the check fails because WARP does not answer, the panel suggests trying again in a few hours.
+
 ## v0.25.1
 - WARP comes up in two steps: on first use or after Change IP, WARP starts on its own and inbounds and sites move to it only once it answers. If it does not answer, they stay as they are and the panel says so.
 - Check button: shows WARP's exit IP and location (Cloudflare trace through a loopback-only probe inbound `xo-warp-probe`, hidden from inbound lists).

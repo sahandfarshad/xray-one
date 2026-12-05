@@ -506,5 +506,17 @@
  "panel.warpLic": "መፍትሕ WARP+ (ኣማራጺ)",
  "panel.warpExit": "መውጽኢ {ip} · {loc} ({colo})",
  "panel.warpCheck": "ኣረጋግጽ",
- "panel.warpWait": "መጀመርታ WARP ኣብሪኻ ዓቅብ፤ ምስ መለሰ inbound ምረጽ።"
+ "panel.warpWait": "መጀመርታ WARP ኣብሪኻ ዓቅብ፤ ምስ መለሰ inbound ምረጽ።",
+ "sub.fromFirst": "ካብ ቀዳማይ ምትእስሳር ይጅምር",
+ "sub.resetOn": "ዳታ ዝሕደሰሉ",
+ "sub.daily": "መዓልታዊ ኣጠቓቕማ (30 መዓልቲ)",
+ "panel.firstUse": "ካብ ቀዳማይ ምትእስሳር ቁጸር",
+ "panel.monthly": "ኣብ ነፍሲ ወከፍ ወርሒ ዳታ ሓድስ",
+ "panel.waitFirst": "ቀዳማይ ምትእስሳር ይጽበ",
+ "panel.resetOn": "ይሕደስ {date}",
+ "panel.dailyUse": "መዓልታዊ ኣጠቓቕማ፣ ዝሓለፉ 30 መዓልቲ",
+ "panel.debugT": "ፋይል መጽናዕቲ ጸገም",
+ "panel.debugH": "ስሪታት፣ ኩነታት ኣገልግሎታት፣ ፖርትታትን ናይ ቀረባ ሎግታትን ኣብ ሓደ ፋይል፣ ብዘይ መፍትሕታት፣ ቃላት ምሕላፍ፣ UUIDን ቶከንን። ካብ SSH እውን: xray-one debug",
+ "panel.debugDl": "ኣውርድ",
+ "panel.warpRetry": "WARP ሕጂ ነዚ ሰርቨር መልሲ ኣይህብን ዘሎ (መብዛሕትኡ ግዜ ግዝያዊ ደረት Cloudflare)። ድሕሪ ገለ ሰዓታት ደጊምኩም ፈትኑ፣ IP ቀይር ብተደጋጋሚ ኣይትጸቕጡ።"
 }

@@ -31,6 +31,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Vazirmatn,"Seg
 .bar{height:8px;border-radius:99px;background:var(--soft);overflow:hidden}
 .bar i{display:block;height:100%;border-radius:99px;background:var(--acc)}
 .bar i.hot{background:var(--bad)}
+.chart-t{margin:14px 2px 6px;font-size:.85em}
+.chart{display:flex;align-items:flex-end;gap:2px;height:90px;padding-bottom:16px;position:relative}
+.chart .col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;min-width:0}
+.chart .col i{display:block;width:100%;border-radius:3px 3px 0 0;background:var(--acc);min-height:0}
+.chart .col span{position:absolute;bottom:-15px;font-size:9px;color:var(--mut,#888)}
+.chart .col:nth-child(odd) span{visibility:hidden}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
 .stat{background:var(--soft);border-radius:14px;padding:10px 12px}
 .stat span{display:block;font-size:12px;color:var(--mut)}
@@ -81,9 +87,12 @@ h2{font-size:13px;font-weight:600;color:var(--mut);margin:22px 4px 8px;letter-sp
     <div class="grid">
       <div class="stat"><span><span data-t="up">{{.T.up}}</span></span><b>{{.Up}}</b></div>
       <div class="stat"><span><span data-t="down">{{.T.down}}</span></span><b>{{.Dn}}</b></div>
-      <div class="stat"><span><span data-t="expiry">{{.T.expiry}}</span></span><b class="nb">{{if .Never}}∞{{else if .DaysN}}<span dir="ltr">{{.DaysN}}</span> <span data-t="days">{{.T.days}}</span>{{else if .Today}}<span data-t="today">{{.T.today}}</span>{{else}}—{{end}}</b></div>
+      <div class="stat"><span><span data-t="expiry">{{.T.expiry}}</span></span><b class="nb">{{if .WaitDays}}<span dir="ltr">{{.WaitDays}}</span> <span data-t="days">{{.T.days}}</span>{{else if .Never}}∞{{else if .DaysN}}<span dir="ltr">{{.DaysN}}</span> <span data-t="days">{{.T.days}}</span>{{else if .Today}}<span data-t="today">{{.T.today}}</span>{{else}}—{{end}}</b></div>
     </div>
-    <p class="muted" style="margin:10px 2px 0">{{if .Never}}<span data-t="never">{{.T.never}}</span>{{else}}<span data-t="expiry">{{.T.expiry}}</span>: <span dir="ltr">{{.Expiry}}</span>{{end}}</p>
+    <p class="muted" style="margin:10px 2px 0">{{if .WaitDays}}<span data-t="fromFirst">{{.T.fromFirst}}</span>{{else if .Never}}<span data-t="never">{{.T.never}}</span>{{else}}<span data-t="expiry">{{.T.expiry}}</span>: <span dir="ltr">{{.Expiry}}</span>{{end}}</p>
+    {{if .ResetDate}}<p class="muted" style="margin:4px 2px 0"><span data-t="resetOn">{{.T.resetOn}}</span>: <span dir="ltr">{{.ResetDate}}</span></p>{{end}}
+    {{if .HasDaily}}<div class="chart-t muted" data-t="daily">{{.T.daily}}</div>
+    <div class="chart" dir="ltr">{{range .Daily}}<div class="col" title="{{.Tip}}"><i style="height:{{.H}}%"></i><span>{{.Label}}</span></div>{{end}}</div>{{end}}
   </div>
 
   {{if .Configs}}

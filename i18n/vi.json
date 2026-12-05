@@ -506,5 +506,17 @@
  "panel.warpLic": "Khóa WARP+ (tùy chọn)",
  "panel.warpExit": "Lối ra {ip} · {loc} ({colo})",
  "panel.warpCheck": "Kiểm tra",
- "panel.warpWait": "Bật WARP và lưu trước; khi nó phản hồi hãy chọn inbound."
+ "panel.warpWait": "Bật WARP và lưu trước; khi nó phản hồi hãy chọn inbound.",
+ "sub.fromFirst": "Bắt đầu từ lần kết nối đầu tiên",
+ "sub.resetOn": "Dung lượng đặt lại vào",
+ "sub.daily": "Dùng theo ngày (30 ngày)",
+ "panel.firstUse": "Tính từ lần kết nối đầu",
+ "panel.monthly": "Đặt lại dung lượng mỗi tháng",
+ "panel.waitFirst": "chờ kết nối đầu tiên",
+ "panel.resetOn": "đặt lại {date}",
+ "panel.dailyUse": "Dùng theo ngày, 30 ngày qua",
+ "panel.debugT": "Tệp chẩn đoán",
+ "panel.debugH": "Phiên bản, trạng thái dịch vụ, cổng và log gần đây trong một tệp, đã xóa khóa, mật khẩu, UUID và token. Cũng có thể từ SSH: xray-one debug",
+ "panel.debugDl": "Tải xuống",
+ "panel.warpRetry": "WARP hiện không phản hồi máy chủ này (thường là giới hạn tạm thời của Cloudflare). Hãy thử lại sau vài giờ và đừng bấm Đổi IP nhiều lần liên tiếp."
 }
