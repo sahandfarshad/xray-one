@@ -495,13 +495,16 @@
  "panel.snapConfirm": "Replace this panel's users and inbounds with the backup? (the current Xray config is backed up first)",
  "panel.snapDismiss": "Drop this backup? The middle server will not offer it again.",
  "panel.snapBad": "This is not an XRay One backup file.",
- "panel.warpT": "WARP exit for chosen sites",
+ "panel.warpT": "WARP exit",
  "panel.warpH": "Some services refuse the server's own address. Pick inbounds that go wholly through WARP (choose one in your app when you want WARP), or list sites that always go through it. The WARP account stays fixed until you press Change IP.",
- "panel.warpOn": "Send these sites through WARP",
+ "panel.warpOn": "Turn WARP on",
  "panel.warpDoms": "Sites (one per line; a name covers its subdomains; geosite: works too)",
  "panel.warpAcct": "WARP account ready, address {addr}",
  "panel.warpRenew": "Change IP",
  "panel.warpRenewQ": "Make a new WARP account? The exit IP changes.",
  "panel.warpIns": "Inbounds that go wholly through WARP (pick one in your app when you want WARP)",
- "panel.warpLic": "WARP+ key (optional)"
+ "panel.warpLic": "WARP+ key (optional)",
+ "panel.warpExit": "Exit {ip} · {loc} ({colo})",
+ "panel.warpCheck": "Check",
+ "panel.warpWait": "Turn WARP on and save first; once it answers you can pick inbounds."
 }

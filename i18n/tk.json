@@ -495,13 +495,16 @@
  "panel.snapConfirm": "Bu paneliň ulanyjylaryny we inboundlaryny ätiýaçlyk nusga bilen çalyşmalymy? (häzirki Xray sazlamasy ilki ätiýaçlanýar)",
  "panel.snapDismiss": "Bu ätiýaçlyk nusgany taşlamalymy? Aralyk serwer ony ýene teklip etmez.",
  "panel.snapBad": "Bu XRay One ätiýaçlyk faýly däl.",
- "panel.warpT": "Saýlanan saýtlar üçin WARP çykyşy",
+ "panel.warpT": "WARP çykyşy",
  "panel.warpH": "Käbir hyzmatlar (käbir AI hyzmatlary, Google) serweriň salgysyny kabul etmeýär. Bu sanawdaky saýtlar Cloudflare WARP arkaly çykýar. Ilkinji ýatda saklamada mugt WARP hasaby döredilýär.",
- "panel.warpOn": "Bu saýtlary WARP arkaly iber",
+ "panel.warpOn": "WARP-y aç",
  "panel.warpDoms": "Saýtlar (her setirde biri; at kiçi domenlerini hem öz içine alýar; geosite: hem işleýär)",
  "panel.warpAcct": "WARP hasaby taýýar, salgy {addr}",
  "panel.warpRenew": "IP üýtget",
  "panel.warpRenewQ": "Täze WARP hasaby döredilsinmi? Çykyş IP üýtgär.",
  "panel.warpIns": "Doly WARP arkaly gidýän girişler",
- "panel.warpLic": "WARP+ açary (hökmany däl)"
+ "panel.warpLic": "WARP+ açary (hökmany däl)",
+ "panel.warpExit": "Çykyş {ip} · {loc} ({colo})",
+ "panel.warpCheck": "Barla",
+ "panel.warpWait": "Ilki WARP-y açyp ýatda saklaň; jogap berende inbound saýlaň."
 }

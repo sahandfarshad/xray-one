@@ -495,13 +495,16 @@
  "panel.snapConfirm": "استبدال مستخدمي هذه اللوحة وإدخالاتها بالنسخة الاحتياطية؟ (يُحفظ إعداد Xray الحالي أولًا)",
  "panel.snapDismiss": "تجاهل هذه النسخة؟ لن يعرضها الخادم الوسيط مرة أخرى.",
  "panel.snapBad": "هذا ليس ملف نسخة احتياطية لـ XRay One.",
- "panel.warpT": "مخرج WARP لمواقع مختارة",
+ "panel.warpT": "مخرج WARP",
  "panel.warpH": "بعض الخدمات (مثل بعض خدمات الذكاء الاصطناعي وجوجل) ترفض عنوان الخادم. المواقع المدرجة هنا تخرج عبر Cloudflare WARP بدلاً منه. يُنشأ حساب WARP مجاني عند أول حفظ.",
- "panel.warpOn": "تمرير هذه المواقع عبر WARP",
+ "panel.warpOn": "تشغيل WARP",
  "panel.warpDoms": "المواقع (واحد في كل سطر؛ الاسم يشمل نطاقاته الفرعية؛ ويعمل geosite: أيضاً)",
  "panel.warpAcct": "حساب WARP جاهز، العنوان {addr}",
  "panel.warpRenew": "تغيير IP",
  "panel.warpRenewQ": "إنشاء حساب WARP جديد؟ سيتغير عنوان الخروج.",
  "panel.warpIns": "مداخل تمر بالكامل عبر WARP",
- "panel.warpLic": "مفتاح WARP+ (اختياري)"
+ "panel.warpLic": "مفتاح WARP+ (اختياري)",
+ "panel.warpExit": "المخرج {ip} · {loc} ({colo})",
+ "panel.warpCheck": "فحص",
+ "panel.warpWait": "شغّل WARP واحفظ أولاً؛ عندما يستجيب اختر الواردات."
 }

@@ -495,13 +495,16 @@
  "panel.snapConfirm": "የዚህን ፓነል ተጠቃሚዎችና ኢንባውንዶች በምትኬው ይተኩ? (የአሁኑ Xray ውቅር መጀመሪያ ይቀመጣል)",
  "panel.snapDismiss": "ይህን ምትኬ ይተውት? መካከለኛው ሰርቨር ዳግም አያቀርበውም።",
  "panel.snapBad": "ይህ የXRay One ምትኬ ፋይል አይደለም።",
- "panel.warpT": "ለተመረጡ ጣቢያዎች የWARP መውጫ",
+ "panel.warpT": "የWARP መውጫ",
  "panel.warpH": "አንዳንድ አገልግሎቶች (አንዳንድ የAI አገልግሎቶች፣ Google) የአገልጋዩን አድራሻ አይቀበሉም። እዚህ የተዘረዘሩ ጣቢያዎች በምትኩ በCloudflare WARP ይወጣሉ። በመጀመሪያ ሲቀመጥ ነፃ የWARP መለያ ይፈጠራል።",
- "panel.warpOn": "እነዚህን ጣቢያዎች በWARP ላክ",
+ "panel.warpOn": "WARPን አብራ",
  "panel.warpDoms": "ጣቢያዎች (በእያንዳንዱ መስመር አንድ፤ ስሙ ንዑስ ጎራዎቹንም ያካትታል፤ geosite: ደግሞ ይሰራል)",
  "panel.warpAcct": "የWARP መለያ ዝግጁ ነው፣ አድራሻ {addr}",
  "panel.warpRenew": "IP ቀይር",
  "panel.warpRenewQ": "አዲስ የWARP መለያ ይፈጠር? የመውጫ IP ይቀየራል።",
  "panel.warpIns": "ሙሉ በሙሉ በWARP የሚሄዱ ገቢዎች",
- "panel.warpLic": "የWARP+ ቁልፍ (አማራጭ)"
+ "panel.warpLic": "የWARP+ ቁልፍ (አማራጭ)",
+ "panel.warpExit": "መውጫ {ip} · {loc} ({colo})",
+ "panel.warpCheck": "አረጋግጥ",
+ "panel.warpWait": "መጀመሪያ WARPን አብርተህ አስቀምጥ፤ ሲመልስ inbound ምረጥ።"
 }

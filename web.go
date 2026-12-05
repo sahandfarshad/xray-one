@@ -321,13 +321,13 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
 		network, security := streamInfo(ib)
 		iv := InboundView{ID: inboundID(ib, i), Tag: asStr(ib.Get("tag")), Protocol: asStr(ib.Get("protocol")),
 			Port: asStr(ib.Get("port")), Listen: asStr(ib.Get("listen")), Network: network, Security: security,
-			Managed: supportsClients(ib), System: (atag != "" && asStr(ib.Get("tag")) == atag) || isTunnelTag(asStr(ib.Get("tag"))), Clients: []ClientView{}}
+			Managed: supportsClients(ib), System: (atag != "" && asStr(ib.Get("tag")) == atag) || isSystemTag(asStr(ib.Get("tag"))), Clients: []ClientView{}}
 		relays := a.relaysFor(iv.ID)
 		iv.Relays = relays
 		iv.Tunnels = a.tunnelStatus(iv.ID, ib)
 		iv.Single = singleUserSS(ib, host, Relay{})
 		cls := clientsOf(ib)
-		if isTunnelTag(iv.Tag) {
+		if isSystemTag(iv.Tag) {
 			iv.Managed, cls = false, nil
 		}
 		for _, cv := range cls {

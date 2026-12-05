@@ -495,13 +495,16 @@
  "panel.snapConfirm": "ဤ panel ၏ အသုံးပြုသူများနှင့် inbound များကို backup ဖြင့် အစားထိုးမလား? (လက်ရှိ Xray config ကို အရင် backup လုပ်သည်)",
  "panel.snapDismiss": "ဤ backup ကို ပယ်မလား? အလယ်ဆာဗာက ထပ်မပေးတော့ပါ။",
  "panel.snapBad": "ဤဖိုင်သည် XRay One backup ဖိုင် မဟုတ်ပါ။",
- "panel.warpT": "ရွေးထားသော ဆိုက်များအတွက် WARP ထွက်ပေါက်",
+ "panel.warpT": "WARP ထွက်ပေါက်",
  "panel.warpH": "ဝန်ဆောင်မှုအချို့ (AI ဝန်ဆောင်မှုအချို့၊ Google) သည် ဆာဗာ၏ လိပ်စာကို လက်မခံပါ။ ဤစာရင်းရှိ ဆိုက်များသည် Cloudflare WARP မှတစ်ဆင့် ထွက်မည်။ ပထမဆုံး သိမ်းသည့်အခါ အခမဲ့ WARP အကောင့် ပြုလုပ်မည်။",
- "panel.warpOn": "ဤဆိုက်များကို WARP ဖြင့် ပို့ပါ",
+ "panel.warpOn": "WARP ဖွင့်ရန်",
  "panel.warpDoms": "ဆိုက်များ (တစ်ကြောင်းလျှင် တစ်ခု၊ အမည်သည် ၎င်း၏ subdomain များပါ ပါဝင်သည်၊ geosite: လည်း သုံးနိုင်သည်)",
  "panel.warpAcct": "WARP အကောင့် အဆင်သင့်၊ လိပ်စာ {addr}",
  "panel.warpRenew": "IP ပြောင်းရန်",
  "panel.warpRenewQ": "WARP အကောင့်အသစ် ပြုလုပ်မလား? ထွက် IP ပြောင်းမည်။",
  "panel.warpIns": "WARP ဖြင့် အပြည့်ထွက်သော inbound များ",
- "panel.warpLic": "WARP+ ကီး (ရွေးချယ်ရန်)"
+ "panel.warpLic": "WARP+ ကီး (ရွေးချယ်ရန်)",
+ "panel.warpExit": "ထွက်ပေါက် {ip} · {loc} ({colo})",
+ "panel.warpCheck": "စစ်ရန်",
+ "panel.warpWait": "WARP ကို အရင်ဖွင့်ပြီး သိမ်းပါ၊ တုံ့ပြန်လာမှ inbound ရွေးပါ။"
 }

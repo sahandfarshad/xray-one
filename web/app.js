@@ -1034,11 +1034,17 @@ function showWarp(w) {
   f.domains.value = w.domains || "";
   f.license.value = ""; f.license.placeholder = w.license ? "••••••" : "";
   const sel = new Set(w.inbounds || []);
-  $("#warpIns").innerHTML = (w.tags || []).map((g) => `<label class="chk"><input type="checkbox" value="${esc(g)}"${sel.has(g) ? " checked" : ""}> ${esc(g)}</label>`).join("") || "—";
-  $("#warpSt").textContent = w.addr ? t("warpAcct").replace("{addr}", w.addr) : "";
+  const ready = !!(w.on && w.addr);
+  $("#warpIns").innerHTML = (w.tags || []).map((g) => `<label class="chk"><input type="checkbox" value="${esc(g)}"${sel.has(g) ? " checked" : ""}${ready ? "" : " disabled"}> ${esc(g)}</label>`).join("") || "—";
+  $("#warpSt").textContent = ready ? t("warpAcct").replace("{addr}", w.addr) : t("warpWait");
   $("#warpRenew").classList.toggle("hidden", !w.addr);
+  $("#warpCheck").classList.toggle("hidden", !ready);
+  const ex = $("#warpExit");
+  if (w.trace) { ex.textContent = t("warpExit").replace("{ip}", w.trace.ip || "?").replace("{loc}", w.trace.loc || "?").replace("{colo}", w.trace.colo || "?") + (w.trace.warp === "plus" ? " · WARP+" : ""); ex.classList.remove("hidden"); }
+  else if (w.traceErr) { ex.textContent = w.traceErr; ex.classList.remove("hidden"); }
+  else ex.classList.add("hidden");
 }
-async function loadWarp() { showWarp(await api("GET", "api/warp")); }
+async function loadWarp(trace) { showWarp(await api("GET", "api/warp" + (trace ? "?trace=1" : ""))); }
 async function saveWarp(renew) {
   const btns = $("#warpForm").querySelectorAll("button"); btns.forEach((b) => (b.disabled = true));
   try {
@@ -1046,9 +1052,11 @@ async function saveWarp(renew) {
       inbounds: [...$("#warpIns").querySelectorAll("input:checked")].map((i) => i.value),
       ...($("#warpForm").license.value.trim() ? { license: $("#warpForm").license.value.trim() } : {}) }));
     toast(t("saved"));
+    if ($("#warpOn").checked) loadWarp(true).catch(() => {});
   } finally { btns.forEach((b) => (b.disabled = false)); }
 }
 $("#warpForm").addEventListener("submit", guard(async (e) => { e.preventDefault(); await saveWarp(false); }));
+$("#warpCheck").onclick = guard(async () => { const b = $("#warpCheck"); b.disabled = true; try { await loadWarp(true); } finally { b.disabled = false; } });
 $("#warpRenew").onclick = guard(async () => { if (confirm(t("warpRenewQ"))) await saveWarp(true); });
 $("#liveOpt").addEventListener("change", guard(async (e) => {
   await api("POST", "api/settings/live", { on: e.target.checked }); toast(t("saved")); await refreshStatus();

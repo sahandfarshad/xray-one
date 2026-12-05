@@ -232,7 +232,7 @@ func (a *App) folderInbounds(folders []string) []string {
 			continue
 		}
 		id := inboundID(ib, i)
-		if want[of[id]] && supportsClients(ib) && !isTunnelTag(asStr(ib.Get("tag"))) {
+		if want[of[id]] && supportsClients(ib) && !isSystemTag(asStr(ib.Get("tag"))) {
 			out = append(out, id)
 		}
 	}
@@ -248,7 +248,7 @@ func (a *App) userInboundIDs(email string) []string {
 	set := map[string]bool{}
 	for i, v := range asArr(root.Get("inbounds")) {
 		ib := asMap(v)
-		if ib == nil || isTunnelTag(asStr(ib.Get("tag"))) {
+		if ib == nil || isSystemTag(asStr(ib.Get("tag"))) {
 			continue
 		}
 		for _, cv := range clientsOf(ib) {

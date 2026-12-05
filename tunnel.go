@@ -1352,7 +1352,7 @@ func (a *App) handleTunnelBulk(w http.ResponseWriter, r *http.Request) {
 					skipped = append(skipped, skip{id, "inbound not found"})
 					continue
 				}
-				if t := asStr(ib.Get("tag")); isTunnelTag(t) || (apiTag(root) != "" && t == apiTag(root)) {
+				if t := asStr(ib.Get("tag")); isSystemTag(t) || (apiTag(root) != "" && t == apiTag(root)) {
 					skipped = append(skipped, skip{id, "system inbound"})
 					continue
 				}

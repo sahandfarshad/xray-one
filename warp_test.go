@@ -68,3 +68,26 @@ func TestWarpRegister(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 }
+
+func TestWarpProbe(t *testing.T) {
+	root := NewOMap()
+	root.Set("inbounds", []any{om("tag", "a", "port", 1)})
+	root.Set("routing", om("rules", []any{}))
+	w := &WarpSettings{On: true, Probe: 4242, Acct: &WarpAccount{Addr4: "172.16.0.2", Secret: "x", PeerPub: "y"}}
+	setWarpParts(root, w)
+	ibs := asArr(root.Get("inbounds"))
+	if len(ibs) != 2 || asStr(asMap(ibs[1]).Get("tag")) != warpProbe || asStr(asMap(ibs[1]).Get("listen")) != "127.0.0.1" {
+		t.Fatalf("probe inbound missing: %v", ibs)
+	}
+	rules := asArr(asMap(root.Get("routing")).Get("rules"))
+	if len(rules) != 1 || asStr(asMap(rules[0]).Get("ruleTag")) != warpProbe {
+		t.Fatalf("probe rule: %v", rules)
+	}
+	if !isSystemTag(warpProbe) || isTunnelTag(warpProbe) {
+		t.Fatal("probe tag class")
+	}
+	setWarpParts(root, nil)
+	if len(asArr(root.Get("inbounds"))) != 1 || len(asArr(asMap(root.Get("routing")).Get("rules"))) != 0 {
+		t.Fatal("probe not removed")
+	}
+}

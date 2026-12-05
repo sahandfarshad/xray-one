@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -20,6 +22,9 @@ import (
 const (
 	warpOut  = "xo-warp"
 	warpRule = "xo-warp"
+	// warpProbe: a loopback-only SOCKS inbound routed to WARP, so the panel
+	// can check WARP is up and read its exit IP and location.
+	warpProbe = "xo-warp-probe"
 	// Cloudflare's WARP endpoint as an address, so the outbound needs no DNS.
 	warpEndpoint = "162.159.192.1:2408"
 	warpRegURL   = "https://api.cloudflareclient.com/v0a2158/reg"
@@ -49,8 +54,13 @@ type WarpSettings struct {
 	Domains  []string     `json:"domains,omitempty"`
 	Inbounds []string     `json:"inbounds,omitempty"` // inbound tags sent wholly through WARP
 	License  string       `json:"license,omitempty"`  // WARP+ key
+	Probe    int          `json:"probe,omitempty"`    // loopback port of warpProbe
 	Acct     *WarpAccount `json:"acct,omitempty"`
 }
+
+// isSystemTag: inbounds XRay One owns (tunnel parts and the WARP probe);
+// they never get clients and are not shown for editing.
+func isSystemTag(t string) bool { return isTunnelTag(t) || t == warpProbe }
 
 func (s *Store) warpCopy() WarpSettings {
 	s.mu.Lock()
@@ -182,8 +192,22 @@ func setWarpParts(root *OMap, w *WarpSettings) {
 	doms := []any{}
 	if on {
 		doms = warpDomains(w.Domains)
-		on = len(doms) > 0 || len(w.Inbounds) > 0
 	}
+	var ibs []any
+	for _, v := range asArr(root.Get("inbounds")) {
+		if asStr(asMap(v).Get("tag")) != warpProbe {
+			ibs = append(ibs, v)
+		}
+	}
+	probe := on && w.Probe > 0
+	if probe {
+		ibs = append(ibs, om("tag", warpProbe, "listen", "127.0.0.1", "port", w.Probe, "protocol", "socks",
+			"settings", om("auth", "noauth", "udp", false)))
+	}
+	if ibs == nil {
+		ibs = []any{}
+	}
+	root.Set("inbounds", ibs)
 	var obs []any
 	for _, v := range asArr(root.Get("outbounds")) {
 		if asStr(asMap(v).Get("tag")) != warpOut {
@@ -222,7 +246,7 @@ func setWarpParts(root *OMap, w *WarpSettings) {
 	cut := 0
 	for _, v := range asArr(rt.Get("rules")) {
 		tag := asStr(asMap(v).Get("ruleTag"))
-		if tag == warpRule || tag == warpRule+"-in" {
+		if tag == warpRule || tag == warpRule+"-in" || tag == warpProbe {
 			continue
 		}
 		rest = append(rest, v)
@@ -231,6 +255,9 @@ func setWarpParts(root *OMap, w *WarpSettings) {
 		}
 	}
 	rules := append([]any{}, rest[:cut]...)
+	if probe {
+		rules = append(rules, om("type", "field", "ruleTag", warpProbe, "inboundTag", []any{warpProbe}, "outboundTag", warpOut))
+	}
 	if on && len(w.Inbounds) > 0 {
 		var in []any
 		for _, t := range w.Inbounds {
@@ -254,7 +281,7 @@ func (a *App) handleWarpGet(w http.ResponseWriter, r *http.Request) {
 	var tags []string
 	if root, _, err := a.cfg.Load(); err == nil {
 		for _, v := range asArr(root.Get("inbounds")) {
-			if t := asStr(asMap(v).Get("tag")); t != "" && t != "api" && !isTunnelTag(t) {
+			if t := asStr(asMap(v).Get("tag")); t != "" && t != "api" && !isSystemTag(t) {
 				tags = append(tags, t)
 			}
 		}
@@ -264,6 +291,15 @@ func (a *App) handleWarpGet(w http.ResponseWriter, r *http.Request) {
 	if ws.Acct != nil {
 		out["addr"] = ws.Acct.Addr4
 		out["since"] = ws.Acct.Made
+	}
+	if ws.On && ws.Acct != nil && ws.Probe == 0 && r.URL.Query().Get("trace") == "1" {
+		out["traceErr"] = "press Save once to turn on the exit check"
+	} else if ws.On && ws.Acct != nil && r.URL.Query().Get("trace") == "1" {
+		if tr, err := warpTrace(ws.Probe, 8*time.Second); err == nil {
+			out["trace"] = tr
+		} else {
+			out["traceErr"] = err.Error()
+		}
 	}
 	writeJSONResp(w, 200, out)
 }
@@ -292,6 +328,7 @@ func (a *App) handleWarpSet(w http.ResponseWriter, r *http.Request) {
 		lic = strings.TrimSpace(*b.License)
 	}
 	fresh := false
+	var err error
 	if b.On && (acct == nil || b.Renew) {
 		n, err := warpRegister(warpRegURL)
 		if err != nil {
@@ -306,22 +343,106 @@ func (a *App) handleWarpSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	next := WarpSettings{On: b.On, Domains: doms, Acct: acct, Inbounds: b.Inbounds, License: lic}
-	if b.On && len(warpDomains(doms)) == 0 && len(b.Inbounds) == 0 {
-		fail(w, 400, errors.New("pick an inbound or add a site"))
-		return
+	probe := cur.Probe
+	if b.On && (probe == 0 || !portFreeOrOurs(probe, cur.On)) {
+		if probe, err = freeLoopPort(); err != nil {
+			fail(w, 500, err)
+			return
+		}
 	}
-	if err := a.cfg.Mutate(func(root *OMap) error { setWarpParts(root, &next); return nil }); err != nil {
-		fail(w, 500, err)
-		return
+	next := WarpSettings{On: b.On, Domains: doms, Acct: acct, Inbounds: b.Inbounds, License: lic, Probe: probe}
+	apply := func(ws WarpSettings) error {
+		if err := a.cfg.Mutate(func(root *OMap) error { setWarpParts(root, &ws); return nil }); err != nil {
+			return err
+		}
+		a.store.mu.Lock()
+		a.store.Warp = ws
+		err := a.store.saveLocked()
+		a.store.mu.Unlock()
+		return err
 	}
-	a.store.mu.Lock()
-	a.store.Warp = next
-	err := a.store.saveLocked()
-	a.store.mu.Unlock()
-	if err != nil {
+	// A new account (first use or Change IP): bring WARP up on its own first
+	// and only move inbounds and sites over once it answers, so a slow or
+	// failed handshake never takes those inbounds down.
+	if b.On && (fresh || !cur.On) && (len(next.Inbounds) > 0 || len(warpDomains(doms)) > 0) {
+		stage := next
+		stage.Inbounds, stage.Domains = nil, nil
+		if err := apply(stage); err != nil {
+			fail(w, 500, err)
+			return
+		}
+		if !warpReady(probe, 20*time.Second) {
+			fail(w, 502, errors.New("WARP did not answer yet, so inbounds and sites were not moved to it; press Save again in a minute"))
+			return
+		}
+	}
+	if err := apply(next); err != nil {
 		fail(w, 500, err)
 		return
 	}
 	a.handleWarpGet(w, r)
+}
+
+// freeLoopPort: a free TCP port on 127.0.0.1.
+func freeLoopPort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+// portFreeOrOurs: p can serve as the probe port (free, or already ours
+// because WARP is on and Xray holds it).
+func portFreeOrOurs(p int, on bool) bool {
+	if on {
+		return true
+	}
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+	if err != nil {
+		return false
+	}
+	l.Close()
+	return true
+}
+
+// warpTrace asks Cloudflare, through the probe inbound, which exit it sees.
+func warpTrace(port int, to time.Duration) (map[string]string, error) {
+	pu, _ := url.Parse(fmt.Sprintf("socks5://127.0.0.1:%d", port))
+	cl := &http.Client{Timeout: to, Transport: &http.Transport{Proxy: http.ProxyURL(pu)}}
+	resp, err := cl.Get("https://www.cloudflare.com/cdn-cgi/trace")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+	out := map[string]string{}
+	for _, ln := range strings.Split(string(body), "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(ln), "="); ok {
+			switch k {
+			case "ip", "loc", "colo", "warp":
+				out[k] = v
+			}
+		}
+	}
+	if out["ip"] == "" {
+		return nil, errors.New("no answer from Cloudflare")
+	}
+	return out, nil
+}
+
+// warpReady: the probe answers through WARP within d.
+func warpReady(port int, d time.Duration) bool {
+	end := time.Now().Add(d)
+	for {
+		tr, err := warpTrace(port, 5*time.Second)
+		if err == nil && (tr["warp"] == "on" || tr["warp"] == "plus") {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+		time.Sleep(1500 * time.Millisecond)
+	}
 }

@@ -495,13 +495,16 @@
  "panel.snapConfirm": "用备份替换此面板的用户和入站吗？（会先备份当前 Xray 配置）",
  "panel.snapDismiss": "放弃此备份？中转服务器不会再次提供。",
  "panel.snapBad": "这不是 XRay One 备份文件。",
- "panel.warpT": "为指定网站使用 WARP 出口",
+ "panel.warpT": "WARP 出口",
  "panel.warpH": "部分服务（某些 AI 服务、Google）会拒绝服务器自身的地址。此处列出的网站改由 Cloudflare WARP 出口。首次保存时会自动注册免费 WARP 账户。",
- "panel.warpOn": "让这些网站走 WARP",
+ "panel.warpOn": "开启 WARP",
  "panel.warpDoms": "网站（每行一个；名称包含其子域名；也支持 geosite:）",
  "panel.warpAcct": "WARP 账户已就绪，地址 {addr}",
  "panel.warpRenew": "更换 IP",
  "panel.warpRenewQ": "新建 WARP 账户？出口 IP 会改变。",
  "panel.warpIns": "整个走 WARP 的入站",
- "panel.warpLic": "WARP+ 密钥（可选）"
+ "panel.warpLic": "WARP+ 密钥（可选）",
+ "panel.warpExit": "出口 {ip} · {loc} ({colo})",
+ "panel.warpCheck": "检查",
+ "panel.warpWait": "先开启 WARP 并保存；它响应后再选择入站。"
 }

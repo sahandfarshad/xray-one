@@ -495,13 +495,16 @@
  "panel.snapConfirm": "¿Reemplazar los usuarios e inbounds de este panel con la copia? (la configuración actual de Xray se guarda antes)",
  "panel.snapDismiss": "¿Descartar esta copia? El servidor intermedio no la ofrecerá otra vez.",
  "panel.snapBad": "Este no es un archivo de copia de XRay One.",
- "panel.warpT": "Salida WARP para sitios elegidos",
+ "panel.warpT": "Salida WARP",
  "panel.warpH": "Algunos servicios (algunos de IA, Google) rechazan la dirección del servidor. Los sitios de esta lista salen por Cloudflare WARP. Se crea una cuenta WARP gratuita al guardar por primera vez.",
- "panel.warpOn": "Enviar estos sitios por WARP",
+ "panel.warpOn": "Activar WARP",
  "panel.warpDoms": "Sitios (uno por línea; un nombre incluye sus subdominios; geosite: también sirve)",
  "panel.warpAcct": "Cuenta WARP lista, dirección {addr}",
  "panel.warpRenew": "Cambiar IP",
  "panel.warpRenewQ": "¿Crear una nueva cuenta WARP? La IP de salida cambiará.",
  "panel.warpIns": "Entradas que van enteras por WARP",
- "panel.warpLic": "Clave WARP+ (opcional)"
+ "panel.warpLic": "Clave WARP+ (opcional)",
+ "panel.warpExit": "Salida {ip} · {loc} ({colo})",
+ "panel.warpCheck": "Comprobar",
+ "panel.warpWait": "Activa WARP y guarda primero; cuando responda, elige los inbounds."
 }

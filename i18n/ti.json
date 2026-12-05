@@ -495,13 +495,16 @@
  "panel.snapConfirm": "ተጠቀምትን ኢንባውንድታትን ናይዚ ፓነል ብባክኣፕ ይተካእ ዶ? (ህሉው ውቅር Xray ቅድም ይዕቀብ)",
  "panel.snapDismiss": "እዚ ባክኣፕ ይሓደግ ዶ? ማእከላይ ሰርቨር ደጊሙ ኣየቕርቦን።",
  "panel.snapBad": "እዚ ፋይል ባክኣፕ XRay One ኣይኮነን።",
- "panel.warpT": "ንዝተመርጹ መርበብ WARP መውጽኢ",
+ "panel.warpT": "መውጽኢ WARP",
  "panel.warpH": "ገለ ኣገልግሎታት (ገለ ናይ AI ኣገልግሎታት፣ Google) ኣድራሻ ሰርቨር ኣይቕበሉን። ኣብዚ ዝተዘርዘሩ መርበብ ብኽንድኡ ብCloudflare WARP ይወጹ። ኣብ ቀዳማይ ምዕቃብ ናጻ ሕሳብ WARP ይፍጠር።",
- "panel.warpOn": "እዞም መርበብ ብWARP ስደድ",
+ "panel.warpOn": "WARP ኣብርህ",
  "panel.warpDoms": "መርበብ (ኣብ ነፍሲ ወከፍ መስመር ሓደ፤ ስም ንኡስ ዶሜይናቱ ውን የጠቓልል፤ geosite: ውን ይሰርሕ)",
  "panel.warpAcct": "ሕሳብ WARP ድሉው እዩ፣ ኣድራሻ {addr}",
  "panel.warpRenew": "IP ቀይር",
  "panel.warpRenewQ": "ሓድሽ ሕሳብ WARP ይፈጠር? IP መውጽኢ ክቕየር እዩ።",
  "panel.warpIns": "ብምሉኡ ብWARP ዝኸዱ ኣታዊታት",
- "panel.warpLic": "መፍትሕ WARP+ (ኣማራጺ)"
+ "panel.warpLic": "መፍትሕ WARP+ (ኣማራጺ)",
+ "panel.warpExit": "መውጽኢ {ip} · {loc} ({colo})",
+ "panel.warpCheck": "ኣረጋግጽ",
+ "panel.warpWait": "መጀመርታ WARP ኣብሪኻ ዓቅብ፤ ምስ መለሰ inbound ምረጽ።"
 }
