@@ -32,3 +32,12 @@ func TestCloseTunneled(t *testing.T) {
 		t.Fatalf("leftover %v", a.store.TunnelListen)
 	}
 }
+
+func TestSubLinksRelayOnly(t *testing.T) {
+	if got := subLinks("d", []string{"r"}, []Relay{{Address: "1.2.3.4"}}); len(got) != 1 || got[0] != "r" {
+		t.Fatalf("manual relay: %v", got)
+	}
+	if got := subLinks("d", nil, nil); len(got) != 1 || got[0] != "d" {
+		t.Fatalf("plain: %v", got)
+	}
+}

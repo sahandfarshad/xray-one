@@ -530,16 +530,6 @@ func (a *App) closeTunneled(root *OMap, tmap map[string][]TunnelUse) {
 	}
 }
 
-// tunneledIn reports whether an inbound goes through a middle server.
-func tunneledIn(relays []Relay) bool {
-	for _, r := range relays {
-		if r.Tunnel != "" {
-			return true
-		}
-	}
-	return false
-}
-
 func targetOf(ib *OMap) (host string, port int) {
 	port, _ = strconv.Atoi(linkPort(ib))
 	host = asStr(ib.Get("listen"))

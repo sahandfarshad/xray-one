@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.28.4
+
+- An inbound with a relay address (for example a middle server forwarding by hand) no longer shows its direct link either: the panel, QR and subscription give only the relay links. The direct port itself stays open, since the relay reaches it from outside.
+
 ## v0.28.3
 
 - A tunneled inbound is tunnel-only: it listens on 127.0.0.1 on the main server, so the direct link to the main server's IP no longer works and is no longer shown (panel, QR, subscription). Manual relay addresses for that inbound are left out too, since they reach the main server's port directly. When the inbound's tunnel is removed, its old listen address comes back. For a direct inbound, add a new one on another port.

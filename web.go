@@ -333,11 +333,8 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
 		iv.Relays = relays
 		iv.Tunnels = a.tunnelStatus(iv.ID, ib)
 		iv.Single = singleUserSS(ib, host, Relay{})
-		for _, r := range relays {
-			if r.Tunnel != "" {
-				iv.Single = singleUserSS(ib, host, r)
-				break
-			}
+		if len(relays) > 0 {
+			iv.Single = singleUserSS(ib, host, relays[0])
 		}
 		cls := clientsOf(ib)
 		if isSystemTag(iv.Tag) {
@@ -356,8 +353,8 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
 				seen[email] = true
 			}
 			link, rl := ClientLinks(ib, c, host, relays)
-			if tunneledIn(relays) && len(rl) > 0 {
-				link, rl = rl[0], rl[1:] // no direct link: it only works through the tunnel
+			if len(rl) > 0 {
+				link, rl = rl[0], rl[1:] // no direct link once the inbound has a tunnel or relay
 			}
 			iv.Clients = append(iv.Clients, ClientView{Email: email, Secret: clientSecret(iv.Protocol, c),
 				Flow: asStr(c.Get("flow")), Link: link, Relays: rl, Meta: meta})
@@ -1008,10 +1005,11 @@ func (a *App) Enforce() {
 	}
 }
 
-// subLinks: a tunneled inbound is served only through its middle servers
-// (and alt addresses); the direct link is left out of subscriptions.
+// subLinks: an inbound with a tunnel or a relay address (a middle server the
+// admin set up by hand) is served only through those; the direct link to this
+// server is left out of subscriptions.
 func subLinks(direct string, relayLinks []string, relays []Relay) []string {
-	if tunneledIn(relays) {
+	if len(relays) > 0 && len(relayLinks) > 0 {
 		return relayLinks
 	}
 	return append([]string{direct}, relayLinks...)

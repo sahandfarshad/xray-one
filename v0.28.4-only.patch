@@ -1,0 +1,135 @@
+diff --git a/README.md b/README.md
+index 59acb3e..a72a577 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.28.4
++
++- An inbound with a relay address (for example a middle server forwarding by hand) no longer shows its direct link either: the panel, QR and subscription give only the relay links. The direct port itself stays open, since the relay reaches it from outside.
++
+ ## v0.28.3
+ 
+ - A tunneled inbound is tunnel-only: it listens on 127.0.0.1 on the main server, so the direct link to the main server's IP no longer works and is no longer shown (panel, QR, subscription). Manual relay addresses for that inbound are left out too, since they reach the main server's port directly. When the inbound's tunnel is removed, its old listen address comes back. For a direct inbound, add a new one on another port.
+diff --git a/main.go b/main.go
+index b9230a6..1deba76 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.28.3"
++var version = "0.28.4"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/tunnel.go b/tunnel.go
+index 8438fce..ed7f73e 100644
+--- a/tunnel.go
++++ b/tunnel.go
+@@ -530,16 +530,6 @@ func (a *App) closeTunneled(root *OMap, tmap map[string][]TunnelUse) {
+ 	}
+ }
+ 
+-// tunneledIn reports whether an inbound goes through a middle server.
+-func tunneledIn(relays []Relay) bool {
+-	for _, r := range relays {
+-		if r.Tunnel != "" {
+-			return true
+-		}
+-	}
+-	return false
+-}
+-
+ func targetOf(ib *OMap) (host string, port int) {
+ 	port, _ = strconv.Atoi(linkPort(ib))
+ 	host = asStr(ib.Get("listen"))
+diff --git a/tunnel_close_test.go b/tunnel_close_test.go
+index e017bfe..0feb640 100644
+--- a/tunnel_close_test.go
++++ b/tunnel_close_test.go
+@@ -32,3 +32,12 @@ func TestCloseTunneled(t *testing.T) {
+ 		t.Fatalf("leftover %v", a.store.TunnelListen)
+ 	}
+ }
++
++func TestSubLinksRelayOnly(t *testing.T) {
++	if got := subLinks("d", []string{"r"}, []Relay{{Address: "1.2.3.4"}}); len(got) != 1 || got[0] != "r" {
++		t.Fatalf("manual relay: %v", got)
++	}
++	if got := subLinks("d", nil, nil); len(got) != 1 || got[0] != "d" {
++		t.Fatalf("plain: %v", got)
++	}
++}
+diff --git a/web.go b/web.go
+index c96ca19..e372efb 100644
+--- a/web.go
++++ b/web.go
+@@ -333,11 +333,8 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
+ 		iv.Relays = relays
+ 		iv.Tunnels = a.tunnelStatus(iv.ID, ib)
+ 		iv.Single = singleUserSS(ib, host, Relay{})
+-		for _, r := range relays {
+-			if r.Tunnel != "" {
+-				iv.Single = singleUserSS(ib, host, r)
+-				break
+-			}
++		if len(relays) > 0 {
++			iv.Single = singleUserSS(ib, host, relays[0])
+ 		}
+ 		cls := clientsOf(ib)
+ 		if isSystemTag(iv.Tag) {
+@@ -356,8 +353,8 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
+ 				seen[email] = true
+ 			}
+ 			link, rl := ClientLinks(ib, c, host, relays)
+-			if tunneledIn(relays) && len(rl) > 0 {
+-				link, rl = rl[0], rl[1:] // no direct link: it only works through the tunnel
++			if len(rl) > 0 {
++				link, rl = rl[0], rl[1:] // no direct link once the inbound has a tunnel or relay
+ 			}
+ 			iv.Clients = append(iv.Clients, ClientView{Email: email, Secret: clientSecret(iv.Protocol, c),
+ 				Flow: asStr(c.Get("flow")), Link: link, Relays: rl, Meta: meta})
+@@ -1008,10 +1005,11 @@ func (a *App) Enforce() {
+ 	}
+ }
+ 
+-// subLinks: a tunneled inbound is served only through its middle servers
+-// (and alt addresses); the direct link is left out of subscriptions.
++// subLinks: an inbound with a tunnel or a relay address (a middle server the
++// admin set up by hand) is served only through those; the direct link to this
++// server is left out of subscriptions.
+ func subLinks(direct string, relayLinks []string, relays []Relay) []string {
+-	if tunneledIn(relays) {
++	if len(relays) > 0 && len(relayLinks) > 0 {
+ 		return relayLinks
+ 	}
+ 	return append([]string{direct}, relayLinks...)
+diff --git a/web/index.html b/web/index.html
+index 05a2d05..68ad794 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -6,8 +6,8 @@
+ <meta name="theme-color" content="#f6f5f2">
+ <title>XRay One</title>
+ <link rel="icon" type="image/svg+xml" href="icon.svg">
+-<script src="theme.js?v=0.28.3"></script>
+-<link rel="stylesheet" href="style.css?v=0.28.3">
++<script src="theme.js?v=0.28.4"></script>
++<link rel="stylesheet" href="style.css?v=0.28.4">
+ </head>
+ <body>
+ <div id="login" class="login hidden">
+@@ -215,7 +215,7 @@
+ <div id="modal" class="modal hidden"><div class="card modal-card" id="modalBody"></div></div>
+ <div id="toast" class="toast hidden"></div>
+ <script src="langpick.js?v=0.14.0"></script>
+-<script src="i18n.js?v=0.28.3"></script>
+-<script src="app.js?v=0.28.3"></script>
++<script src="i18n.js?v=0.28.4"></script>
++<script src="app.js?v=0.28.4"></script>
+ </body>
+ </html>
