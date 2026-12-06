@@ -54,7 +54,11 @@ type PanelConfig struct {
 	SubExtra  string `json:"subExtra,omitempty"`  // comma-separated base addresses
 	SubListen string `json:"subListen,omitempty"` // ":2053"
 	SubCFOnly bool   `json:"subCFOnly,omitempty"` // that listener answers Cloudflare's addresses only
+	SubTheme  string `json:"subTheme,omitempty"`  // colour palette of the subscription page ("" = default)
 }
+
+// subThemes are the palettes the subscription page knows (subpage.html).
+var subThemes = map[string]bool{"violet": true, "emerald": true, "gold": true, "ocean": true, "rose": true}
 
 type Store struct {
 	mu      sync.Mutex

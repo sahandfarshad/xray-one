@@ -70,6 +70,7 @@ type subSni struct{ Name, IP, Link string }
 
 type subView struct {
 	Nonce                     string
+	Pal                       string // colour palette, "" = default
 	T                         map[string]string
 	Name                      string
 	State, StateKey           string
@@ -206,6 +207,9 @@ func (a *App) serveSubPage(w http.ResponseWriter, r *http.Request, m *ClientMeta
 	_, _ = crand.Read(nb)
 	v := subView{Nonce: base64.StdEncoding.EncodeToString(nb), T: T, Name: m.Email,
 		PickJS: template.JS(langPickJS), LangsJS: template.JS(i18nLangs), I18NJS: template.JS(i18nSub)}
+	if subThemes[a.store.Cfg.SubTheme] {
+		v.Pal = a.store.Cfg.SubTheme
+	}
 	used := m.Up + m.Down
 	v.Used, v.Up, v.Dn = humanBytes(used), humanBytes(m.Up), humanBytes(m.Down)
 	if m.LimitBytes > 0 {

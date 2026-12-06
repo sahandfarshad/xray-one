@@ -6,7 +6,8 @@
 <meta name="theme-color" content="#f6f5f2">
 <title>XRay One</title>
 <link rel="icon" type="image/svg+xml" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=0.16.0">
+<script src="theme.js?v=0.27.0"></script>
+<link rel="stylesheet" href="style.css?v=0.27.0">
 </head>
 <body>
 <div id="login" class="login hidden">
@@ -32,7 +33,7 @@
       <button data-view="settings" data-t="settings"></button>
     </nav>
     <div class="top-actions">
-      <button id="themeBtn" class="btn ghost small" title="Dark / Light">◐</button>
+      <span class="thwrap"><button id="themeBtn" class="btn ghost small" type="button" title="Theme" aria-haspopup="true">◐</button><div id="thPop" class="thpop hidden"></div></span>
       <span class="lang-slot"></span>
       <button id="logoutBtn" class="btn ghost small" data-t="logout"></button>
     </div>
@@ -45,15 +46,20 @@
     </div>
     <section id="view-overview" class="view">
       <div class="grid">
-        <div class="card stat"><div class="label" data-t="coreStatus"></div><div id="sStatus" class="big">—</div><div id="sService" class="muted"></div></div>
-        <div class="card stat"><div class="label" data-t="coreVersion"></div><div id="sVersion" class="big">—</div><div id="sPath" class="muted mono"></div></div>
-        <div class="card stat"><div class="label" data-t="clients"></div><div id="sClients" class="big">—</div><div id="sInbounds" class="muted"></div></div>
-        <div class="card stat"><div class="label" data-t="traffic"></div><div id="sTraffic" class="big">—</div><div id="sApi" class="muted"></div></div>
+        <div class="card stat"><div class="label" data-t="coreStatus"></div><div class="big"><span id="sDot" class="sdot"></span><span id="sStatus">—</span></div><div id="sService" class="muted"></div><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></span></div>
+        <div class="card stat"><div class="label" data-t="coreVersion"></div><div id="sVersion" class="big">—</div><div id="sPath" class="muted mono"></div><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 2l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg></span></div>
+        <div class="card stat"><div class="label" data-t="clients"></div><div id="sClients" class="big">—</div><div id="sInbounds" class="muted"></div><span class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg></span></div>
+        <div class="card stat"><div class="label" data-t="traffic"></div><div id="sTraffic" class="big">—</div><div id="sApi" class="muted"></div><canvas id="sSpark" class="spark"></canvas></div>
+      </div>
+
+      <div class="glance hidden" id="glance">
+        <div class="card" id="gTun"><div class="row-between"><h3 data-t="gTunTitle"></h3><button class="glink" type="button" data-go="tunnels" data-t="gOpen"></button></div><div id="gTunList"></div></div>
+        <div class="card gwarp" id="gWarp"><div class="row-between"><h3>WARP</h3><button class="glink" type="button" data-go="settings" data-t="gOpen"></button></div><div id="gWarpSt" class="big">—</div><div id="gWarpSub" class="muted small"></div></div>
       </div>
 
       <div class="card">
         <div class="row-between"><h3 data-t="liveTitle"></h3><span class="live-nums"><span class="dl">↓ <span data-t="dlLbl"></span> <b id="liveRx">—</b></span><span class="ul">↑ <span data-t="ulLbl"></span> <b id="liveTx">—</b></span></span></div>
-        <canvas id="liveChart" class="livechart"></canvas>
+        <div class="lchart"><canvas id="liveChart" class="livechart"></canvas><div id="liveTip" class="ltip hidden"></div></div>
       </div>
 
       <div class="card hidden" id="liveDet">
@@ -154,6 +160,7 @@
           <label><span data-t="subListen"></span><input name="subListen" dir="ltr" placeholder=":2053"></label>
           <label class="inrow"><input type="checkbox" id="subCFOnly"> <span data-t="subCFOnly"></span></label>
           <p class="muted small" data-t="subListenHint"></p>
+          <label><span data-t="subTheme"></span><select name="subTheme" id="subTheme"></select></label>
           <button class="btn primary" data-t="save"></button>
         </form>
         <p class="muted" data-t="sslHint"></p>
@@ -208,7 +215,7 @@
 <div id="modal" class="modal hidden"><div class="card modal-card" id="modalBody"></div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="langpick.js?v=0.14.0"></script>
-<script src="i18n.js?v=0.18.0"></script>
-<script src="app.js?v=0.18.0"></script>
+<script src="i18n.js?v=0.27.0"></script>
+<script src="app.js?v=0.27.0"></script>
 </body>
 </html>

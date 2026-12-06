@@ -1,4 +1,3 @@
-try { const th = localStorage.getItem("xo_theme"); if (th) document.documentElement.dataset.theme = th; } catch (e) {}
 "use strict";
 let lang = localStorage.getItem("xo_lang") || "en";
 if (!T[lang]) lang = "en";
@@ -60,7 +59,31 @@ $("#loginForm").addEventListener("submit", async (e) => {
   } catch (err) { $("#loginErr").textContent = err.message; }
 });
 $("#logoutBtn").onclick = guard(async () => { await api("POST", "api/logout"); showLogin(); });
-$("#themeBtn").onclick = () => { const d = document.documentElement, cur = d.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); d.dataset.theme = cur === "dark" ? "light" : "dark"; localStorage.setItem("xo_theme", d.dataset.theme); };
+// ---------- theme picker (palette, mode, own colour, high contrast; kept in this browser) ----------
+function renderThemePop() {
+  const c = xoTheme.get(), pop = $("#thPop");
+  pop.innerHTML = `<div class="lbl">${t("thPal")}</div>
+    <div class="thsw">${XO_PALS.map(([k, col]) => `<button type="button" data-pal="${k}" title="${esc(t("thP_" + k))}" class="${c.pal === k && !c.acc ? "on" : ""}" style="background:${col}"></button>`).join("")}</div>
+    <div class="lbl">${t("thMode")}</div>
+    <div class="thmode">${["auto", "light", "dark", "black"].map((m) => `<button type="button" data-mode="${m}" class="${c.mode === m ? "on" : ""}">${t("thM_" + m)}</button>`).join("")}</div>
+    <div class="throw"><span>${t("thAcc")}</span><span class="inrow"><input type="color" id="thAcc" value="${c.acc || xoTheme.v("--accent", "#2f6f5e")}">${c.acc ? `<button type="button" class="btn ghost small" id="thAccX">${t("thReset")}</button>` : ""}</span></div>
+    <div class="throw"><label><input type="checkbox" id="thHc"${c.hc ? " checked" : ""}> ${t("thHc")}</label></div>`;
+}
+$("#themeBtn").onclick = (e) => { e.stopPropagation(); const pop = $("#thPop"); if (pop.classList.toggle("hidden")) return; renderThemePop(); };
+$("#thPop").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.pal) xoTheme.set({ pal: b.dataset.pal, acc: "" });
+  else if (b.dataset.mode) xoTheme.set({ mode: b.dataset.mode });
+  else if (b.id === "thAccX") xoTheme.set({ acc: "" });
+  renderThemePop();
+});
+$("#thPop").addEventListener("input", (e) => { if (e.target.id === "thAcc") xoTheme.set({ acc: e.target.value }); });
+$("#thPop").addEventListener("change", (e) => { if (e.target.id === "thHc") xoTheme.set({ hc: e.target.checked }); if (e.target.id === "thAcc") renderThemePop(); });
+document.addEventListener("click", () => $("#thPop").classList.add("hidden"));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#thPop").classList.add("hidden"); });
+// charts are drawn with the theme's colours: draw them again when it changes
+xoTheme.onChange(() => { if (live.pts.length) { drawLive(); drawSpark(); } if (daily.last) drawDaily(daily.last); });
 const langPickers = [...document.querySelectorAll(".lang-slot")].map((slot) => XOLang.mount(slot, XO_LANGS, lang, (l) => { lang = l; localStorage.setItem("xo_lang", l); applyLang(); }, t("langT")));
 
 // ---------- navigation ----------
@@ -78,7 +101,7 @@ function goView(v) {
   if (state.view === "overview" && daily.loaded) p = loadDaily();
   return Promise.resolve(p).catch(() => {});
 }
-document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => { sessionStorage.removeItem("xoScroll"); goView(b.dataset.view); scrollTo(0, 0); }));
+document.querySelectorAll("#tabs button, [data-go]").forEach((b) => (b.onclick = () => { sessionStorage.removeItem("xoScroll"); goView(b.dataset.view || b.dataset.go); scrollTo(0, 0); }));
 window.addEventListener("hashchange", () => { if (location.hash.slice(1) !== state.view) goView(location.hash.slice(1)); });
 // and the scroll position, once the tab's content has loaded
 window.addEventListener("beforeunload", () => sessionStorage.setItem("xoScroll", JSON.stringify({ v: state.view, y: scrollY })));
@@ -165,7 +188,7 @@ function liveSync() {
     live.es = new EventSource("api/live");
     live.es.onmessage = (e) => {
       const d = JSON.parse(e.data); live.pts.push(d); if (live.pts.length > 90) live.pts.shift();
-      $("#liveRx").textContent = fmtRate(d.rx); $("#liveTx").textContent = fmtRate(d.tx); drawLive(); liveDetail(d);
+      $("#liveRx").textContent = fmtRate(d.rx); $("#liveTx").textContent = fmtRate(d.tx); drawLive(); drawSpark(); liveDetail(d);
     };
   } else if (!liveWanted() && live.es) { live.es.close(); live.es = null; }
 }
@@ -175,8 +198,10 @@ function liveDetail(d) {
   const box = $("#liveDet"); if (!d.in) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
   const ibName = (tag) => { const ib = (state.inbounds || []).find((x) => x.tag === tag || x.id === tag); return ib && ib.port ? `${tag} · ${ib.port}` : tag; };
-  const tbl = (rows, nm) => rows.length ? `<table class="livetbl"><tbody>${rows.sort((a, b) => b[1] + b[2] - a[1] - a[2]).slice(0, 20).map((r) =>
-    `<tr><td class="nm">${esc(nm(r[0]))}</td><td class="n dl">↓ ${fmtRate(r[1])}</td><td class="n ul">↑ ${fmtRate(r[2])}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">${t("liveIdle")}</p>`;
+  const tbl = (rows, nm) => { if (!rows.length) return `<p class="muted">${t("liveIdle")}</p>`;
+    rows = rows.sort((a, b) => b[1] + b[2] - a[1] - a[2]).slice(0, 20); const top = Math.max(1, rows[0][1] + rows[0][2]);
+    return `<table class="livetbl"><tbody>${rows.map((r) =>
+    `<tr><td class="nm">${esc(nm(r[0]))}<i class="bar" style="width:${Math.max(2, Math.round((r[1] + r[2]) / top * 100))}%"></i></td><td class="n dl">↓ ${fmtRate(r[1])}</td><td class="n ul">↑ ${fmtRate(r[2])}</td></tr>`).join("")}</tbody></table>`; };
   $("#liveIn").innerHTML = tbl(d.in, ibName); $("#liveCl").innerHTML = tbl(d.cl, (x) => x);
 }
 // y-axis scale in KB/MB/GB with round steps (1, 2, 2.5, 5 × 10^n), 4 lines
@@ -189,25 +214,74 @@ function niceScale(max) {
   const fmt = (i) => { if (!i) return "0"; const n = step * i; return (Number.isInteger(n) ? n : +n.toFixed(2)) + " " + u[0]; };
   return { top: step * 4 * u[1], ticks: [0, 1, 2, 3, 4].map((i) => ({ v: step * i * u[1], label: fmt(i) })) };
 }
-const C_DL = "#27ae60", C_UL = "#e5484d";
+const cDL = () => xoTheme.v("--dl", "#27ae60"), cUL = () => xoTheme.v("--ul", "#e5484d"), cMut = () => xoTheme.v("--muted", "#888");
+// "#rrggbb" or "rgb(..)" with an alpha, for gradients
+function alpha(col, a) {
+  const m = /^#([0-9a-f]{6})$/i.exec(col);
+  if (m) { const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+  return `color-mix(in srgb, ${col} ${Math.round(a * 100)}%, transparent)`;
+}
 function drawLive() {
-  const c = $("#liveChart"), r = devicePixelRatio, W = c.clientWidth, H = 130;
+  const c = $("#liveChart"), r = devicePixelRatio, W = c.clientWidth, H = c.clientHeight || 150;
+  if (!W) return;
   c.width = W * r; c.height = H * r; const x = c.getContext("2d"); x.scale(r, r); x.clearRect(0, 0, W, H);
   const padL = 58, padR = 58, padT = 8, padB = 8, w = W - padL - padR, h = H - padT - padB;
   const sc = niceScale(Math.max(0, ...live.pts.map((p) => Math.max(p.rx, p.tx))));
-  x.font = "11px sans-serif"; x.textBaseline = "middle";
+  x.font = "11px Vazirmatn, sans-serif"; x.textBaseline = "middle";
   for (const tk of sc.ticks) {
     const Y = padT + h - (tk.v / sc.top) * h;
-    x.strokeStyle = "rgba(128,128,128,.18)"; x.lineWidth = 1; x.beginPath(); x.moveTo(padL, Y); x.lineTo(padL + w, Y); x.stroke();
-    x.fillStyle = "#888"; x.textAlign = "right"; x.fillText(tk.label + "/s", padL - 6, Y); x.textAlign = "left"; x.fillText(tk.label + "/s", padL + w + 6, Y);
+    x.strokeStyle = "rgba(128,128,128,.16)"; x.lineWidth = 1; x.setLineDash(tk.v ? [3, 4] : []); x.beginPath(); x.moveTo(padL, Y); x.lineTo(padL + w, Y); x.stroke();
+    x.fillStyle = cMut(); x.textAlign = "right"; x.fillText(tk.label + "/s", padL - 6, Y); x.textAlign = "left"; x.fillText(tk.label + "/s", padL + w + 6, Y);
   }
-  const step = w / 89;
+  x.setLineDash([]);
+  const step = w / 89, X = (i) => padL + w - (live.pts.length - 1 - i) * step, Y = (v) => padT + h - (v / sc.top) * h;
+  live.geo = { padL, w, step, n: live.pts.length };
+  const path = (k) => { x.beginPath(); live.pts.forEach((p, i) => {
+    if (!i) return x.moveTo(X(i), Y(p[k]));
+    const px = X(i - 1), py = Y(live.pts[i - 1][k]), cx = (px + X(i)) / 2; x.bezierCurveTo(cx, py, cx, Y(p[k]), X(i), Y(p[k])); }); };
   const line = (k, col) => {
-    x.beginPath(); live.pts.forEach((p, i) => { const X = padL + w - (live.pts.length - 1 - i) * step, Y = padT + h - (p[k] / sc.top) * h; i ? x.lineTo(X, Y) : x.moveTo(X, Y); });
-    x.strokeStyle = col; x.lineWidth = 2; x.lineJoin = "round"; x.stroke();
+    if (!live.pts.length) return;
+    path(k); x.lineTo(X(live.pts.length - 1), padT + h); x.lineTo(X(0), padT + h); x.closePath();
+    const g = x.createLinearGradient(0, padT, 0, padT + h); g.addColorStop(0, alpha(col, .28)); g.addColorStop(1, alpha(col, 0));
+    x.fillStyle = g; x.fill();
+    path(k); x.strokeStyle = col; x.lineWidth = 2; x.lineJoin = "round"; x.shadowColor = alpha(col, .45); x.shadowBlur = 8; x.stroke(); x.shadowBlur = 0;
+    const last = live.pts[live.pts.length - 1]; x.beginPath(); x.arc(X(live.pts.length - 1), Y(last[k]), 3, 0, 7); x.fillStyle = col; x.fill();
   };
-  line("rx", C_DL); line("tx", C_UL);
+  line("rx", cDL()); line("tx", cUL());
+  if (live.hover != null && live.pts[live.hover]) {
+    const hx = X(live.hover); x.strokeStyle = alpha(cMut().startsWith("#") ? cMut() : "#888888", .5); x.lineWidth = 1; x.beginPath(); x.moveTo(hx, padT); x.lineTo(hx, padT + h); x.stroke();
+    for (const [k, col] of [["rx", cDL()], ["tx", cUL()]]) { x.beginPath(); x.arc(hx, Y(live.pts[live.hover][k]), 4, 0, 7); x.fillStyle = col; x.fill(); }
+  }
 }
+// hover on the live chart: a line and the two speeds at that second
+(() => {
+  const c = $("#liveChart"), tip = $("#liveTip");
+  const off = () => { live.hover = null; tip.classList.add("hidden"); if (live.pts.length) drawLive(); };
+  c.addEventListener("mousemove", (e) => {
+    const g = live.geo; if (!g || !g.n) return off();
+    const rc = c.getBoundingClientRect(), mx = e.clientX - rc.left;
+    const i = Math.round(g.n - 1 - (g.padL + g.w - mx) / g.step);
+    if (i < 0 || i >= g.n || mx < g.padL || mx > g.padL + g.w) return off();
+    live.hover = i; drawLive();
+    const p = live.pts[i], ago = g.n - 1 - i;
+    tip.innerHTML = `<span class="dl">↓ ${fmtRate(p.rx)}</span> · <span class="ul">↑ ${fmtRate(p.tx)}</span>${ago ? ` <span class="muted">−${ago}s</span>` : ""}`;
+    tip.classList.remove("hidden");
+    const tx = Math.min(Math.max(mx - tip.offsetWidth / 2, 0), rc.width - tip.offsetWidth); tip.style.left = tx + "px";
+  });
+  c.addEventListener("mouseleave", off);
+})();
+// small total-speed line in the traffic card
+function drawSpark() {
+  const c = $("#sSpark"); if (!c || !c.clientWidth) return;
+  const r = devicePixelRatio, W = c.clientWidth, H = c.clientHeight; c.width = W * r; c.height = H * r;
+  const x = c.getContext("2d"); x.scale(r, r);
+  const pts = live.pts.slice(-40).map((p) => p.rx + p.tx); if (pts.length < 2) return;
+  const mx = Math.max(1, ...pts), X = (i) => (i / (pts.length - 1)) * W, Y = (v) => H - 2 - (v / mx) * (H - 4);
+  x.beginPath(); pts.forEach((v, i) => (i ? x.lineTo(X(i), Y(v)) : x.moveTo(X(i), Y(v))));
+  const col = xoTheme.v("--accent", "#2f6f5e"); x.strokeStyle = col; x.lineWidth = 1.6; x.lineJoin = "round"; x.stroke();
+  x.lineTo(W, H); x.lineTo(0, H); x.closePath(); const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, alpha(col, .25)); g.addColorStop(1, alpha(col, 0)); x.fillStyle = g; x.fill();
+}
+addEventListener("resize", () => { if (live.pts.length) { drawLive(); drawSpark(); } });
 const daily = { month: "", mode: localStorage.getItem("xoDailyMode") || "month" };
 async function loadDaily(shift) {
   if (shift && daily.month) { const [y, m] = daily.month.split("-").map(Number); const d = new Date(y, m - 1 + shift, 1); daily.month = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
@@ -216,18 +290,26 @@ async function loadDaily(shift) {
   $("#dNav").classList.toggle("hidden", wk);
   const r = await api("GET", "api/traffic/daily" + (wk ? "?days=7" : daily.month ? "?month=" + daily.month : ""));
   if (!wk) { daily.month = r.month; $("#dMonth").textContent = r.month; }
-  $("#dSum").innerHTML = `<span style="color:${C_DL}">↓ ${t("dlLbl")} ${fmtBytes(r.rx)}</span> · <span style="color:${C_UL}">↑ ${t("ulLbl")} ${fmtBytes(r.tx)}</span> · ${t("traffic")} ${fmtBytes(r.rx + r.tx)}` + (r.since ? ` · ${t("dSince")} ${r.since}` : "");
+  daily.last = r; drawDaily(r);
+}
+// one column a day: download at the bottom, upload on top
+function drawDaily(r) {
+  const DL = cDL(), UL = cUL();
+  $("#dSum").innerHTML = `<span style="color:${DL}">↓ ${t("dlLbl")} ${fmtBytes(r.rx)}</span> · <span style="color:${UL}">↑ ${t("ulLbl")} ${fmtBytes(r.tx)}</span> · ${t("traffic")} ${fmtBytes(r.rx + r.tx)}` + (r.since ? ` · ${t("dSince")} ${r.since}` : "");
   const W = 760, H = 230, padL = 62, padR = 8, padT = 10, padB = 24, w = W - padL - padR, h = H - padT - padB;
-  const sc = niceScale(Math.max(0, ...r.days.map((d) => Math.max(d.rx, d.tx)))), n = r.days.length, slot = w / n;
-  const bw = Math.min(slot * 0.36, 26);
-  let g = sc.ticks.map((tk) => { const Y = padT + h - (tk.v / sc.top) * h;
-    return `<line x1="${padL}" x2="${W - padR}" y1="${Y}" y2="${Y}" stroke="rgba(128,128,128,.2)"/><text x="${padL - 6}" y="${Y + 4}" text-anchor="end" class="ax">${tk.label}</text>`; }).join("");
+  const sc = niceScale(Math.max(0, ...r.days.map((d) => d.rx + d.tx))), n = r.days.length, slot = w / n;
+  const bw = Math.min(slot * 0.62, 34);
+  let g = `<defs><linearGradient id="gDl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${DL}"/><stop offset="1" stop-color="${DL}" stop-opacity=".55"/></linearGradient>
+    <linearGradient id="gUl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${UL}"/><stop offset="1" stop-color="${UL}" stop-opacity=".7"/></linearGradient></defs>`;
+  g += sc.ticks.map((tk) => { const Y = padT + h - (tk.v / sc.top) * h;
+    return `<line x1="${padL}" x2="${W - padR}" y1="${Y}" y2="${Y}" stroke="rgba(128,128,128,.18)"${tk.v ? ' stroke-dasharray="3 4"' : ""}/><text x="${padL - 6}" y="${Y + 4}" text-anchor="end" class="ax">${tk.label}</text>`; }).join("");
   g += r.days.map((d, i) => {
     const cx = padL + slot * i + slot / 2, hr = (d.rx / sc.top) * h, ht = (d.tx / sc.top) * h, today = d.date === r.today;
+    const yb = padT + h - hr, yt = yb - ht, rad = Math.min(4, bw / 3);
     return `<g><title>${d.date}\n↓ ${t("dlLbl")} ${fmtBytes(d.rx)}\n↑ ${t("ulLbl")} ${fmtBytes(d.tx)}</title>
       <rect x="${cx - slot / 2}" y="${padT}" width="${slot}" height="${h}" fill="${today ? "rgba(128,128,128,.10)" : "transparent"}"/>
-      <rect x="${cx - bw}" y="${padT + h - hr}" width="${bw}" height="${hr}" rx="1.5" fill="${C_DL}"/>
-      <rect x="${cx}" y="${padT + h - ht}" width="${bw}" height="${ht}" rx="1.5" fill="${C_UL}"/>
+      ${hr > 0 ? `<rect class="b" x="${cx - bw / 2}" y="${yb}" width="${bw}" height="${hr}" rx="${ht > 0.5 ? 0 : rad}" fill="url(#gDl)"/>` : ""}
+      ${ht > 0 ? `<path class="b" d="M${cx - bw / 2},${yb}v${-Math.max(0, ht - rad)}q0,${-rad} ${rad},${-rad}h${bw - 2 * rad}q${rad},0 ${rad},${rad}v${Math.max(0, ht - rad)}z" fill="url(#gUl)"/>` : ""}
       <text x="${cx}" y="${H - 7}" text-anchor="middle" class="ax${today ? " today" : ""}">${d.day}</text></g>`;
   }).join("");
   $("#dailyChart").innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
@@ -286,6 +368,7 @@ function renderOverview() {
   const active = c.active === "active";
   $("#sStatus").textContent = !c.installed ? t("notInstalled") : active ? t("running") : t("stopped");
   $("#sStatus").style.color = c.installed && active ? "var(--ok)" : "var(--warn)";
+  $("#sDot").classList.toggle("bad", !(c.installed && active));
   $("#sService").textContent = c.installed ? "systemd: " + (c.active || "?") : "";
   $("#sVersion").textContent = c.version || "—";
   $("#panelVer").textContent = state.status.version ? "v" + state.status.version : "";
@@ -300,9 +383,10 @@ function renderOverview() {
     n++;
     if (cl.meta && !seen.has(cl.email)) { seen.add(cl.email); up += cl.meta.up; down += cl.meta.down; }
   }));
-  $("#sClients").textContent = n;
+  countTo($("#sClients"), String(n));
   $("#sInbounds").textContent = users.length + " " + t("inbounds");
-  $("#sTraffic").textContent = fmtBytes(up + down);
+  countTo($("#sTraffic"), fmtBytes(up + down));
+  renderGlance();
   $("#sApi").textContent = c.apiAddr ? t("apiOn") + " · " + c.apiAddr : t("apiOff");
   $("#coreHint").textContent = c.installed ? t("hintOk") : t("hintMissing");
   const ver = $("#verInput").value.trim();
@@ -312,6 +396,44 @@ function renderOverview() {
   $("#apiBtn").classList.toggle("hidden", !c.installed || !c.configOk || !!c.apiAddr);
 }
 $("#verInput").oninput = renderOverview;
+// a number in a card rolls to its new value instead of jumping ("2.81 GB" → "2.89 GB")
+function countTo(el, text) {
+  const num = (s) => { const m = /^([\d.]+)(.*)$/.exec(s || ""); return m ? [parseFloat(m[1]), m[2], (m[1].split(".")[1] || "").length] : null; };
+  const a = num(el.textContent), b = num(text);
+  cancelAnimationFrame(el._raf);
+  if (!a || !b || a[1] !== b[1] || a[0] === b[0] || matchMedia("(prefers-reduced-motion: reduce)").matches) { el.textContent = text; return; }
+  const t0 = performance.now(), dur = 700;
+  const step = (now) => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = k < 1 ? (a[0] + (b[0] - a[0]) * e).toFixed(b[2]) + b[1] : text; if (k < 1) el._raf = requestAnimationFrame(step); };
+  el._raf = requestAnimationFrame(step);
+}
+// overview: middle servers and WARP at a glance (only when there is something to show)
+const glance = { at: 0, tun: null, warp: null };
+async function loadGlance() {
+  if (Date.now() - glance.at < 14000) return; glance.at = Date.now();
+  const [tn, wp] = await Promise.allSettled([api("GET", "api/tunnels"), api("GET", "api/warp")]);
+  if (tn.status === "fulfilled") glance.tun = tn.value;
+  if (wp.status === "fulfilled") glance.warp = wp.value;
+  renderGlance(true);
+}
+function renderGlance(fresh) {
+  if (!fresh && state.view === "overview") loadGlance().catch(() => {});
+  const srv = (glance.tun && glance.tun.servers) || [], w = glance.warp;
+  const hasW = !!(w && (w.on || w.addr));
+  $("#glance").classList.toggle("hidden", !srv.length && !hasW);
+  $("#gTun").classList.toggle("hidden", !srv.length);
+  $("#gWarp").classList.toggle("hidden", !hasW);
+  const now = Date.now() / 1000;
+  $("#gTunList").innerHTML = srv.slice(0, 6).map((s) => `<div class="gsrv"><span class="dot${s.online ? "" : " bad"}"></span><b>${esc(s.name)}</b>
+    <span class="muted small mono">${esc((s.method || "").toUpperCase())}</span>
+    <span dir="auto" class="pill ${s.online ? "" : "warn"}">${s.online ? t("tnOnline") : t("tnOffline")}${s.lastSeen ? " · " + ago(Math.max(0, Math.round(now - s.lastSeen))) : ""}</span></div>`).join("")
+    + (srv.length > 6 ? `<div class="muted small">+${srv.length - 6}</div>` : "");
+  if (hasW) {
+    const ok = !!(w.on && w.addr);
+    $("#gWarpSt").innerHTML = `<span class="sdot${ok ? "" : " bad"}"></span>${ok ? t("gWarpOn") : w.on ? t("warpWait") : t("gWarpOff")}`;
+    $("#gWarpSub").textContent = ok ? (w.inbounds || []).length + " " + t("inbounds") + ((w.domains || "").trim() ? " · " + t("gWarpDom").replace("{n}", w.domains.split(/[\s,]+/).filter(Boolean).length) : "") : "";
+  }
+}
 
 function clientStatus(cl) {
   const m = cl.meta || {};
@@ -1030,6 +1152,8 @@ async function loadSettings() {
   f.publicHost.value = s.publicHost || ""; f.subBase.value = s.subBase || "";
   f.subExtra.value = (s.subExtra || "").split(",").filter(Boolean).join("\n"); f.subListen.value = s.subListen || "";
   $("#subCFOnly").checked = s.subCFOnly === "true";
+  $("#subTheme").innerHTML = XO_PALS.map(([k]) => `<option value="${k === "classic" ? "" : k}">${esc(t("thP_" + k))}</option>`).join("");
+  $("#subTheme").value = s.subTheme || "";
   const auto = (s.subAuto || "").split(",").filter(Boolean);
   $("#subAutoBox").textContent = auto.length ? t("subAuto") + " " + auto.join(" · ") : "";
   $("#liveOpt").checked = s.liveDetail !== "false";

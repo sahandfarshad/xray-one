@@ -14,6 +14,14 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.27.0
+
+- Panel themes: the ◐ button opens a picker with 6 colours (Classic, Violet, Emerald, Gold, Ocean, Rose), Auto/Light/Dark/Black (OLED) mode, your own accent colour and high contrast. Saved in this browser only.
+- Charts follow the theme: live chart with gradient fill and a hover readout, daily chart with download and upload stacked in one column, small speed line in the traffic card.
+- Overview: core status dot, card icons, numbers that roll to new values, middle-server and WARP glance cards, share bars in the live tables.
+- Vazirmatn font is now built in (web/fonts, OFL), no CDN.
+- Settings: optional colour for the subscription page (default unchanged).
+
 ## v0.26.0
 - Client validity can start at the first connection ("Count from first connection" in the client window): the days begin when the client first moves traffic.
 - "Reset traffic every month": the client's traffic goes back to zero one month after it was turned on (or after the first connection) and every month after; a client paused only for running out of traffic comes back on by itself.

@@ -13,7 +13,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version = "0.26.0"
+var version = "0.27.0"
 
 func main() {
 	dir := os.Getenv("XRAY_ONE_DIR")

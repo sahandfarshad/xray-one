@@ -158,7 +158,11 @@ func (a *App) Routes() http.Handler {
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// the files are built into the binary with no date: never let a
 		// browser keep an old app.js after an update
-		w.Header().Set("Cache-Control", "no-cache")
+		if strings.HasPrefix(r.URL.Path, "/fonts/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // font files never change in place
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		files.ServeHTTP(w, r)
 	}))
 	mux.HandleFunc("POST /api/login", a.handleLogin)
@@ -302,7 +306,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	cfg := a.store.Cfg
 	writeJSONResp(w, 200, map[string]any{
 		"core": DetectCore(), "version": version, "job": a.job.Snapshot(),
-		"settings": map[string]string{"publicHost": cfg.PublicHost, "subBase": cfg.SubBase, "subExtra": cfg.SubExtra, "subListen": cfg.SubListen, "subCFOnly": strconv.FormatBool(cfg.SubCFOnly), "subMirrors": strings.Join(a.subMirrors(), ","), "subAuto": strings.Join(a.subAuto(), ","), "liveDetail": strconv.FormatBool(!cfg.LiveOff), "domain": cfg.Domain, "listen": cfg.Listen, "panelURL": a.PanelURL()},
+		"settings": map[string]string{"publicHost": cfg.PublicHost, "subBase": cfg.SubBase, "subExtra": cfg.SubExtra, "subListen": cfg.SubListen, "subCFOnly": strconv.FormatBool(cfg.SubCFOnly), "subTheme": cfg.SubTheme, "subMirrors": strings.Join(a.subMirrors(), ","), "subAuto": strings.Join(a.subAuto(), ","), "liveDetail": strconv.FormatBool(!cfg.LiveOff), "domain": cfg.Domain, "listen": cfg.Listen, "panelURL": a.PanelURL()},
 	})
 }
 
@@ -665,6 +669,7 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		PublicHost, SubBase string
 		SubExtra, SubListen *string
 		SubCFOnly           *bool
+		SubTheme            *string
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if body.SubExtra != nil {
@@ -706,6 +711,14 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if body.SubCFOnly != nil {
 		restart = restart || *body.SubCFOnly != a.store.Cfg.SubCFOnly
 		a.store.Cfg.SubCFOnly = *body.SubCFOnly
+	}
+	if body.SubTheme != nil {
+		th := strings.TrimSpace(*body.SubTheme)
+		if th != "" && !subThemes[th] {
+			fail(w, 400, fmt.Errorf("unknown theme %q", th))
+			return
+		}
+		a.store.Cfg.SubTheme = th
 	}
 	if restart {
 		defer a.subListenApply()
