@@ -545,5 +545,6 @@
  "panel.ibTab_security": "Güvenlik",
  "panel.ibTab_adv": "Gelişmiş",
  "panel.sysFolder": "Sistem",
- "panel.sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın."
+ "panel.sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın.",
+ "panel.thP_x1": "X1"
 }

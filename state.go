@@ -58,7 +58,7 @@ type PanelConfig struct {
 }
 
 // subThemes are the palettes the subscription page knows (subpage.html).
-var subThemes = map[string]bool{"violet": true, "emerald": true, "gold": true, "ocean": true, "rose": true}
+var subThemes = map[string]bool{"x1": true, "violet": true, "emerald": true, "gold": true, "ocean": true, "rose": true}
 
 type Store struct {
 	mu      sync.Mutex

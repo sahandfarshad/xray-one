@@ -2,7 +2,7 @@
 // Loaded in <head> so the first paint already has the right colours. Kept in this browser only.
 "use strict";
 var XO_PALS = [
-  ["classic", "#2f6f5e"], ["violet", "#8b5cf6"], ["emerald", "#10b981"],
+  ["classic", "#2f6f5e"], ["x1", "#d6b278"], ["violet", "#8b5cf6"], ["emerald", "#10b981"],
   ["gold", "#d4a03a"], ["ocean", "#38bdf8"], ["rose", "#f43f5e"]
 ];
 var xoTheme = (function () {

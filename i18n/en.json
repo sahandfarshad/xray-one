@@ -545,5 +545,6 @@
  "panel.ibTab_security": "Security",
  "panel.ibTab_adv": "Advanced",
  "panel.sysFolder": "System",
- "panel.sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients."
+ "panel.sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients.",
+ "panel.thP_x1": "X1"
 }

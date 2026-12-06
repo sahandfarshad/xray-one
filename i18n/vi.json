@@ -545,5 +545,6 @@
  "panel.ibTab_security": "Bảo mật",
  "panel.ibTab_adv": "Nâng cao",
  "panel.sysFolder": "Hệ thống",
- "panel.sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng."
+ "panel.sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng.",
+ "panel.thP_x1": "X1"
 }

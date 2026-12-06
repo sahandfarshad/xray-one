@@ -545,5 +545,6 @@
  "panel.ibTab_security": "安全",
  "panel.ibTab_adv": "高级",
  "panel.sysFolder": "系统",
- "panel.sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。"
+ "panel.sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。",
+ "panel.thP_x1": "X1"
 }

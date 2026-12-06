@@ -1,0 +1,424 @@
+diff --git a/README.md b/README.md
+index 60bcf53..8f7d178 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,11 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.28.1
++
++- New colour "X1" (the X1 app's look: near-black with soft gold, pill buttons, gold gradient buttons; a cream light version too). Pick it from ◐; also offered for the subscription page.
++- The small chart under "Total traffic" is gone (it covered the text); the big live-speed chart stays.
++
+ ## v0.28.0
+ 
+ - Adding, editing or removing an inbound no longer restarts Xray when nothing else in the config changes: the panel applies it live through the Xray API (api rmi / api adi). Other inbounds keep their connections. Anything else (routing, outbounds, API) still restarts as before, and a failed live change falls back to a restart.
+diff --git a/i18n/am.json b/i18n/am.json
+index 3d75965..69bc4f5 100644
+--- a/i18n/am.json
++++ b/i18n/am.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "ደህንነት",
+  "panel.ibTab_adv": "የላቀ",
+  "panel.sysFolder": "ሲስተም",
+- "panel.sysFolderQ": "ፓነሉ ራሱ የሚያስፈልጉት ኢንባውንዶች (Xray API፣ ቱነሎች፣ WARP ፍተሻ)። ፓነሉ ይፈጥራቸዋል ይጠብቃቸዋል፤ ለደንበኞች አይጠቀሙባቸው።"
++ "panel.sysFolderQ": "ፓነሉ ራሱ የሚያስፈልጉት ኢንባውንዶች (Xray API፣ ቱነሎች፣ WARP ፍተሻ)። ፓነሉ ይፈጥራቸዋል ይጠብቃቸዋል፤ ለደንበኞች አይጠቀሙባቸው።",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/ar.json b/i18n/ar.json
+index ac52aa9..9226787 100644
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "الأمان",
+  "panel.ibTab_adv": "متقدم",
+  "panel.sysFolder": "النظام",
+- "panel.sysFolderQ": "إدخالات يحتاجها اللوحة نفسها (واجهة Xray، الأنفاق، فحص WARP). تنشئها اللوحة وتحافظ عليها؛ لا تستخدمها للعملاء."
++ "panel.sysFolderQ": "إدخالات يحتاجها اللوحة نفسها (واجهة Xray، الأنفاق، فحص WARP). تنشئها اللوحة وتحافظ عليها؛ لا تستخدمها للعملاء.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/be.json b/i18n/be.json
+index a8b6071..1585ceb 100644
+--- a/i18n/be.json
++++ b/i18n/be.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "Бяспека",
+  "panel.ibTab_adv": "Дадаткова",
+  "panel.sysFolder": "Сістэма",
+- "panel.sysFolderQ": "Уваходы, патрэбныя самой панэлі (API Xray, тунэлі, праверка WARP). Панэль стварае і падтрымлівае іх сама; не выкарыстоўвайце іх для кліентаў."
++ "panel.sysFolderQ": "Уваходы, патрэбныя самой панэлі (API Xray, тунэлі, праверка WARP). Панэль стварае і падтрымлівае іх сама; не выкарыстоўвайце іх для кліентаў.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/en.json b/i18n/en.json
+index 9df42f0..0c10a20 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "Security",
+  "panel.ibTab_adv": "Advanced",
+  "panel.sysFolder": "System",
+- "panel.sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients."
++ "panel.sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/es.json b/i18n/es.json
+index af06243..7dd556e 100644
+--- a/i18n/es.json
++++ b/i18n/es.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "Seguridad",
+  "panel.ibTab_adv": "Avanzado",
+  "panel.sysFolder": "Sistema",
+- "panel.sysFolderQ": "Entradas que necesita el propio panel (API de Xray, túneles, comprobación de WARP). El panel las crea y mantiene; no las uses para clientes."
++ "panel.sysFolderQ": "Entradas que necesita el propio panel (API de Xray, túneles, comprobación de WARP). El panel las crea y mantiene; no las uses para clientes.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/fa.json b/i18n/fa.json
+index c3e3ec3..92ea35e 100644
+--- a/i18n/fa.json
++++ b/i18n/fa.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "امنیت",
+  "panel.ibTab_adv": "پیشرفته",
+  "panel.sysFolder": "سیستم",
+- "panel.sysFolderQ": "اینباندهایی که خود پنل لازم دارد (API ایکس‌ری، تانل‌ها، بررسی WARP). پنل خودش آن‌ها را می‌سازد و نگه می‌دارد؛ برای کاربرها استفاده نشوند."
++ "panel.sysFolderQ": "اینباندهایی که خود پنل لازم دارد (API ایکس‌ری، تانل‌ها، بررسی WARP). پنل خودش آن‌ها را می‌سازد و نگه می‌دارد؛ برای کاربرها استفاده نشوند.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/ko.json b/i18n/ko.json
+index f3a1b9c..beb4a59 100644
+--- a/i18n/ko.json
++++ b/i18n/ko.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "보안",
+  "panel.ibTab_adv": "고급",
+  "panel.sysFolder": "시스템",
+- "panel.sysFolderQ": "패널 자체에 필요한 인바운드(Xray API, 터널, WARP 확인). 패널이 직접 만들고 관리하므로 클라이언트용으로 쓰지 마세요."
++ "panel.sysFolderQ": "패널 자체에 필요한 인바운드(Xray API, 터널, WARP 확인). 패널이 직접 만들고 관리하므로 클라이언트용으로 쓰지 마세요.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/my.json b/i18n/my.json
+index 4178f61..115fe3a 100644
+--- a/i18n/my.json
++++ b/i18n/my.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "လုံခြုံရေး",
+  "panel.ibTab_adv": "အဆင့်မြင့်",
+  "panel.sysFolder": "စနစ်",
+- "panel.sysFolderQ": "Panel ကိုယ်တိုင်လိုအပ်သော inbound များ (Xray API၊ tunnel၊ WARP စစ်ဆေးမှု)။ Panel က ဖန်တီးထိန်းသိမ်းသည်; client များအတွက် မသုံးပါနှင့်။"
++ "panel.sysFolderQ": "Panel ကိုယ်တိုင်လိုအပ်သော inbound များ (Xray API၊ tunnel၊ WARP စစ်ဆေးမှု)။ Panel က ဖန်တီးထိန်းသိမ်းသည်; client များအတွက် မသုံးပါနှင့်။",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/ru.json b/i18n/ru.json
+index 3a375b6..3af5b1d 100644
+--- a/i18n/ru.json
++++ b/i18n/ru.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "Безопасность",
+  "panel.ibTab_adv": "Дополнительно",
+  "panel.sysFolder": "Система",
+- "panel.sysFolderQ": "Подключения, нужные самой панели (API Xray, туннели, проверка WARP). Панель создаёт и поддерживает их сама; не используйте их для клиентов."
++ "panel.sysFolderQ": "Подключения, нужные самой панели (API Xray, туннели, проверка WARP). Панель создаёт и поддерживает их сама; не используйте их для клиентов.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/ti.json b/i18n/ti.json
+index aae11bc..07fb883 100644
+--- a/i18n/ti.json
++++ b/i18n/ti.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "ውሕስና",
+  "panel.ibTab_adv": "ዝማዕበለ",
+  "panel.sysFolder": "ስርዓት",
+- "panel.sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።"
++ "panel.sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/tk.json b/i18n/tk.json
+index 55ee221..863426d 100644
+--- a/i18n/tk.json
++++ b/i18n/tk.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "Howpsuzlyk",
+  "panel.ibTab_adv": "Giňişleýin",
+  "panel.sysFolder": "Ulgam",
+- "panel.sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň."
++ "panel.sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/tr.json b/i18n/tr.json
+index 3878d46..2553ad5 100644
+--- a/i18n/tr.json
++++ b/i18n/tr.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "Güvenlik",
+  "panel.ibTab_adv": "Gelişmiş",
+  "panel.sysFolder": "Sistem",
+- "panel.sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın."
++ "panel.sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/ur.json b/i18n/ur.json
+index 1ef8933..f0c9e8b 100644
+--- a/i18n/ur.json
++++ b/i18n/ur.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "سیکیورٹی",
+  "panel.ibTab_adv": "ایڈوانسڈ",
+  "panel.sysFolder": "سسٹم",
+- "panel.sysFolderQ": "وہ اِن باؤنڈز جو پینل کو خود چاہییں (Xray API، ٹنل، WARP چیک)۔ پینل خود بناتا اور سنبھالتا ہے؛ کلائنٹس کے لیے استعمال نہ کریں۔"
++ "panel.sysFolderQ": "وہ اِن باؤنڈز جو پینل کو خود چاہییں (Xray API، ٹنل، WARP چیک)۔ پینل خود بناتا اور سنبھالتا ہے؛ کلائنٹس کے لیے استعمال نہ کریں۔",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/vi.json b/i18n/vi.json
+index 6933c1c..7db22a7 100644
+--- a/i18n/vi.json
++++ b/i18n/vi.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "Bảo mật",
+  "panel.ibTab_adv": "Nâng cao",
+  "panel.sysFolder": "Hệ thống",
+- "panel.sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng."
++ "panel.sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng.",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/i18n/zh.json b/i18n/zh.json
+index d18f701..799fd09 100644
+--- a/i18n/zh.json
++++ b/i18n/zh.json
+@@ -545,5 +545,6 @@
+  "panel.ibTab_security": "安全",
+  "panel.ibTab_adv": "高级",
+  "panel.sysFolder": "系统",
+- "panel.sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。"
++ "panel.sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。",
++ "panel.thP_x1": "X1"
+ }
+diff --git a/main.go b/main.go
+index 5703592..25cbbad 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.28.0"
++var version = "0.28.1"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/state.go b/state.go
+index 8ec0735..a0f9327 100644
+--- a/state.go
++++ b/state.go
+@@ -58,7 +58,7 @@ type PanelConfig struct {
+ }
+ 
+ // subThemes are the palettes the subscription page knows (subpage.html).
+-var subThemes = map[string]bool{"violet": true, "emerald": true, "gold": true, "ocean": true, "rose": true}
++var subThemes = map[string]bool{"x1": true, "violet": true, "emerald": true, "gold": true, "ocean": true, "rose": true}
+ 
+ type Store struct {
+ 	mu      sync.Mutex
+diff --git a/subpage.html b/subpage.html
+index 57e02f2..b790033 100644
+--- a/subpage.html
++++ b/subpage.html
+@@ -21,6 +21,9 @@
+ :root[data-pal=gold]:not([data-theme=dark]){--bg:#fbf7ee;--card:#fffdf8;--ink:#2a2218;--mut:#8a7d66;--line:#efe6d3;--soft:#f6efe0;--acc:#b7800f;--acc2:#f8ecd2}
+ @media (prefers-color-scheme:dark){:root[data-pal=gold]:not([data-theme=light]){--bg:#13100a;--card:#1c1810;--ink:#f3ecdc;--mut:#a49678;--line:#332b1b;--soft:#241f14;--acc:#e0aa3e;--acc2:#3a2e15}}
+ :root[data-pal=gold][data-theme=dark]{--bg:#13100a;--card:#1c1810;--ink:#f3ecdc;--mut:#a49678;--line:#332b1b;--soft:#241f14;--acc:#e0aa3e;--acc2:#3a2e15}
++:root[data-pal=x1]:not([data-theme=dark]){--bg:#f7f3ea;--card:#fffdf8;--ink:#1e1b16;--mut:#857b6a;--line:#e9e0cd;--soft:#f3ecdf;--acc:#a37a38;--acc2:#f3e8d2}
++@media (prefers-color-scheme:dark){:root[data-pal=x1]:not([data-theme=light]){--bg:#0b0b0c;--card:#151516;--ink:#ededee;--mut:#8e8e94;--line:#2a2a2d;--soft:#1d1b17;--acc:#d6b278;--acc2:#2a2418}}
++:root[data-pal=x1][data-theme=dark]{--bg:#0b0b0c;--card:#151516;--ink:#ededee;--mut:#8e8e94;--line:#2a2a2d;--soft:#1d1b17;--acc:#d6b278;--acc2:#2a2418}
+ :root[data-pal=ocean]:not([data-theme=dark]){--bg:#f2f7fc;--card:#fff;--ink:#102033;--mut:#6b7d93;--line:#dfe8f2;--soft:#eaf1f8;--acc:#0284c7;--acc2:#dcefff}
+ @media (prefers-color-scheme:dark){:root[data-pal=ocean]:not([data-theme=light]){--bg:#06101d;--card:#0c192c;--ink:#e4eefb;--mut:#8199b8;--line:#1a2c47;--soft:#11223a;--acc:#38bdf8;--acc2:#0f2e4a}}
+ :root[data-pal=ocean][data-theme=dark]{--bg:#06101d;--card:#0c192c;--ink:#e4eefb;--mut:#8199b8;--line:#1a2c47;--soft:#11223a;--acc:#38bdf8;--acc2:#0f2e4a}
+diff --git a/web/i18n.js b/web/i18n.js
+index fc6d600..3874733 100644
+--- a/web/i18n.js
++++ b/web/i18n.js
+@@ -415,6 +415,7 @@ const T = {
+ "thP_ocean": "ውቅያኖስ",
+ "thP_rose": "ሮዝ",
+ "thP_violet": "ወይን ጠጅ",
++"thP_x1": "X1",
+ "thPal": "ቀለም",
+ "thReset": "ዳግም አስጀምር",
+ "themeT": "ገጽታ",
+@@ -920,6 +921,7 @@ const T = {
+ "thP_ocean": "محيطي",
+ "thP_rose": "وردي",
+ "thP_violet": "بنفسجي",
++"thP_x1": "X1",
+ "thPal": "اللون",
+ "thReset": "استعادة",
+ "themeT": "السمة",
+@@ -1425,6 +1427,7 @@ const T = {
+ "thP_ocean": "Акіян",
+ "thP_rose": "Ружовая",
+ "thP_violet": "Фіялетавая",
++"thP_x1": "X1",
+ "thPal": "Колер",
+ "thReset": "Скінуць",
+ "themeT": "Тэма",
+@@ -1930,6 +1933,7 @@ const T = {
+ "thP_ocean": "Ocean",
+ "thP_rose": "Rose",
+ "thP_violet": "Violet",
++"thP_x1": "X1",
+ "thPal": "Colour",
+ "thReset": "Reset",
+ "themeT": "Theme",
+@@ -2435,6 +2439,7 @@ const T = {
+ "thP_ocean": "Océano",
+ "thP_rose": "Rosa",
+ "thP_violet": "Violeta",
++"thP_x1": "X1",
+ "thPal": "Color",
+ "thReset": "Restablecer",
+ "themeT": "Tema",
+@@ -2940,6 +2945,7 @@ const T = {
+ "thP_ocean": "اقیانوسی",
+ "thP_rose": "صورتی",
+ "thP_violet": "بنفش",
++"thP_x1": "X1",
+ "thPal": "رنگ",
+ "thReset": "پیش‌فرض",
+ "themeT": "تم",
+@@ -3445,6 +3451,7 @@ const T = {
+ "thP_ocean": "오션",
+ "thP_rose": "로즈",
+ "thP_violet": "보라",
++"thP_x1": "X1",
+ "thPal": "색상",
+ "thReset": "초기화",
+ "themeT": "테마",
+@@ -3950,6 +3957,7 @@ const T = {
+ "thP_ocean": "သမုဒ္ဒရာ",
+ "thP_rose": "နှင်းဆီ",
+ "thP_violet": "ခရမ်း",
++"thP_x1": "X1",
+ "thPal": "အရောင်",
+ "thReset": "ပြန်သတ်မှတ်",
+ "themeT": "အပြင်အဆင်",
+@@ -4455,6 +4463,7 @@ const T = {
+ "thP_ocean": "Океан",
+ "thP_rose": "Розовая",
+ "thP_violet": "Фиолетовая",
++"thP_x1": "X1",
+ "thPal": "Цвет",
+ "thReset": "Сбросить",
+ "themeT": "Тема",
+@@ -4960,6 +4969,7 @@ const T = {
+ "thP_ocean": "ውቅያኖስ",
+ "thP_rose": "ሮዛ",
+ "thP_violet": "ሊላ",
++"thP_x1": "X1",
+ "thPal": "ሕብሪ",
+ "thReset": "ዳግም ኣጀምር",
+ "themeT": "ገጽታ",
+@@ -5465,6 +5475,7 @@ const T = {
+ "thP_ocean": "Okean",
+ "thP_rose": "Gülgüne",
+ "thP_violet": "Gyrmyzy-gök",
++"thP_x1": "X1",
+ "thPal": "Reňk",
+ "thReset": "Yzyna gaýtar",
+ "themeT": "Tema",
+@@ -5970,6 +5981,7 @@ const T = {
+ "thP_ocean": "Okyanus",
+ "thP_rose": "Gül",
+ "thP_violet": "Mor",
++"thP_x1": "X1",
+ "thPal": "Renk",
+ "thReset": "Sıfırla",
+ "themeT": "Tema",
+@@ -6475,6 +6487,7 @@ const T = {
+ "thP_ocean": "سمندری",
+ "thP_rose": "گلابی",
+ "thP_violet": "بنفشی",
++"thP_x1": "X1",
+ "thPal": "رنگ",
+ "thReset": "ری سیٹ",
+ "themeT": "تھیم",
+@@ -6980,6 +6993,7 @@ const T = {
+ "thP_ocean": "Đại dương",
+ "thP_rose": "Hồng",
+ "thP_violet": "Tím",
++"thP_x1": "X1",
+ "thPal": "Màu",
+ "thReset": "Đặt lại",
+ "themeT": "Giao diện",
+@@ -7485,6 +7499,7 @@ const T = {
+ "thP_ocean": "海洋",
+ "thP_rose": "玫瑰",
+ "thP_violet": "紫罗兰",
++"thP_x1": "X1",
+ "thPal": "颜色",
+ "thReset": "重置",
+ "themeT": "主题",
+diff --git a/web/index.html b/web/index.html
+index 0043de2..fbc075f 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -6,8 +6,8 @@
+ <meta name="theme-color" content="#f6f5f2">
+ <title>XRay One</title>
+ <link rel="icon" type="image/svg+xml" href="icon.svg">
+-<script src="theme.js?v=0.28.0"></script>
+-<link rel="stylesheet" href="style.css?v=0.28.0">
++<script src="theme.js?v=0.28.1"></script>
++<link rel="stylesheet" href="style.css?v=0.28.1">
+ </head>
+ <body>
+ <div id="login" class="login hidden">
+@@ -49,7 +49,7 @@
+         <div class="card stat"><div class="label" data-t="coreStatus"></div><div class="big"><span id="sDot" class="sdot"></span><span id="sStatus">—</span></div><div id="sService" class="muted"></div><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></span></div>
+         <div class="card stat"><div class="label" data-t="coreVersion"></div><div id="sVersion" class="big">—</div><div id="sPath" class="muted mono"></div><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 2l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg></span></div>
+         <div class="card stat"><div class="label" data-t="clients"></div><div id="sClients" class="big">—</div><div id="sInbounds" class="muted"></div><span class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg></span></div>
+-        <div class="card stat"><div class="label" data-t="traffic"></div><div id="sTraffic" class="big">—</div><div id="sApi" class="muted"></div><canvas id="sSpark" class="spark"></canvas></div>
++        <div class="card stat"><div class="label" data-t="traffic"></div><div id="sTraffic" class="big">—</div><div id="sApi" class="muted"></div></div>
+       </div>
+ 
+       <div class="glance hidden" id="glance">
+@@ -215,7 +215,7 @@
+ <div id="modal" class="modal hidden"><div class="card modal-card" id="modalBody"></div></div>
+ <div id="toast" class="toast hidden"></div>
+ <script src="langpick.js?v=0.14.0"></script>
+-<script src="i18n.js?v=0.28.0"></script>
+-<script src="app.js?v=0.28.0"></script>
++<script src="i18n.js?v=0.28.1"></script>
++<script src="app.js?v=0.28.1"></script>
+ </body>
+ </html>
+diff --git a/web/style.css b/web/style.css
+index 5922493..3bc577a 100644
+--- a/web/style.css
++++ b/web/style.css
+@@ -437,3 +437,12 @@ h2 .hq .qm::after,h3 .hq .qm::after{font-size:.8rem}
+ .ibtabs button.on::after{content:"";position:absolute;inset-inline:.6rem;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
+ .ibpane{min-height:120px;align-content:start}
+ .fhead.sys{opacity:.85}
++
++/* X1 palette: the X1 app's look, near-black with soft gold, pill buttons */
++:root[data-pal=x1][data-theme=dark]{--bg:#0b0b0c;--card:#151516;--ink:#ededee;--muted:#8e8e94;--line:#2a2a2d;--soft:#2a2418;--accent:#d6b278;--accent-ink:#1a1408;--ok:#4ade80;--warn:#f0806a;--dl:#d6b278;--ul:#e8875f;--glow:rgba(214,178,120,.10);--bgfx:none;--shadow:none;--radius:22px}
++:root[data-pal=x1][data-theme=light]{--bg:#f7f3ea;--card:#fffdf8;--ink:#1e1b16;--muted:#857b6a;--line:#e9e0cd;--soft:#f3e8d2;--accent:#b8904e;--accent-ink:#fff;--ok:#2f9e5b;--warn:#c2410c;--dl:#b8904e;--ul:#d96c45;--radius:22px}
++:root[data-pal=x1] .btn{border-radius:999px}
++:root[data-pal=x1] .btn.primary{background:linear-gradient(135deg,#e6c792,var(--accent) 55%,#b8904e);color:#1a1408}
++:root[data-pal=x1] nav button.active{background:linear-gradient(135deg,#e6c792,var(--accent) 60%,#b8904e);color:#1a1408}
++:root[data-pal=x1][data-theme=dark] .card{border-color:#262629}
++:root[data-pal=x1] input,:root[data-pal=x1] select,:root[data-pal=x1] textarea{border-radius:14px}
+diff --git a/web/theme.js b/web/theme.js
+index 2c9d823..32d1610 100644
+--- a/web/theme.js
++++ b/web/theme.js
+@@ -2,7 +2,7 @@
+ // Loaded in <head> so the first paint already has the right colours. Kept in this browser only.
+ "use strict";
+ var XO_PALS = [
+-  ["classic", "#2f6f5e"], ["violet", "#8b5cf6"], ["emerald", "#10b981"],
++  ["classic", "#2f6f5e"], ["x1", "#d6b278"], ["violet", "#8b5cf6"], ["emerald", "#10b981"],
+   ["gold", "#d4a03a"], ["ocean", "#38bdf8"], ["rose", "#f43f5e"]
+ ];
+ var xoTheme = (function () {

@@ -14,6 +14,11 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.28.1
+
+- New colour "X1" (the X1 app's look: near-black with soft gold, pill buttons, gold gradient buttons; a cream light version too). Pick it from ◐; also offered for the subscription page.
+- The small chart under "Total traffic" is gone (it covered the text); the big live-speed chart stays.
+
 ## v0.28.0
 
 - Adding, editing or removing an inbound no longer restarts Xray when nothing else in the config changes: the panel applies it live through the Xray API (api rmi / api adi). Other inbounds keep their connections. Anything else (routing, outbounds, API) still restarts as before, and a failed live change falls back to a restart.

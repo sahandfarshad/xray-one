@@ -437,3 +437,12 @@ h2 .hq .qm::after,h3 .hq .qm::after{font-size:.8rem}
 .ibtabs button.on::after{content:"";position:absolute;inset-inline:.6rem;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
 .ibpane{min-height:120px;align-content:start}
 .fhead.sys{opacity:.85}
+
+/* X1 palette: the X1 app's look, near-black with soft gold, pill buttons */
+:root[data-pal=x1][data-theme=dark]{--bg:#0b0b0c;--card:#151516;--ink:#ededee;--muted:#8e8e94;--line:#2a2a2d;--soft:#2a2418;--accent:#d6b278;--accent-ink:#1a1408;--ok:#4ade80;--warn:#f0806a;--dl:#d6b278;--ul:#e8875f;--glow:rgba(214,178,120,.10);--bgfx:none;--shadow:none;--radius:22px}
+:root[data-pal=x1][data-theme=light]{--bg:#f7f3ea;--card:#fffdf8;--ink:#1e1b16;--muted:#857b6a;--line:#e9e0cd;--soft:#f3e8d2;--accent:#b8904e;--accent-ink:#fff;--ok:#2f9e5b;--warn:#c2410c;--dl:#b8904e;--ul:#d96c45;--radius:22px}
+:root[data-pal=x1] .btn{border-radius:999px}
+:root[data-pal=x1] .btn.primary{background:linear-gradient(135deg,#e6c792,var(--accent) 55%,#b8904e);color:#1a1408}
+:root[data-pal=x1] nav button.active{background:linear-gradient(135deg,#e6c792,var(--accent) 60%,#b8904e);color:#1a1408}
+:root[data-pal=x1][data-theme=dark] .card{border-color:#262629}
+:root[data-pal=x1] input,:root[data-pal=x1] select,:root[data-pal=x1] textarea{border-radius:14px}

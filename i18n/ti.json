@@ -545,5 +545,6 @@
  "panel.ibTab_security": "ውሕስና",
  "panel.ibTab_adv": "ዝማዕበለ",
  "panel.sysFolder": "ስርዓት",
- "panel.sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።"
+ "panel.sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።",
+ "panel.thP_x1": "X1"
 }

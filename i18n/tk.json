@@ -545,5 +545,6 @@
  "panel.ibTab_security": "Howpsuzlyk",
  "panel.ibTab_adv": "Giňişleýin",
  "panel.sysFolder": "Ulgam",
- "panel.sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň."
+ "panel.sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň.",
+ "panel.thP_x1": "X1"
 }
