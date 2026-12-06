@@ -525,15 +525,8 @@
  "panel.thM_light": "ብሩህ",
  "panel.thM_dark": "ጨለማ",
  "panel.thM_black": "ጥቁር",
- "panel.thAcc": "የራስ ቀለም",
- "panel.thReset": "ዳግም አስጀምር",
  "panel.thHc": "ከፍተኛ ንፅፅር",
  "panel.thP_classic": "ክላሲክ",
- "panel.thP_violet": "ወይን ጠጅ",
- "panel.thP_emerald": "ኤመራልድ",
- "panel.thP_gold": "ወርቅ",
- "panel.thP_ocean": "ውቅያኖስ",
- "panel.thP_rose": "ሮዝ",
  "panel.gTunTitle": "መካከለኛ ሰርቨሮች",
  "panel.gOpen": "ክፈት",
  "panel.gWarpOn": "ንቁ",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "የላቀ",
  "panel.sysFolder": "ሲስተም",
  "panel.sysFolderQ": "ፓነሉ ራሱ የሚያስፈልጉት ኢንባውንዶች (Xray API፣ ቱነሎች፣ WARP ፍተሻ)። ፓነሉ ይፈጥራቸዋል ይጠብቃቸዋል፤ ለደንበኞች አይጠቀሙባቸው።",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

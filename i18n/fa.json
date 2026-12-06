@@ -525,15 +525,8 @@
  "panel.thM_light": "روشن",
  "panel.thM_dark": "تاریک",
  "panel.thM_black": "مشکی",
- "panel.thAcc": "رنگ دلخواه",
- "panel.thReset": "پیش‌فرض",
  "panel.thHc": "کنتراست بالا",
  "panel.thP_classic": "کلاسیک",
- "panel.thP_violet": "بنفش",
- "panel.thP_emerald": "زمردی",
- "panel.thP_gold": "طلایی",
- "panel.thP_ocean": "اقیانوسی",
- "panel.thP_rose": "صورتی",
  "panel.gTunTitle": "سرورهای واسط",
  "panel.gOpen": "باز کردن",
  "panel.gWarpOn": "فعال",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "پیشرفته",
  "panel.sysFolder": "سیستم",
  "panel.sysFolderQ": "اینباندهایی که خود پنل لازم دارد (API ایکس‌ری، تانل‌ها، بررسی WARP). پنل خودش آن‌ها را می‌سازد و نگه می‌دارد؛ برای کاربرها استفاده نشوند.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 بنفش",
+ "panel.thP_x1m": "X1 نعنایی"
 }

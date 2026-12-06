@@ -72,14 +72,13 @@ $("#loginForm").addEventListener("submit", async (e) => {
   } catch (err) { $("#loginErr").textContent = err.message; }
 });
 $("#logoutBtn").onclick = guard(async () => { await api("POST", "api/logout"); showLogin(); });
-// ---------- theme picker (palette, mode, own colour, high contrast; kept in this browser) ----------
+// ---------- theme picker (palette, mode, high contrast; kept in this browser) ----------
 function renderThemePop() {
   const c = xoTheme.get(), pop = $("#thPop");
   pop.innerHTML = `<div class="lbl">${t("thPal")}</div>
     <div class="thsw">${XO_PALS.map(([k, col]) => `<button type="button" data-pal="${k}" title="${esc(t("thP_" + k))}" class="${c.pal === k && !c.acc ? "on" : ""}" style="background:${col}"></button>`).join("")}</div>
     <div class="lbl">${t("thMode")}</div>
     <div class="thmode">${["auto", "light", "dark", "black"].map((m) => `<button type="button" data-mode="${m}" class="${c.mode === m ? "on" : ""}">${t("thM_" + m)}</button>`).join("")}</div>
-    <div class="throw"><span>${t("thAcc")}</span><span class="inrow"><input type="color" id="thAcc" value="${c.acc || xoTheme.v("--accent", "#2f6f5e")}">${c.acc ? `<button type="button" class="btn ghost small" id="thAccX">${t("thReset")}</button>` : ""}</span></div>
     <div class="throw"><label><input type="checkbox" id="thHc"${c.hc ? " checked" : ""}> ${t("thHc")}</label></div>`;
 }
 $("#themeBtn").onclick = (e) => { e.stopPropagation(); const pop = $("#thPop"); if (pop.classList.toggle("hidden")) return; renderThemePop(); };
@@ -88,11 +87,9 @@ $("#thPop").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.pal) xoTheme.set({ pal: b.dataset.pal, acc: "" });
   else if (b.dataset.mode) xoTheme.set({ mode: b.dataset.mode });
-  else if (b.id === "thAccX") xoTheme.set({ acc: "" });
   renderThemePop();
 });
-$("#thPop").addEventListener("input", (e) => { if (e.target.id === "thAcc") xoTheme.set({ acc: e.target.value }); });
-$("#thPop").addEventListener("change", (e) => { if (e.target.id === "thHc") xoTheme.set({ hc: e.target.checked }); if (e.target.id === "thAcc") renderThemePop(); });
+$("#thPop").addEventListener("change", (e) => { if (e.target.id === "thHc") xoTheme.set({ hc: e.target.checked }); });
 document.addEventListener("click", () => $("#thPop").classList.add("hidden"));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#thPop").classList.add("hidden"); });
 // charts are drawn with the theme's colours: draw them again when it changes

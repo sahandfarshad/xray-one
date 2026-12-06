@@ -525,15 +525,8 @@
  "panel.thM_light": "Açyk",
  "panel.thM_dark": "Garaňky",
  "panel.thM_black": "Gara",
- "panel.thAcc": "Öz reňkiň",
- "panel.thReset": "Yzyna gaýtar",
  "panel.thHc": "Ýokary kontrast",
  "panel.thP_classic": "Klassik",
- "panel.thP_violet": "Gyrmyzy-gök",
- "panel.thP_emerald": "Zümerret",
- "panel.thP_gold": "Altyn",
- "panel.thP_ocean": "Okean",
- "panel.thP_rose": "Gülgüne",
  "panel.gTunTitle": "Aralyk serwerler",
  "panel.gOpen": "Aç",
  "panel.gWarpOn": "Işjeň",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "Giňişleýin",
  "panel.sysFolder": "Ulgam",
  "panel.sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

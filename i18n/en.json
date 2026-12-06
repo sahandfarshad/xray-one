@@ -525,15 +525,8 @@
  "panel.thM_light": "Light",
  "panel.thM_dark": "Dark",
  "panel.thM_black": "Black",
- "panel.thAcc": "Own colour",
- "panel.thReset": "Reset",
  "panel.thHc": "High contrast",
  "panel.thP_classic": "Classic",
- "panel.thP_violet": "Violet",
- "panel.thP_emerald": "Emerald",
- "panel.thP_gold": "Gold",
- "panel.thP_ocean": "Ocean",
- "panel.thP_rose": "Rose",
  "panel.gTunTitle": "Middle servers",
  "panel.gOpen": "Open",
  "panel.gWarpOn": "Active",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "Advanced",
  "panel.sysFolder": "System",
  "panel.sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

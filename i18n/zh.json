@@ -525,15 +525,8 @@
  "panel.thM_light": "浅色",
  "panel.thM_dark": "深色",
  "panel.thM_black": "纯黑",
- "panel.thAcc": "自定义颜色",
- "panel.thReset": "重置",
  "panel.thHc": "高对比度",
  "panel.thP_classic": "经典",
- "panel.thP_violet": "紫罗兰",
- "panel.thP_emerald": "翡翠",
- "panel.thP_gold": "金色",
- "panel.thP_ocean": "海洋",
- "panel.thP_rose": "玫瑰",
  "panel.gTunTitle": "中转服务器",
  "panel.gOpen": "打开",
  "panel.gWarpOn": "已启用",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "高级",
  "panel.sysFolder": "系统",
  "panel.sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

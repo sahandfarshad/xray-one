@@ -525,15 +525,8 @@
  "panel.thM_light": "Светлая",
  "panel.thM_dark": "Цёмная",
  "panel.thM_black": "Чорная",
- "panel.thAcc": "Свой колер",
- "panel.thReset": "Скінуць",
  "panel.thHc": "Высокі кантраст",
  "panel.thP_classic": "Класіка",
- "panel.thP_violet": "Фіялетавая",
- "panel.thP_emerald": "Смарагдавая",
- "panel.thP_gold": "Залатая",
- "panel.thP_ocean": "Акіян",
- "panel.thP_rose": "Ружовая",
  "panel.gTunTitle": "Прамежкавыя серверы",
  "panel.gOpen": "Адкрыць",
  "panel.gWarpOn": "Уключаны",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "Дадаткова",
  "panel.sysFolder": "Сістэма",
  "panel.sysFolderQ": "Уваходы, патрэбныя самой панэлі (API Xray, тунэлі, праверка WARP). Панэль стварае і падтрымлівае іх сама; не выкарыстоўвайце іх для кліентаў.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

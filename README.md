@@ -14,6 +14,11 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.28.2
+
+- Colours trimmed to Classic and the X1 family: X1 (gold), X1 Violet and X1 Mint (from the X1 app's WireGuard and VPN screens). Modes stay: auto, light, dark, true black. The own-accent picker is gone; a browser that had a removed colour goes back to Classic.
+- Subscription page: the same four colours.
+
 ## v0.28.1
 
 - New colour "X1" (the X1 app's look: near-black with soft gold, pill buttons, gold gradient buttons; a cream light version too). Pick it from ◐; also offered for the subscription page.

@@ -525,15 +525,8 @@
  "panel.thM_light": "밝게",
  "panel.thM_dark": "어둡게",
  "panel.thM_black": "검정",
- "panel.thAcc": "사용자 색상",
- "panel.thReset": "초기화",
  "panel.thHc": "고대비",
  "panel.thP_classic": "클래식",
- "panel.thP_violet": "보라",
- "panel.thP_emerald": "에메랄드",
- "panel.thP_gold": "골드",
- "panel.thP_ocean": "오션",
- "panel.thP_rose": "로즈",
  "panel.gTunTitle": "중계 서버",
  "panel.gOpen": "열기",
  "panel.gWarpOn": "활성",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "고급",
  "panel.sysFolder": "시스템",
  "panel.sysFolderQ": "패널 자체에 필요한 인바운드(Xray API, 터널, WARP 확인). 패널이 직접 만들고 관리하므로 클라이언트용으로 쓰지 마세요.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

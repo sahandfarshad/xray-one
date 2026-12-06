@@ -2,8 +2,7 @@
 // Loaded in <head> so the first paint already has the right colours. Kept in this browser only.
 "use strict";
 var XO_PALS = [
-  ["classic", "#2f6f5e"], ["x1", "#d6b278"], ["violet", "#8b5cf6"], ["emerald", "#10b981"],
-  ["gold", "#d4a03a"], ["ocean", "#38bdf8"], ["rose", "#f43f5e"]
+  ["classic", "#2f6f5e"], ["x1", "#d6b278"], ["x1v", "#a68bfa"], ["x1m", "#3ccfb4"]
 ];
 var xoTheme = (function () {
   var d = document.documentElement, mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
@@ -15,6 +14,9 @@ var xoTheme = (function () {
     acc: get("xo_acc", ""),
     hc: get("xo_hc", "") === "1"
   };
+  // palettes dropped in 0.28.2 (and an own accent colour) fall back to classic
+  if (!XO_PALS.some(function (p) { return p[0] === cur.pal; })) { cur.pal = "classic"; put("xo_pal", ""); }
+  if (cur.acc) { cur.acc = ""; put("xo_acc", ""); }
   if (cur.mode !== "light" && cur.mode !== "dark" && cur.mode !== "black") cur.mode = "auto";
   var listeners = [];
   function dark() { return cur.mode === "dark" || cur.mode === "black" || (cur.mode === "auto" && !!(mq && mq.matches)); }

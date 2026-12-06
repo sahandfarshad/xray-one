@@ -342,16 +342,6 @@ body{background:var(--bg) var(--bgfx) fixed;transition:background-color .25s,col
 /* palettes: light and dark for each, classic keeps the old colours */
 :root[data-pal=classic][data-theme=light]{--dl:#27ae60;--ul:#e5484d}
 :root[data-pal=classic][data-theme=dark]{--dl:#3ccf7d;--ul:#f06367}
-:root[data-pal=violet][data-theme=dark]{--bg:#0c0a1d;--card:#14112a;--ink:#ece9fb;--muted:#8f89b3;--line:#262046;--soft:#221c45;--accent:#8b5cf6;--accent-ink:#fff;--ok:#34d399;--warn:#fb7185;--dl:#818cf8;--ul:#f472b6;--glow:rgba(139,92,246,.18);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(139,92,246,.16),transparent 60%),radial-gradient(900px 400px at 0% 110%,rgba(236,72,153,.08),transparent 60%)}
-:root[data-pal=violet][data-theme=light]{--bg:#f6f5fd;--card:#fff;--ink:#1c1830;--muted:#7a7593;--line:#e9e6f5;--soft:#f0ecff;--accent:#7c3aed;--accent-ink:#fff;--ok:#16a34a;--warn:#db2777;--dl:#6d5dfc;--ul:#d63c86;--shadow:0 1px 2px rgba(60,40,140,.05),0 10px 30px rgba(60,40,140,.06)}
-:root[data-pal=emerald][data-theme=dark]{--bg:#06120e;--card:#0b1c16;--ink:#e4f3ec;--muted:#86a79a;--line:#17332a;--soft:#11302a;--accent:#10b981;--accent-ink:#03140e;--ok:#34d399;--warn:#f59e0b;--dl:#34d399;--ul:#fbbf24;--glow:rgba(16,185,129,.16);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(16,185,129,.13),transparent 60%)}
-:root[data-pal=emerald][data-theme=light]{--bg:#f3f7f5;--card:#fff;--ink:#14201b;--muted:#6d7f77;--line:#e1ebe6;--soft:#e6f5ee;--accent:#0f9f6e;--accent-ink:#fff;--ok:#0f9f6e;--warn:#d9480f;--dl:#10b981;--ul:#e8793a}
-:root[data-pal=gold][data-theme=light]{--bg:#fbf7ee;--card:#fffdf8;--ink:#2a2218;--muted:#8a7d66;--line:#efe6d3;--soft:#f8eed8;--accent:#c48a17;--accent-ink:#fff;--ok:#2f9e5b;--warn:#c2410c;--dl:#d9a033;--ul:#e0663c;--shadow:0 1px 2px rgba(120,90,20,.05),0 10px 30px rgba(120,90,20,.06)}
-:root[data-pal=gold][data-theme=dark]{--bg:#13100a;--card:#1c1810;--ink:#f3ecdc;--muted:#a49678;--line:#332b1b;--soft:#2d2514;--accent:#e0aa3e;--accent-ink:#1a1408;--ok:#4ade80;--warn:#f97316;--dl:#e0aa3e;--ul:#ef6f4a;--glow:rgba(224,170,62,.14);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(224,170,62,.10),transparent 60%)}
-:root[data-pal=ocean][data-theme=dark]{--bg:#06101d;--card:#0c192c;--ink:#e4eefb;--muted:#8199b8;--line:#1a2c47;--soft:#112847;--accent:#38bdf8;--accent-ink:#04121f;--ok:#34d399;--warn:#fb7185;--dl:#38bdf8;--ul:#f472b6;--glow:rgba(56,189,248,.15);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(56,189,248,.12),transparent 60%)}
-:root[data-pal=ocean][data-theme=light]{--bg:#f2f7fc;--card:#fff;--ink:#102033;--muted:#6b7d93;--line:#dfe8f2;--soft:#e4f1fb;--accent:#0284c7;--accent-ink:#fff;--ok:#059669;--warn:#e11d48;--dl:#0ea5e9;--ul:#e11d74}
-:root[data-pal=rose][data-theme=dark]{--bg:#140a0e;--card:#1e1016;--ink:#fbe9ef;--muted:#b08b98;--line:#3a1d28;--soft:#3a1424;--accent:#f43f5e;--accent-ink:#fff;--ok:#34d399;--warn:#fb923c;--dl:#fb7185;--ul:#a78bfa;--glow:rgba(244,63,94,.15);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(244,63,94,.12),transparent 60%)}
-:root[data-pal=rose][data-theme=light]{--bg:#fdf5f7;--card:#fff;--ink:#2a1219;--muted:#8d6f79;--line:#f3e1e6;--soft:#fde7ec;--accent:#e11d48;--accent-ink:#fff;--ok:#059669;--warn:#c2410c;--dl:#f43f5e;--ul:#8b5cf6}
 /* own accent colour: the soft tint follows it */
 :root[data-pal][data-theme][style*="--accent"]{--soft:color-mix(in srgb,var(--accent) 16%,var(--card))}
 /* true black (OLED) on top of any palette */
@@ -438,11 +428,19 @@ h2 .hq .qm::after,h3 .hq .qm::after{font-size:.8rem}
 .ibpane{min-height:120px;align-content:start}
 .fhead.sys{opacity:.85}
 
-/* X1 palette: the X1 app's look, near-black with soft gold, pill buttons */
-:root[data-pal=x1][data-theme=dark]{--bg:#0b0b0c;--card:#151516;--ink:#ededee;--muted:#8e8e94;--line:#2a2a2d;--soft:#2a2418;--accent:#d6b278;--accent-ink:#1a1408;--ok:#4ade80;--warn:#f0806a;--dl:#d6b278;--ul:#e8875f;--glow:rgba(214,178,120,.10);--bgfx:none;--shadow:none;--radius:22px}
-:root[data-pal=x1][data-theme=light]{--bg:#f7f3ea;--card:#fffdf8;--ink:#1e1b16;--muted:#857b6a;--line:#e9e0cd;--soft:#f3e8d2;--accent:#b8904e;--accent-ink:#fff;--ok:#2f9e5b;--warn:#c2410c;--dl:#b8904e;--ul:#d96c45;--radius:22px}
-:root[data-pal=x1] .btn{border-radius:999px}
-:root[data-pal=x1] .btn.primary{background:linear-gradient(135deg,#e6c792,var(--accent) 55%,#b8904e);color:#1a1408}
-:root[data-pal=x1] nav button.active{background:linear-gradient(135deg,#e6c792,var(--accent) 60%,#b8904e);color:#1a1408}
-:root[data-pal=x1][data-theme=dark] .card{border-color:#262629}
-:root[data-pal=x1] input,:root[data-pal=x1] select,:root[data-pal=x1] textarea{border-radius:14px}
+/* X1 family: the X1 app's look. Near-black, pill buttons, gradient primary (--g1 to --g2).
+   x1 = gold (default X1), x1v = lavender, x1m = mint */
+:root[data-pal=x1][data-theme=dark]{--bg:#0b0b0c;--card:#151516;--ink:#ededee;--muted:#8e8e94;--line:#2a2a2d;--soft:#2a2418;--accent:#d6b278;--accent-ink:#1a1408;--g1:#e6c792;--g2:#b8904e;--ok:#4ade80;--warn:#f0806a;--dl:#d6b278;--ul:#e8875f;--glow:rgba(214,178,120,.10)}
+:root[data-pal=x1][data-theme=light]{--bg:#f7f3ea;--card:#fffdf8;--ink:#1e1b16;--muted:#857b6a;--line:#e9e0cd;--soft:#f3e8d2;--accent:#b8904e;--accent-ink:#1a1408;--g1:#e6c792;--g2:#b8904e;--ok:#2f9e5b;--warn:#c2410c;--dl:#b8904e;--ul:#d96c45}
+:root[data-pal=x1v][data-theme=dark]{--bg:#0e0e11;--card:#17171b;--ink:#efedf7;--muted:#9592a6;--line:#2c2a38;--soft:#241f3a;--accent:#a68bfa;--accent-ink:#140b2e;--g1:#c4b0ff;--g2:#7d5cf0;--ok:#4ade80;--warn:#f87197;--dl:#a68bfa;--ul:#f0a35e;--glow:rgba(166,139,250,.14)}
+:root[data-pal=x1v][data-theme=light]{--bg:#f6f4fd;--card:#fff;--ink:#1b1830;--muted:#7a7593;--line:#e6e1f5;--soft:#efeaff;--accent:#7d5cf0;--accent-ink:#fff;--g1:#a68bfa;--g2:#6a45e6;--ok:#16a34a;--warn:#db2777;--dl:#7d5cf0;--ul:#e07a2e}
+:root[data-pal=x1m][data-theme=dark]{--bg:#0f1112;--card:#161a1a;--ink:#e9f3f1;--muted:#8a9d99;--line:#24302e;--soft:#14302b;--accent:#3ccfb4;--accent-ink:#03201a;--g1:#5fe3c9;--g2:#22ab93;--ok:#4ade80;--warn:#f87171;--dl:#3ccfb4;--ul:#f0b35e;--glow:rgba(60,207,180,.16)}
+:root[data-pal=x1m][data-theme=light]{--bg:#f1f8f6;--card:#fff;--ink:#11201d;--muted:#6a7f7a;--line:#dceae6;--soft:#e0f5f0;--accent:#0f9e86;--accent-ink:#fff;--g1:#2fc9ad;--g2:#0b8a74;--ok:#0f9e86;--warn:#d9480f;--dl:#0f9e86;--ul:#e07a2e}
+:root[data-pal^=x1]{--radius:22px;--bgfx:none;--shadow:none}
+:root[data-pal^=x1] .btn{border-radius:999px}
+:root[data-pal^=x1] .btn.primary,:root[data-pal^=x1] nav button.active{background:linear-gradient(135deg,var(--g1),var(--g2));color:var(--accent-ink);border-color:transparent}
+:root[data-pal^=x1][data-theme=dark] .btn.primary,:root[data-pal^=x1][data-theme=dark] nav button.active{box-shadow:0 0 18px var(--glow)}
+:root[data-pal^=x1][data-theme=dark] .card{border-color:color-mix(in srgb,var(--accent) 10%,var(--line))}
+:root[data-pal^=x1] input,:root[data-pal^=x1] select,:root[data-pal^=x1] textarea{border-radius:14px}
+:root[data-pal^=x1] nav button:not(.badge)::after{display:none}
+:root[data-pal^=x1] nav button.active{padding-inline:1.1rem}

@@ -525,15 +525,8 @@
  "panel.thM_light": "فاتح",
  "panel.thM_dark": "داكن",
  "panel.thM_black": "أسود",
- "panel.thAcc": "لون مخصص",
- "panel.thReset": "استعادة",
  "panel.thHc": "تباين عالٍ",
  "panel.thP_classic": "كلاسيكي",
- "panel.thP_violet": "بنفسجي",
- "panel.thP_emerald": "زمردي",
- "panel.thP_gold": "ذهبي",
- "panel.thP_ocean": "محيطي",
- "panel.thP_rose": "وردي",
  "panel.gTunTitle": "الخوادم الوسيطة",
  "panel.gOpen": "فتح",
  "panel.gWarpOn": "نشط",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "متقدم",
  "panel.sysFolder": "النظام",
  "panel.sysFolderQ": "إدخالات يحتاجها اللوحة نفسها (واجهة Xray، الأنفاق، فحص WARP). تنشئها اللوحة وتحافظ عليها؛ لا تستخدمها للعملاء.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

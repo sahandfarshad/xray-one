@@ -525,15 +525,8 @@
  "panel.thM_light": "Sáng",
  "panel.thM_dark": "Tối",
  "panel.thM_black": "Đen",
- "panel.thAcc": "Màu riêng",
- "panel.thReset": "Đặt lại",
  "panel.thHc": "Tương phản cao",
  "panel.thP_classic": "Cổ điển",
- "panel.thP_violet": "Tím",
- "panel.thP_emerald": "Ngọc lục bảo",
- "panel.thP_gold": "Vàng",
- "panel.thP_ocean": "Đại dương",
- "panel.thP_rose": "Hồng",
  "panel.gTunTitle": "Máy chủ trung gian",
  "panel.gOpen": "Mở",
  "panel.gWarpOn": "Đang bật",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "Nâng cao",
  "panel.sysFolder": "Hệ thống",
  "panel.sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

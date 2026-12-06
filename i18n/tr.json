@@ -525,15 +525,8 @@
  "panel.thM_light": "Açık",
  "panel.thM_dark": "Koyu",
  "panel.thM_black": "Siyah",
- "panel.thAcc": "Özel renk",
- "panel.thReset": "Sıfırla",
  "panel.thHc": "Yüksek kontrast",
  "panel.thP_classic": "Klasik",
- "panel.thP_violet": "Mor",
- "panel.thP_emerald": "Zümrüt",
- "panel.thP_gold": "Altın",
- "panel.thP_ocean": "Okyanus",
- "panel.thP_rose": "Gül",
  "panel.gTunTitle": "Ara sunucular",
  "panel.gOpen": "Aç",
  "panel.gWarpOn": "Etkin",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "Gelişmiş",
  "panel.sysFolder": "Sistem",
  "panel.sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

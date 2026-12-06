@@ -525,15 +525,8 @@
  "panel.thM_light": "အလင်း",
  "panel.thM_dark": "အမှောင်",
  "panel.thM_black": "အနက်",
- "panel.thAcc": "ကိုယ်ပိုင်အရောင်",
- "panel.thReset": "ပြန်သတ်မှတ်",
  "panel.thHc": "ခြားနားမှုမြင့်",
  "panel.thP_classic": "ဂန္ထဝင်",
- "panel.thP_violet": "ခရမ်း",
- "panel.thP_emerald": "မြ",
- "panel.thP_gold": "ရွှေ",
- "panel.thP_ocean": "သမုဒ္ဒရာ",
- "panel.thP_rose": "နှင်းဆီ",
  "panel.gTunTitle": "အလယ်ဆာဗာများ",
  "panel.gOpen": "ဖွင့်",
  "panel.gWarpOn": "ဖွင့်ထား",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "အဆင့်မြင့်",
  "panel.sysFolder": "စနစ်",
  "panel.sysFolderQ": "Panel ကိုယ်တိုင်လိုအပ်သော inbound များ (Xray API၊ tunnel၊ WARP စစ်ဆေးမှု)။ Panel က ဖန်တီးထိန်းသိမ်းသည်; client များအတွက် မသုံးပါနှင့်။",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

@@ -525,15 +525,8 @@
  "panel.thM_light": "Светлая",
  "panel.thM_dark": "Тёмная",
  "panel.thM_black": "Чёрная",
- "panel.thAcc": "Свой цвет",
- "panel.thReset": "Сбросить",
  "panel.thHc": "Высокий контраст",
  "panel.thP_classic": "Классика",
- "panel.thP_violet": "Фиолетовая",
- "panel.thP_emerald": "Изумрудная",
- "panel.thP_gold": "Золотая",
- "panel.thP_ocean": "Океан",
- "panel.thP_rose": "Розовая",
  "panel.gTunTitle": "Промежуточные серверы",
  "panel.gOpen": "Открыть",
  "panel.gWarpOn": "Включён",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "Дополнительно",
  "panel.sysFolder": "Система",
  "panel.sysFolderQ": "Подключения, нужные самой панели (API Xray, туннели, проверка WARP). Панель создаёт и поддерживает их сама; не используйте их для клиентов.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

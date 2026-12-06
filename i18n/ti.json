@@ -525,15 +525,8 @@
  "panel.thM_light": "ብሩህ",
  "panel.thM_dark": "ጸልማት",
  "panel.thM_black": "ጸሊም",
- "panel.thAcc": "ናይ ገዛእ ርእስኻ ሕብሪ",
- "panel.thReset": "ዳግም ኣጀምር",
  "panel.thHc": "ልዑል ፍልልይ",
  "panel.thP_classic": "ክላሲክ",
- "panel.thP_violet": "ሊላ",
- "panel.thP_emerald": "ኤመራልድ",
- "panel.thP_gold": "ወርቂ",
- "panel.thP_ocean": "ውቅያኖስ",
- "panel.thP_rose": "ሮዛ",
  "panel.gTunTitle": "ማእከላይ ሰርቨራት",
  "panel.gOpen": "ክፈት",
  "panel.gWarpOn": "ንጡፍ",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "ዝማዕበለ",
  "panel.sysFolder": "ስርዓት",
  "panel.sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }

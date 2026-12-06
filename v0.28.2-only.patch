@@ -1,0 +1,1022 @@
+diff --git a/README.md b/README.md
+index 8f7d178..cc15df2 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,11 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.28.2
++
++- Colours trimmed to Classic and the X1 family: X1 (gold), X1 Violet and X1 Mint (from the X1 app's WireGuard and VPN screens). Modes stay: auto, light, dark, true black. The own-accent picker is gone; a browser that had a removed colour goes back to Classic.
++- Subscription page: the same four colours.
++
+ ## v0.28.1
+ 
+ - New colour "X1" (the X1 app's look: near-black with soft gold, pill buttons, gold gradient buttons; a cream light version too). Pick it from ◐; also offered for the subscription page.
+diff --git a/i18n/am.json b/i18n/am.json
+index 69bc4f5..690818b 100644
+--- a/i18n/am.json
++++ b/i18n/am.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "ብሩህ",
+  "panel.thM_dark": "ጨለማ",
+  "panel.thM_black": "ጥቁር",
+- "panel.thAcc": "የራስ ቀለም",
+- "panel.thReset": "ዳግም አስጀምር",
+  "panel.thHc": "ከፍተኛ ንፅፅር",
+  "panel.thP_classic": "ክላሲክ",
+- "panel.thP_violet": "ወይን ጠጅ",
+- "panel.thP_emerald": "ኤመራልድ",
+- "panel.thP_gold": "ወርቅ",
+- "panel.thP_ocean": "ውቅያኖስ",
+- "panel.thP_rose": "ሮዝ",
+  "panel.gTunTitle": "መካከለኛ ሰርቨሮች",
+  "panel.gOpen": "ክፈት",
+  "panel.gWarpOn": "ንቁ",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "የላቀ",
+  "panel.sysFolder": "ሲስተም",
+  "panel.sysFolderQ": "ፓነሉ ራሱ የሚያስፈልጉት ኢንባውንዶች (Xray API፣ ቱነሎች፣ WARP ፍተሻ)። ፓነሉ ይፈጥራቸዋል ይጠብቃቸዋል፤ ለደንበኞች አይጠቀሙባቸው።",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/ar.json b/i18n/ar.json
+index 9226787..760b4cf 100644
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "فاتح",
+  "panel.thM_dark": "داكن",
+  "panel.thM_black": "أسود",
+- "panel.thAcc": "لون مخصص",
+- "panel.thReset": "استعادة",
+  "panel.thHc": "تباين عالٍ",
+  "panel.thP_classic": "كلاسيكي",
+- "panel.thP_violet": "بنفسجي",
+- "panel.thP_emerald": "زمردي",
+- "panel.thP_gold": "ذهبي",
+- "panel.thP_ocean": "محيطي",
+- "panel.thP_rose": "وردي",
+  "panel.gTunTitle": "الخوادم الوسيطة",
+  "panel.gOpen": "فتح",
+  "panel.gWarpOn": "نشط",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "متقدم",
+  "panel.sysFolder": "النظام",
+  "panel.sysFolderQ": "إدخالات يحتاجها اللوحة نفسها (واجهة Xray، الأنفاق، فحص WARP). تنشئها اللوحة وتحافظ عليها؛ لا تستخدمها للعملاء.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/be.json b/i18n/be.json
+index 1585ceb..f31c3e9 100644
+--- a/i18n/be.json
++++ b/i18n/be.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "Светлая",
+  "panel.thM_dark": "Цёмная",
+  "panel.thM_black": "Чорная",
+- "panel.thAcc": "Свой колер",
+- "panel.thReset": "Скінуць",
+  "panel.thHc": "Высокі кантраст",
+  "panel.thP_classic": "Класіка",
+- "panel.thP_violet": "Фіялетавая",
+- "panel.thP_emerald": "Смарагдавая",
+- "panel.thP_gold": "Залатая",
+- "panel.thP_ocean": "Акіян",
+- "panel.thP_rose": "Ружовая",
+  "panel.gTunTitle": "Прамежкавыя серверы",
+  "panel.gOpen": "Адкрыць",
+  "panel.gWarpOn": "Уключаны",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "Дадаткова",
+  "panel.sysFolder": "Сістэма",
+  "panel.sysFolderQ": "Уваходы, патрэбныя самой панэлі (API Xray, тунэлі, праверка WARP). Панэль стварае і падтрымлівае іх сама; не выкарыстоўвайце іх для кліентаў.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/en.json b/i18n/en.json
+index 0c10a20..f4ccd69 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "Light",
+  "panel.thM_dark": "Dark",
+  "panel.thM_black": "Black",
+- "panel.thAcc": "Own colour",
+- "panel.thReset": "Reset",
+  "panel.thHc": "High contrast",
+  "panel.thP_classic": "Classic",
+- "panel.thP_violet": "Violet",
+- "panel.thP_emerald": "Emerald",
+- "panel.thP_gold": "Gold",
+- "panel.thP_ocean": "Ocean",
+- "panel.thP_rose": "Rose",
+  "panel.gTunTitle": "Middle servers",
+  "panel.gOpen": "Open",
+  "panel.gWarpOn": "Active",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "Advanced",
+  "panel.sysFolder": "System",
+  "panel.sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/es.json b/i18n/es.json
+index 7dd556e..ca7a0c2 100644
+--- a/i18n/es.json
++++ b/i18n/es.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "Claro",
+  "panel.thM_dark": "Oscuro",
+  "panel.thM_black": "Negro",
+- "panel.thAcc": "Color propio",
+- "panel.thReset": "Restablecer",
+  "panel.thHc": "Alto contraste",
+  "panel.thP_classic": "Clásico",
+- "panel.thP_violet": "Violeta",
+- "panel.thP_emerald": "Esmeralda",
+- "panel.thP_gold": "Oro",
+- "panel.thP_ocean": "Océano",
+- "panel.thP_rose": "Rosa",
+  "panel.gTunTitle": "Servidores intermedios",
+  "panel.gOpen": "Abrir",
+  "panel.gWarpOn": "Activo",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "Avanzado",
+  "panel.sysFolder": "Sistema",
+  "panel.sysFolderQ": "Entradas que necesita el propio panel (API de Xray, túneles, comprobación de WARP). El panel las crea y mantiene; no las uses para clientes.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/fa.json b/i18n/fa.json
+index 92ea35e..4dece61 100644
+--- a/i18n/fa.json
++++ b/i18n/fa.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "روشن",
+  "panel.thM_dark": "تاریک",
+  "panel.thM_black": "مشکی",
+- "panel.thAcc": "رنگ دلخواه",
+- "panel.thReset": "پیش‌فرض",
+  "panel.thHc": "کنتراست بالا",
+  "panel.thP_classic": "کلاسیک",
+- "panel.thP_violet": "بنفش",
+- "panel.thP_emerald": "زمردی",
+- "panel.thP_gold": "طلایی",
+- "panel.thP_ocean": "اقیانوسی",
+- "panel.thP_rose": "صورتی",
+  "panel.gTunTitle": "سرورهای واسط",
+  "panel.gOpen": "باز کردن",
+  "panel.gWarpOn": "فعال",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "پیشرفته",
+  "panel.sysFolder": "سیستم",
+  "panel.sysFolderQ": "اینباندهایی که خود پنل لازم دارد (API ایکس‌ری، تانل‌ها، بررسی WARP). پنل خودش آن‌ها را می‌سازد و نگه می‌دارد؛ برای کاربرها استفاده نشوند.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 بنفش",
++ "panel.thP_x1m": "X1 نعنایی"
+ }
+diff --git a/i18n/ko.json b/i18n/ko.json
+index beb4a59..37648e7 100644
+--- a/i18n/ko.json
++++ b/i18n/ko.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "밝게",
+  "panel.thM_dark": "어둡게",
+  "panel.thM_black": "검정",
+- "panel.thAcc": "사용자 색상",
+- "panel.thReset": "초기화",
+  "panel.thHc": "고대비",
+  "panel.thP_classic": "클래식",
+- "panel.thP_violet": "보라",
+- "panel.thP_emerald": "에메랄드",
+- "panel.thP_gold": "골드",
+- "panel.thP_ocean": "오션",
+- "panel.thP_rose": "로즈",
+  "panel.gTunTitle": "중계 서버",
+  "panel.gOpen": "열기",
+  "panel.gWarpOn": "활성",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "고급",
+  "panel.sysFolder": "시스템",
+  "panel.sysFolderQ": "패널 자체에 필요한 인바운드(Xray API, 터널, WARP 확인). 패널이 직접 만들고 관리하므로 클라이언트용으로 쓰지 마세요.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/my.json b/i18n/my.json
+index 115fe3a..6fc1563 100644
+--- a/i18n/my.json
++++ b/i18n/my.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "အလင်း",
+  "panel.thM_dark": "အမှောင်",
+  "panel.thM_black": "အနက်",
+- "panel.thAcc": "ကိုယ်ပိုင်အရောင်",
+- "panel.thReset": "ပြန်သတ်မှတ်",
+  "panel.thHc": "ခြားနားမှုမြင့်",
+  "panel.thP_classic": "ဂန္ထဝင်",
+- "panel.thP_violet": "ခရမ်း",
+- "panel.thP_emerald": "မြ",
+- "panel.thP_gold": "ရွှေ",
+- "panel.thP_ocean": "သမုဒ္ဒရာ",
+- "panel.thP_rose": "နှင်းဆီ",
+  "panel.gTunTitle": "အလယ်ဆာဗာများ",
+  "panel.gOpen": "ဖွင့်",
+  "panel.gWarpOn": "ဖွင့်ထား",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "အဆင့်မြင့်",
+  "panel.sysFolder": "စနစ်",
+  "panel.sysFolderQ": "Panel ကိုယ်တိုင်လိုအပ်သော inbound များ (Xray API၊ tunnel၊ WARP စစ်ဆေးမှု)။ Panel က ဖန်တီးထိန်းသိမ်းသည်; client များအတွက် မသုံးပါနှင့်။",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/ru.json b/i18n/ru.json
+index 3af5b1d..6345af5 100644
+--- a/i18n/ru.json
++++ b/i18n/ru.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "Светлая",
+  "panel.thM_dark": "Тёмная",
+  "panel.thM_black": "Чёрная",
+- "panel.thAcc": "Свой цвет",
+- "panel.thReset": "Сбросить",
+  "panel.thHc": "Высокий контраст",
+  "panel.thP_classic": "Классика",
+- "panel.thP_violet": "Фиолетовая",
+- "panel.thP_emerald": "Изумрудная",
+- "panel.thP_gold": "Золотая",
+- "panel.thP_ocean": "Океан",
+- "panel.thP_rose": "Розовая",
+  "panel.gTunTitle": "Промежуточные серверы",
+  "panel.gOpen": "Открыть",
+  "panel.gWarpOn": "Включён",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "Дополнительно",
+  "panel.sysFolder": "Система",
+  "panel.sysFolderQ": "Подключения, нужные самой панели (API Xray, туннели, проверка WARP). Панель создаёт и поддерживает их сама; не используйте их для клиентов.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/ti.json b/i18n/ti.json
+index 07fb883..c4200bc 100644
+--- a/i18n/ti.json
++++ b/i18n/ti.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "ብሩህ",
+  "panel.thM_dark": "ጸልማት",
+  "panel.thM_black": "ጸሊም",
+- "panel.thAcc": "ናይ ገዛእ ርእስኻ ሕብሪ",
+- "panel.thReset": "ዳግም ኣጀምር",
+  "panel.thHc": "ልዑል ፍልልይ",
+  "panel.thP_classic": "ክላሲክ",
+- "panel.thP_violet": "ሊላ",
+- "panel.thP_emerald": "ኤመራልድ",
+- "panel.thP_gold": "ወርቂ",
+- "panel.thP_ocean": "ውቅያኖስ",
+- "panel.thP_rose": "ሮዛ",
+  "panel.gTunTitle": "ማእከላይ ሰርቨራት",
+  "panel.gOpen": "ክፈት",
+  "panel.gWarpOn": "ንጡፍ",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "ዝማዕበለ",
+  "panel.sysFolder": "ስርዓት",
+  "panel.sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/tk.json b/i18n/tk.json
+index 863426d..177b94c 100644
+--- a/i18n/tk.json
++++ b/i18n/tk.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "Açyk",
+  "panel.thM_dark": "Garaňky",
+  "panel.thM_black": "Gara",
+- "panel.thAcc": "Öz reňkiň",
+- "panel.thReset": "Yzyna gaýtar",
+  "panel.thHc": "Ýokary kontrast",
+  "panel.thP_classic": "Klassik",
+- "panel.thP_violet": "Gyrmyzy-gök",
+- "panel.thP_emerald": "Zümerret",
+- "panel.thP_gold": "Altyn",
+- "panel.thP_ocean": "Okean",
+- "panel.thP_rose": "Gülgüne",
+  "panel.gTunTitle": "Aralyk serwerler",
+  "panel.gOpen": "Aç",
+  "panel.gWarpOn": "Işjeň",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "Giňişleýin",
+  "panel.sysFolder": "Ulgam",
+  "panel.sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/tr.json b/i18n/tr.json
+index 2553ad5..34277b3 100644
+--- a/i18n/tr.json
++++ b/i18n/tr.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "Açık",
+  "panel.thM_dark": "Koyu",
+  "panel.thM_black": "Siyah",
+- "panel.thAcc": "Özel renk",
+- "panel.thReset": "Sıfırla",
+  "panel.thHc": "Yüksek kontrast",
+  "panel.thP_classic": "Klasik",
+- "panel.thP_violet": "Mor",
+- "panel.thP_emerald": "Zümrüt",
+- "panel.thP_gold": "Altın",
+- "panel.thP_ocean": "Okyanus",
+- "panel.thP_rose": "Gül",
+  "panel.gTunTitle": "Ara sunucular",
+  "panel.gOpen": "Aç",
+  "panel.gWarpOn": "Etkin",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "Gelişmiş",
+  "panel.sysFolder": "Sistem",
+  "panel.sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/ur.json b/i18n/ur.json
+index f0c9e8b..3ac1232 100644
+--- a/i18n/ur.json
++++ b/i18n/ur.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "روشن",
+  "panel.thM_dark": "تاریک",
+  "panel.thM_black": "سیاہ",
+- "panel.thAcc": "اپنا رنگ",
+- "panel.thReset": "ری سیٹ",
+  "panel.thHc": "زیادہ کنٹراسٹ",
+  "panel.thP_classic": "کلاسک",
+- "panel.thP_violet": "بنفشی",
+- "panel.thP_emerald": "زمردی",
+- "panel.thP_gold": "سنہری",
+- "panel.thP_ocean": "سمندری",
+- "panel.thP_rose": "گلابی",
+  "panel.gTunTitle": "درمیانی سرور",
+  "panel.gOpen": "کھولیں",
+  "panel.gWarpOn": "فعال",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "ایڈوانسڈ",
+  "panel.sysFolder": "سسٹم",
+  "panel.sysFolderQ": "وہ اِن باؤنڈز جو پینل کو خود چاہییں (Xray API، ٹنل، WARP چیک)۔ پینل خود بناتا اور سنبھالتا ہے؛ کلائنٹس کے لیے استعمال نہ کریں۔",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/vi.json b/i18n/vi.json
+index 7db22a7..a49541b 100644
+--- a/i18n/vi.json
++++ b/i18n/vi.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "Sáng",
+  "panel.thM_dark": "Tối",
+  "panel.thM_black": "Đen",
+- "panel.thAcc": "Màu riêng",
+- "panel.thReset": "Đặt lại",
+  "panel.thHc": "Tương phản cao",
+  "panel.thP_classic": "Cổ điển",
+- "panel.thP_violet": "Tím",
+- "panel.thP_emerald": "Ngọc lục bảo",
+- "panel.thP_gold": "Vàng",
+- "panel.thP_ocean": "Đại dương",
+- "panel.thP_rose": "Hồng",
+  "panel.gTunTitle": "Máy chủ trung gian",
+  "panel.gOpen": "Mở",
+  "panel.gWarpOn": "Đang bật",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "Nâng cao",
+  "panel.sysFolder": "Hệ thống",
+  "panel.sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng.",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/i18n/zh.json b/i18n/zh.json
+index 799fd09..d9d6c43 100644
+--- a/i18n/zh.json
++++ b/i18n/zh.json
+@@ -525,15 +525,8 @@
+  "panel.thM_light": "浅色",
+  "panel.thM_dark": "深色",
+  "panel.thM_black": "纯黑",
+- "panel.thAcc": "自定义颜色",
+- "panel.thReset": "重置",
+  "panel.thHc": "高对比度",
+  "panel.thP_classic": "经典",
+- "panel.thP_violet": "紫罗兰",
+- "panel.thP_emerald": "翡翠",
+- "panel.thP_gold": "金色",
+- "panel.thP_ocean": "海洋",
+- "panel.thP_rose": "玫瑰",
+  "panel.gTunTitle": "中转服务器",
+  "panel.gOpen": "打开",
+  "panel.gWarpOn": "已启用",
+@@ -546,5 +539,7 @@
+  "panel.ibTab_adv": "高级",
+  "panel.sysFolder": "系统",
+  "panel.sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。",
+- "panel.thP_x1": "X1"
++ "panel.thP_x1": "X1",
++ "panel.thP_x1v": "X1 Violet",
++ "panel.thP_x1m": "X1 Mint"
+ }
+diff --git a/main.go b/main.go
+index 25cbbad..a779c6b 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.28.1"
++var version = "0.28.2"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/state.go b/state.go
+index a0f9327..d520ad6 100644
+--- a/state.go
++++ b/state.go
+@@ -58,7 +58,7 @@ type PanelConfig struct {
+ }
+ 
+ // subThemes are the palettes the subscription page knows (subpage.html).
+-var subThemes = map[string]bool{"x1": true, "violet": true, "emerald": true, "gold": true, "ocean": true, "rose": true}
++var subThemes = map[string]bool{"x1": true, "x1v": true, "x1m": true}
+ 
+ type Store struct {
+ 	mu      sync.Mutex
+diff --git a/subpage.html b/subpage.html
+index b790033..c7b9dfa 100644
+--- a/subpage.html
++++ b/subpage.html
+@@ -12,24 +12,15 @@
+ @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f0f10;--card:#18181a;--ink:#ededea;--mut:#8f8e89;--line:#26262a;--soft:#1f1f22;--acc:#5fc2a2;--acc2:#16302a;--bad:#ef7a6c;--bad2:#3a1d1a}}
+ :root[data-theme=dark]{--bg:#0f0f10;--card:#18181a;--ink:#ededea;--mut:#8f8e89;--line:#26262a;--soft:#1f1f22;--acc:#5fc2a2;--acc2:#16302a;--bad:#ef7a6c;--bad2:#3a1d1a}
+ /* palettes chosen in the panel (Settings, subscription page colour) */
+-:root[data-pal=violet]:not([data-theme=dark]){--bg:#f6f5fd;--card:#fff;--ink:#1c1830;--mut:#7a7593;--line:#e9e6f5;--soft:#f1eefb;--acc:#7c3aed;--acc2:#ede5ff}
+-@media (prefers-color-scheme:dark){:root[data-pal=violet]:not([data-theme=light]){--bg:#0c0a1d;--card:#14112a;--ink:#ece9fb;--mut:#8f89b3;--line:#262046;--soft:#1c1838;--acc:#a78bfa;--acc2:#2a2150}}
+-:root[data-pal=violet][data-theme=dark]{--bg:#0c0a1d;--card:#14112a;--ink:#ece9fb;--mut:#8f89b3;--line:#262046;--soft:#1c1838;--acc:#a78bfa;--acc2:#2a2150}
+-:root[data-pal=emerald]:not([data-theme=dark]){--bg:#f3f7f5;--card:#fff;--ink:#14201b;--mut:#6d7f77;--line:#e1ebe6;--soft:#ecf3ef;--acc:#0f9f6e;--acc2:#dcf3e9}
+-@media (prefers-color-scheme:dark){:root[data-pal=emerald]:not([data-theme=light]){--bg:#06120e;--card:#0b1c16;--ink:#e4f3ec;--mut:#86a79a;--line:#17332a;--soft:#10241d;--acc:#34d399;--acc2:#12352a}}
+-:root[data-pal=emerald][data-theme=dark]{--bg:#06120e;--card:#0b1c16;--ink:#e4f3ec;--mut:#86a79a;--line:#17332a;--soft:#10241d;--acc:#34d399;--acc2:#12352a}
+-:root[data-pal=gold]:not([data-theme=dark]){--bg:#fbf7ee;--card:#fffdf8;--ink:#2a2218;--mut:#8a7d66;--line:#efe6d3;--soft:#f6efe0;--acc:#b7800f;--acc2:#f8ecd2}
+-@media (prefers-color-scheme:dark){:root[data-pal=gold]:not([data-theme=light]){--bg:#13100a;--card:#1c1810;--ink:#f3ecdc;--mut:#a49678;--line:#332b1b;--soft:#241f14;--acc:#e0aa3e;--acc2:#3a2e15}}
+-:root[data-pal=gold][data-theme=dark]{--bg:#13100a;--card:#1c1810;--ink:#f3ecdc;--mut:#a49678;--line:#332b1b;--soft:#241f14;--acc:#e0aa3e;--acc2:#3a2e15}
+ :root[data-pal=x1]:not([data-theme=dark]){--bg:#f7f3ea;--card:#fffdf8;--ink:#1e1b16;--mut:#857b6a;--line:#e9e0cd;--soft:#f3ecdf;--acc:#a37a38;--acc2:#f3e8d2}
+ @media (prefers-color-scheme:dark){:root[data-pal=x1]:not([data-theme=light]){--bg:#0b0b0c;--card:#151516;--ink:#ededee;--mut:#8e8e94;--line:#2a2a2d;--soft:#1d1b17;--acc:#d6b278;--acc2:#2a2418}}
+ :root[data-pal=x1][data-theme=dark]{--bg:#0b0b0c;--card:#151516;--ink:#ededee;--mut:#8e8e94;--line:#2a2a2d;--soft:#1d1b17;--acc:#d6b278;--acc2:#2a2418}
+-:root[data-pal=ocean]:not([data-theme=dark]){--bg:#f2f7fc;--card:#fff;--ink:#102033;--mut:#6b7d93;--line:#dfe8f2;--soft:#eaf1f8;--acc:#0284c7;--acc2:#dcefff}
+-@media (prefers-color-scheme:dark){:root[data-pal=ocean]:not([data-theme=light]){--bg:#06101d;--card:#0c192c;--ink:#e4eefb;--mut:#8199b8;--line:#1a2c47;--soft:#11223a;--acc:#38bdf8;--acc2:#0f2e4a}}
+-:root[data-pal=ocean][data-theme=dark]{--bg:#06101d;--card:#0c192c;--ink:#e4eefb;--mut:#8199b8;--line:#1a2c47;--soft:#11223a;--acc:#38bdf8;--acc2:#0f2e4a}
+-:root[data-pal=rose]:not([data-theme=dark]){--bg:#fdf5f7;--card:#fff;--ink:#2a1219;--mut:#8d6f79;--line:#f3e1e6;--soft:#f8ecef;--acc:#e11d48;--acc2:#fde2e8}
+-@media (prefers-color-scheme:dark){:root[data-pal=rose]:not([data-theme=light]){--bg:#140a0e;--card:#1e1016;--ink:#fbe9ef;--mut:#b08b98;--line:#3a1d28;--soft:#2a141c;--acc:#fb7185;--acc2:#3d1521}}
+-:root[data-pal=rose][data-theme=dark]{--bg:#140a0e;--card:#1e1016;--ink:#fbe9ef;--mut:#b08b98;--line:#3a1d28;--soft:#2a141c;--acc:#fb7185;--acc2:#3d1521}
++:root[data-pal=x1v]:not([data-theme=dark]){--bg:#f6f4fd;--card:#fff;--ink:#1b1830;--mut:#7a7593;--line:#e6e1f5;--soft:#f1eefb;--acc:#6a45e6;--acc2:#ede5ff}
++@media (prefers-color-scheme:dark){:root[data-pal=x1v]:not([data-theme=light]){--bg:#0e0e11;--card:#17171b;--ink:#efedf7;--mut:#9592a6;--line:#2c2a38;--soft:#1c1a24;--acc:#a68bfa;--acc2:#241f3a}}
++:root[data-pal=x1v][data-theme=dark]{--bg:#0e0e11;--card:#17171b;--ink:#efedf7;--mut:#9592a6;--line:#2c2a38;--soft:#1c1a24;--acc:#a68bfa;--acc2:#241f3a}
++:root[data-pal=x1m]:not([data-theme=dark]){--bg:#f1f8f6;--card:#fff;--ink:#11201d;--mut:#6a7f7a;--line:#dceae6;--soft:#e9f5f2;--acc:#0b8a74;--acc2:#d9f3ec}
++@media (prefers-color-scheme:dark){:root[data-pal=x1m]:not([data-theme=light]){--bg:#0f1112;--card:#161a1a;--ink:#e9f3f1;--mut:#8a9d99;--line:#24302e;--soft:#18201f;--acc:#3ccfb4;--acc2:#14302b}}
++:root[data-pal=x1m][data-theme=dark]{--bg:#0f1112;--card:#161a1a;--ink:#e9f3f1;--mut:#8a9d99;--line:#24302e;--soft:#18201f;--acc:#3ccfb4;--acc2:#14302b}
+ *{box-sizing:border-box}
+ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 Vazirmatn,"Segoe UI",Tahoma,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+ .wrap{max-width:560px;margin:0 auto;padding:28px 16px 48px}
+diff --git a/web/app.js b/web/app.js
+index d0446c6..e9b41d6 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -72,14 +72,13 @@ $("#loginForm").addEventListener("submit", async (e) => {
+   } catch (err) { $("#loginErr").textContent = err.message; }
+ });
+ $("#logoutBtn").onclick = guard(async () => { await api("POST", "api/logout"); showLogin(); });
+-// ---------- theme picker (palette, mode, own colour, high contrast; kept in this browser) ----------
++// ---------- theme picker (palette, mode, high contrast; kept in this browser) ----------
+ function renderThemePop() {
+   const c = xoTheme.get(), pop = $("#thPop");
+   pop.innerHTML = `<div class="lbl">${t("thPal")}</div>
+     <div class="thsw">${XO_PALS.map(([k, col]) => `<button type="button" data-pal="${k}" title="${esc(t("thP_" + k))}" class="${c.pal === k && !c.acc ? "on" : ""}" style="background:${col}"></button>`).join("")}</div>
+     <div class="lbl">${t("thMode")}</div>
+     <div class="thmode">${["auto", "light", "dark", "black"].map((m) => `<button type="button" data-mode="${m}" class="${c.mode === m ? "on" : ""}">${t("thM_" + m)}</button>`).join("")}</div>
+-    <div class="throw"><span>${t("thAcc")}</span><span class="inrow"><input type="color" id="thAcc" value="${c.acc || xoTheme.v("--accent", "#2f6f5e")}">${c.acc ? `<button type="button" class="btn ghost small" id="thAccX">${t("thReset")}</button>` : ""}</span></div>
+     <div class="throw"><label><input type="checkbox" id="thHc"${c.hc ? " checked" : ""}> ${t("thHc")}</label></div>`;
+ }
+ $("#themeBtn").onclick = (e) => { e.stopPropagation(); const pop = $("#thPop"); if (pop.classList.toggle("hidden")) return; renderThemePop(); };
+@@ -88,11 +87,9 @@ $("#thPop").addEventListener("click", (e) => {
+   const b = e.target.closest("button"); if (!b) return;
+   if (b.dataset.pal) xoTheme.set({ pal: b.dataset.pal, acc: "" });
+   else if (b.dataset.mode) xoTheme.set({ mode: b.dataset.mode });
+-  else if (b.id === "thAccX") xoTheme.set({ acc: "" });
+   renderThemePop();
+ });
+-$("#thPop").addEventListener("input", (e) => { if (e.target.id === "thAcc") xoTheme.set({ acc: e.target.value }); });
+-$("#thPop").addEventListener("change", (e) => { if (e.target.id === "thHc") xoTheme.set({ hc: e.target.checked }); if (e.target.id === "thAcc") renderThemePop(); });
++$("#thPop").addEventListener("change", (e) => { if (e.target.id === "thHc") xoTheme.set({ hc: e.target.checked }); });
+ document.addEventListener("click", () => $("#thPop").classList.add("hidden"));
+ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#thPop").classList.add("hidden"); });
+ // charts are drawn with the theme's colours: draw them again when it changes
+diff --git a/web/i18n.js b/web/i18n.js
+index 3874733..27789cf 100644
+--- a/web/i18n.js
++++ b/web/i18n.js
+@@ -402,7 +402,6 @@ const T = {
+ "tbSkipped": "የተዘለሉ",
+ "tbSlow": "መካከለኛው ሰርቨር ምላሽ አልሰጠም። በቱነሎች ትር ውስጥ መስመር ላይ መሆኑን ያረጋግጡ።",
+ "tbTitle": "የጅምላ ቱነል",
+-"thAcc": "የራስ ቀለም",
+ "thHc": "ከፍተኛ ንፅፅር",
+ "thM_auto": "ራስ-ሰር",
+ "thM_black": "ጥቁር",
+@@ -410,14 +409,10 @@ const T = {
+ "thM_light": "ብሩህ",
+ "thMode": "ሁነታ",
+ "thP_classic": "ክላሲክ",
+-"thP_emerald": "ኤመራልድ",
+-"thP_gold": "ወርቅ",
+-"thP_ocean": "ውቅያኖስ",
+-"thP_rose": "ሮዝ",
+-"thP_violet": "ወይን ጠጅ",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "ቀለም",
+-"thReset": "ዳግም አስጀምር",
+ "themeT": "ገጽታ",
+ "tnAgo": "በፊት",
+ "tnBusy": "በመካከለኛው ሰርቨር ላይ ተይዟል",
+@@ -908,7 +903,6 @@ const T = {
+ "tbSkipped": "تم تخطيه",
+ "tbSlow": "لم يستجب الخادم الوسيط. تحقق من أنه متصل في تبويب الأنفاق.",
+ "tbTitle": "نفق جماعي",
+-"thAcc": "لون مخصص",
+ "thHc": "تباين عالٍ",
+ "thM_auto": "تلقائي",
+ "thM_black": "أسود",
+@@ -916,14 +910,10 @@ const T = {
+ "thM_light": "فاتح",
+ "thMode": "الوضع",
+ "thP_classic": "كلاسيكي",
+-"thP_emerald": "زمردي",
+-"thP_gold": "ذهبي",
+-"thP_ocean": "محيطي",
+-"thP_rose": "وردي",
+-"thP_violet": "بنفسجي",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "اللون",
+-"thReset": "استعادة",
+ "themeT": "السمة",
+ "tnAgo": "مضت",
+ "tnBusy": "مشغول على الخادم الوسيط",
+@@ -1414,7 +1404,6 @@ const T = {
+ "tbSkipped": "Прапушчана",
+ "tbSlow": "Прамежкавы сервер не адказаў. Праверце, ці ён у сетцы, на ўкладцы «Тунэль».",
+ "tbTitle": "Масавы тунэль",
+-"thAcc": "Свой колер",
+ "thHc": "Высокі кантраст",
+ "thM_auto": "Аўта",
+ "thM_black": "Чорная",
+@@ -1422,14 +1411,10 @@ const T = {
+ "thM_light": "Светлая",
+ "thMode": "Рэжым",
+ "thP_classic": "Класіка",
+-"thP_emerald": "Смарагдавая",
+-"thP_gold": "Залатая",
+-"thP_ocean": "Акіян",
+-"thP_rose": "Ружовая",
+-"thP_violet": "Фіялетавая",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "Колер",
+-"thReset": "Скінуць",
+ "themeT": "Тэма",
+ "tnAgo": "таму",
+ "tnBusy": "заняты на прамежкавым серверы",
+@@ -1920,7 +1905,6 @@ const T = {
+ "tbSkipped": "Skipped",
+ "tbSlow": "The middle server did not answer. Check it is online in the Tunnels tab.",
+ "tbTitle": "Bulk tunnel",
+-"thAcc": "Own colour",
+ "thHc": "High contrast",
+ "thM_auto": "Auto",
+ "thM_black": "Black",
+@@ -1928,14 +1912,10 @@ const T = {
+ "thM_light": "Light",
+ "thMode": "Mode",
+ "thP_classic": "Classic",
+-"thP_emerald": "Emerald",
+-"thP_gold": "Gold",
+-"thP_ocean": "Ocean",
+-"thP_rose": "Rose",
+-"thP_violet": "Violet",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "Colour",
+-"thReset": "Reset",
+ "themeT": "Theme",
+ "tnAgo": "ago",
+ "tnBusy": "busy on middle server",
+@@ -2426,7 +2406,6 @@ const T = {
+ "tbSkipped": "Omitidas",
+ "tbSlow": "El servidor intermedio no respondió. Compruebe que esté en línea en la pestaña Túneles.",
+ "tbTitle": "Túnel masivo",
+-"thAcc": "Color propio",
+ "thHc": "Alto contraste",
+ "thM_auto": "Auto",
+ "thM_black": "Negro",
+@@ -2434,14 +2413,10 @@ const T = {
+ "thM_light": "Claro",
+ "thMode": "Modo",
+ "thP_classic": "Clásico",
+-"thP_emerald": "Esmeralda",
+-"thP_gold": "Oro",
+-"thP_ocean": "Océano",
+-"thP_rose": "Rosa",
+-"thP_violet": "Violeta",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "Color",
+-"thReset": "Restablecer",
+ "themeT": "Tema",
+ "tnAgo": "atrás",
+ "tnBusy": "ocupado en el servidor intermedio",
+@@ -2932,7 +2907,6 @@ const T = {
+ "tbSkipped": "رد شدند",
+ "tbSlow": "سرور میانی جواب نداد. آنلاین بودنش را در تب تانل چک کنید.",
+ "tbTitle": "تانل گروهی",
+-"thAcc": "رنگ دلخواه",
+ "thHc": "کنتراست بالا",
+ "thM_auto": "خودکار",
+ "thM_black": "مشکی",
+@@ -2940,14 +2914,10 @@ const T = {
+ "thM_light": "روشن",
+ "thMode": "حالت",
+ "thP_classic": "کلاسیک",
+-"thP_emerald": "زمردی",
+-"thP_gold": "طلایی",
+-"thP_ocean": "اقیانوسی",
+-"thP_rose": "صورتی",
+-"thP_violet": "بنفش",
+ "thP_x1": "X1",
++"thP_x1m": "X1 نعنایی",
++"thP_x1v": "X1 بنفش",
+ "thPal": "رنگ",
+-"thReset": "پیش‌فرض",
+ "themeT": "تم",
+ "tnAgo": "پیش",
+ "tnBusy": "اشغال روی سرور میانی",
+@@ -3438,7 +3408,6 @@ const T = {
+ "tbSkipped": "건너뜀",
+ "tbSlow": "중계 서버가 응답하지 않습니다. 터널 탭에서 온라인 상태인지 확인하세요.",
+ "tbTitle": "일괄 터널",
+-"thAcc": "사용자 색상",
+ "thHc": "고대비",
+ "thM_auto": "자동",
+ "thM_black": "검정",
+@@ -3446,14 +3415,10 @@ const T = {
+ "thM_light": "밝게",
+ "thMode": "모드",
+ "thP_classic": "클래식",
+-"thP_emerald": "에메랄드",
+-"thP_gold": "골드",
+-"thP_ocean": "오션",
+-"thP_rose": "로즈",
+-"thP_violet": "보라",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "색상",
+-"thReset": "초기화",
+ "themeT": "테마",
+ "tnAgo": "전",
+ "tnBusy": "중계 서버에서 사용 중",
+@@ -3944,7 +3909,6 @@ const T = {
+ "tbSkipped": "ကျော်ခဲ့သည်",
+ "tbSlow": "ကြားခံဆာဗာက မတုံ့ပြန်ပါ။ Tunnel tab တွင် အွန်လိုင်းဖြစ်မဖြစ် စစ်ပါ။",
+ "tbTitle": "အစုလိုက် tunnel",
+-"thAcc": "ကိုယ်ပိုင်အရောင်",
+ "thHc": "ခြားနားမှုမြင့်",
+ "thM_auto": "အလိုအလျောက်",
+ "thM_black": "အနက်",
+@@ -3952,14 +3916,10 @@ const T = {
+ "thM_light": "အလင်း",
+ "thMode": "မုဒ်",
+ "thP_classic": "ဂန္ထဝင်",
+-"thP_emerald": "မြ",
+-"thP_gold": "ရွှေ",
+-"thP_ocean": "သမုဒ္ဒရာ",
+-"thP_rose": "နှင်းဆီ",
+-"thP_violet": "ခရမ်း",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "အရောင်",
+-"thReset": "ပြန်သတ်မှတ်",
+ "themeT": "အပြင်အဆင်",
+ "tnAgo": "အကြာက",
+ "tnBusy": "ကြားခံဆာဗာတွင် အသုံးပြုနေသည်",
+@@ -4450,7 +4410,6 @@ const T = {
+ "tbSkipped": "Пропущено",
+ "tbSlow": "Промежуточный сервер не ответил. Проверьте на вкладке «Туннель», что он в сети.",
+ "tbTitle": "Массовый туннель",
+-"thAcc": "Свой цвет",
+ "thHc": "Высокий контраст",
+ "thM_auto": "Авто",
+ "thM_black": "Чёрная",
+@@ -4458,14 +4417,10 @@ const T = {
+ "thM_light": "Светлая",
+ "thMode": "Режим",
+ "thP_classic": "Классика",
+-"thP_emerald": "Изумрудная",
+-"thP_gold": "Золотая",
+-"thP_ocean": "Океан",
+-"thP_rose": "Розовая",
+-"thP_violet": "Фиолетовая",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "Цвет",
+-"thReset": "Сбросить",
+ "themeT": "Тема",
+ "tnAgo": "назад",
+ "tnBusy": "занят на промежуточном сервере",
+@@ -4956,7 +4911,6 @@ const T = {
+ "tbSkipped": "ተሓሊፉ",
+ "tbSlow": "ማእከላይ ሰርቨር ኣይመለሰን። ኣብ ክፍሊ ቶነላት ንቑሕ ምዃኑ ኣረጋግጽ።",
+ "tbTitle": "ብጅምላ ቶነል",
+-"thAcc": "ናይ ገዛእ ርእስኻ ሕብሪ",
+ "thHc": "ልዑል ፍልልይ",
+ "thM_auto": "ብርእሱ",
+ "thM_black": "ጸሊም",
+@@ -4964,14 +4918,10 @@ const T = {
+ "thM_light": "ብሩህ",
+ "thMode": "ኩነታት",
+ "thP_classic": "ክላሲክ",
+-"thP_emerald": "ኤመራልድ",
+-"thP_gold": "ወርቂ",
+-"thP_ocean": "ውቅያኖስ",
+-"thP_rose": "ሮዛ",
+-"thP_violet": "ሊላ",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "ሕብሪ",
+-"thReset": "ዳግም ኣጀምር",
+ "themeT": "ገጽታ",
+ "tnAgo": "ሓሊፉ",
+ "tnBusy": "ኣብ ማእከላይ ሰርቨር ተታሒዙ",
+@@ -5462,7 +5412,6 @@ const T = {
+ "tbSkipped": "Geçildi",
+ "tbSlow": "Aralyk serwer jogap bermedi. Tuneller bölüminde onuň onlaýndygyny barlaň.",
+ "tbTitle": "Toplumlaýyn tunel",
+-"thAcc": "Öz reňkiň",
+ "thHc": "Ýokary kontrast",
+ "thM_auto": "Awtomatik",
+ "thM_black": "Gara",
+@@ -5470,14 +5419,10 @@ const T = {
+ "thM_light": "Açyk",
+ "thMode": "Tertip",
+ "thP_classic": "Klassik",
+-"thP_emerald": "Zümerret",
+-"thP_gold": "Altyn",
+-"thP_ocean": "Okean",
+-"thP_rose": "Gülgüne",
+-"thP_violet": "Gyrmyzy-gök",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "Reňk",
+-"thReset": "Yzyna gaýtar",
+ "themeT": "Tema",
+ "tnAgo": "öň",
+ "tnBusy": "aralyk serwerde eýelenen",
+@@ -5968,7 +5913,6 @@ const T = {
+ "tbSkipped": "Atlandı",
+ "tbSlow": "Ara sunucu yanıt vermedi. Tüneller sekmesinden çevrimiçi olduğunu kontrol edin.",
+ "tbTitle": "Toplu tünel",
+-"thAcc": "Özel renk",
+ "thHc": "Yüksek kontrast",
+ "thM_auto": "Otomatik",
+ "thM_black": "Siyah",
+@@ -5976,14 +5920,10 @@ const T = {
+ "thM_light": "Açık",
+ "thMode": "Mod",
+ "thP_classic": "Klasik",
+-"thP_emerald": "Zümrüt",
+-"thP_gold": "Altın",
+-"thP_ocean": "Okyanus",
+-"thP_rose": "Gül",
+-"thP_violet": "Mor",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "Renk",
+-"thReset": "Sıfırla",
+ "themeT": "Tema",
+ "tnAgo": "önce",
+ "tnBusy": "ara sunucuda meşgul",
+@@ -6474,7 +6414,6 @@ const T = {
+ "tbSkipped": "چھوڑ دیا گیا",
+ "tbSlow": "درمیانی سرور نے جواب نہیں دیا۔ ٹنلز ٹیب میں دیکھیں کہ وہ آن لائن ہے۔",
+ "tbTitle": "اجتماعی ٹنل",
+-"thAcc": "اپنا رنگ",
+ "thHc": "زیادہ کنٹراسٹ",
+ "thM_auto": "خودکار",
+ "thM_black": "سیاہ",
+@@ -6482,14 +6421,10 @@ const T = {
+ "thM_light": "روشن",
+ "thMode": "موڈ",
+ "thP_classic": "کلاسک",
+-"thP_emerald": "زمردی",
+-"thP_gold": "سنہری",
+-"thP_ocean": "سمندری",
+-"thP_rose": "گلابی",
+-"thP_violet": "بنفشی",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "رنگ",
+-"thReset": "ری سیٹ",
+ "themeT": "تھیم",
+ "tnAgo": "پہلے",
+ "tnBusy": "درمیانی سرور پر مصروف",
+@@ -6980,7 +6915,6 @@ const T = {
+ "tbSkipped": "Bỏ qua",
+ "tbSlow": "Máy chủ trung gian không phản hồi. Hãy kiểm tra xem nó có trực tuyến trong tab Đường hầm.",
+ "tbTitle": "Tạo đường hầm hàng loạt",
+-"thAcc": "Màu riêng",
+ "thHc": "Tương phản cao",
+ "thM_auto": "Tự động",
+ "thM_black": "Đen",
+@@ -6988,14 +6922,10 @@ const T = {
+ "thM_light": "Sáng",
+ "thMode": "Chế độ",
+ "thP_classic": "Cổ điển",
+-"thP_emerald": "Ngọc lục bảo",
+-"thP_gold": "Vàng",
+-"thP_ocean": "Đại dương",
+-"thP_rose": "Hồng",
+-"thP_violet": "Tím",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "Màu",
+-"thReset": "Đặt lại",
+ "themeT": "Giao diện",
+ "tnAgo": "trước",
+ "tnBusy": "bận trên máy chủ trung gian",
+@@ -7486,7 +7416,6 @@ const T = {
+ "tbSkipped": "已跳过",
+ "tbSlow": "中转服务器无响应。请在“隧道”标签页中检查其是否在线。",
+ "tbTitle": "批量隧道",
+-"thAcc": "自定义颜色",
+ "thHc": "高对比度",
+ "thM_auto": "自动",
+ "thM_black": "纯黑",
+@@ -7494,14 +7423,10 @@ const T = {
+ "thM_light": "浅色",
+ "thMode": "模式",
+ "thP_classic": "经典",
+-"thP_emerald": "翡翠",
+-"thP_gold": "金色",
+-"thP_ocean": "海洋",
+-"thP_rose": "玫瑰",
+-"thP_violet": "紫罗兰",
+ "thP_x1": "X1",
++"thP_x1m": "X1 Mint",
++"thP_x1v": "X1 Violet",
+ "thPal": "颜色",
+-"thReset": "重置",
+ "themeT": "主题",
+ "tnAgo": "前",
+ "tnBusy": "中转服务器上已占用",
+diff --git a/web/index.html b/web/index.html
+index fbc075f..ce1d30e 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -6,8 +6,8 @@
+ <meta name="theme-color" content="#f6f5f2">
+ <title>XRay One</title>
+ <link rel="icon" type="image/svg+xml" href="icon.svg">
+-<script src="theme.js?v=0.28.1"></script>
+-<link rel="stylesheet" href="style.css?v=0.28.1">
++<script src="theme.js?v=0.28.2"></script>
++<link rel="stylesheet" href="style.css?v=0.28.2">
+ </head>
+ <body>
+ <div id="login" class="login hidden">
+@@ -215,7 +215,7 @@
+ <div id="modal" class="modal hidden"><div class="card modal-card" id="modalBody"></div></div>
+ <div id="toast" class="toast hidden"></div>
+ <script src="langpick.js?v=0.14.0"></script>
+-<script src="i18n.js?v=0.28.1"></script>
+-<script src="app.js?v=0.28.1"></script>
++<script src="i18n.js?v=0.28.2"></script>
++<script src="app.js?v=0.28.2"></script>
+ </body>
+ </html>
+diff --git a/web/style.css b/web/style.css
+index 3bc577a..45c4bc3 100644
+--- a/web/style.css
++++ b/web/style.css
+@@ -342,16 +342,6 @@ body{background:var(--bg) var(--bgfx) fixed;transition:background-color .25s,col
+ /* palettes: light and dark for each, classic keeps the old colours */
+ :root[data-pal=classic][data-theme=light]{--dl:#27ae60;--ul:#e5484d}
+ :root[data-pal=classic][data-theme=dark]{--dl:#3ccf7d;--ul:#f06367}
+-:root[data-pal=violet][data-theme=dark]{--bg:#0c0a1d;--card:#14112a;--ink:#ece9fb;--muted:#8f89b3;--line:#262046;--soft:#221c45;--accent:#8b5cf6;--accent-ink:#fff;--ok:#34d399;--warn:#fb7185;--dl:#818cf8;--ul:#f472b6;--glow:rgba(139,92,246,.18);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(139,92,246,.16),transparent 60%),radial-gradient(900px 400px at 0% 110%,rgba(236,72,153,.08),transparent 60%)}
+-:root[data-pal=violet][data-theme=light]{--bg:#f6f5fd;--card:#fff;--ink:#1c1830;--muted:#7a7593;--line:#e9e6f5;--soft:#f0ecff;--accent:#7c3aed;--accent-ink:#fff;--ok:#16a34a;--warn:#db2777;--dl:#6d5dfc;--ul:#d63c86;--shadow:0 1px 2px rgba(60,40,140,.05),0 10px 30px rgba(60,40,140,.06)}
+-:root[data-pal=emerald][data-theme=dark]{--bg:#06120e;--card:#0b1c16;--ink:#e4f3ec;--muted:#86a79a;--line:#17332a;--soft:#11302a;--accent:#10b981;--accent-ink:#03140e;--ok:#34d399;--warn:#f59e0b;--dl:#34d399;--ul:#fbbf24;--glow:rgba(16,185,129,.16);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(16,185,129,.13),transparent 60%)}
+-:root[data-pal=emerald][data-theme=light]{--bg:#f3f7f5;--card:#fff;--ink:#14201b;--muted:#6d7f77;--line:#e1ebe6;--soft:#e6f5ee;--accent:#0f9f6e;--accent-ink:#fff;--ok:#0f9f6e;--warn:#d9480f;--dl:#10b981;--ul:#e8793a}
+-:root[data-pal=gold][data-theme=light]{--bg:#fbf7ee;--card:#fffdf8;--ink:#2a2218;--muted:#8a7d66;--line:#efe6d3;--soft:#f8eed8;--accent:#c48a17;--accent-ink:#fff;--ok:#2f9e5b;--warn:#c2410c;--dl:#d9a033;--ul:#e0663c;--shadow:0 1px 2px rgba(120,90,20,.05),0 10px 30px rgba(120,90,20,.06)}
+-:root[data-pal=gold][data-theme=dark]{--bg:#13100a;--card:#1c1810;--ink:#f3ecdc;--muted:#a49678;--line:#332b1b;--soft:#2d2514;--accent:#e0aa3e;--accent-ink:#1a1408;--ok:#4ade80;--warn:#f97316;--dl:#e0aa3e;--ul:#ef6f4a;--glow:rgba(224,170,62,.14);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(224,170,62,.10),transparent 60%)}
+-:root[data-pal=ocean][data-theme=dark]{--bg:#06101d;--card:#0c192c;--ink:#e4eefb;--muted:#8199b8;--line:#1a2c47;--soft:#112847;--accent:#38bdf8;--accent-ink:#04121f;--ok:#34d399;--warn:#fb7185;--dl:#38bdf8;--ul:#f472b6;--glow:rgba(56,189,248,.15);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(56,189,248,.12),transparent 60%)}
+-:root[data-pal=ocean][data-theme=light]{--bg:#f2f7fc;--card:#fff;--ink:#102033;--muted:#6b7d93;--line:#dfe8f2;--soft:#e4f1fb;--accent:#0284c7;--accent-ink:#fff;--ok:#059669;--warn:#e11d48;--dl:#0ea5e9;--ul:#e11d74}
+-:root[data-pal=rose][data-theme=dark]{--bg:#140a0e;--card:#1e1016;--ink:#fbe9ef;--muted:#b08b98;--line:#3a1d28;--soft:#3a1424;--accent:#f43f5e;--accent-ink:#fff;--ok:#34d399;--warn:#fb923c;--dl:#fb7185;--ul:#a78bfa;--glow:rgba(244,63,94,.15);--bgfx:radial-gradient(1200px 500px at 85% -10%,rgba(244,63,94,.12),transparent 60%)}
+-:root[data-pal=rose][data-theme=light]{--bg:#fdf5f7;--card:#fff;--ink:#2a1219;--muted:#8d6f79;--line:#f3e1e6;--soft:#fde7ec;--accent:#e11d48;--accent-ink:#fff;--ok:#059669;--warn:#c2410c;--dl:#f43f5e;--ul:#8b5cf6}
+ /* own accent colour: the soft tint follows it */
+ :root[data-pal][data-theme][style*="--accent"]{--soft:color-mix(in srgb,var(--accent) 16%,var(--card))}
+ /* true black (OLED) on top of any palette */
+@@ -438,11 +428,19 @@ h2 .hq .qm::after,h3 .hq .qm::after{font-size:.8rem}
+ .ibpane{min-height:120px;align-content:start}
+ .fhead.sys{opacity:.85}
+ 
+-/* X1 palette: the X1 app's look, near-black with soft gold, pill buttons */
+-:root[data-pal=x1][data-theme=dark]{--bg:#0b0b0c;--card:#151516;--ink:#ededee;--muted:#8e8e94;--line:#2a2a2d;--soft:#2a2418;--accent:#d6b278;--accent-ink:#1a1408;--ok:#4ade80;--warn:#f0806a;--dl:#d6b278;--ul:#e8875f;--glow:rgba(214,178,120,.10);--bgfx:none;--shadow:none;--radius:22px}
+-:root[data-pal=x1][data-theme=light]{--bg:#f7f3ea;--card:#fffdf8;--ink:#1e1b16;--muted:#857b6a;--line:#e9e0cd;--soft:#f3e8d2;--accent:#b8904e;--accent-ink:#fff;--ok:#2f9e5b;--warn:#c2410c;--dl:#b8904e;--ul:#d96c45;--radius:22px}
+-:root[data-pal=x1] .btn{border-radius:999px}
+-:root[data-pal=x1] .btn.primary{background:linear-gradient(135deg,#e6c792,var(--accent) 55%,#b8904e);color:#1a1408}
+-:root[data-pal=x1] nav button.active{background:linear-gradient(135deg,#e6c792,var(--accent) 60%,#b8904e);color:#1a1408}
+-:root[data-pal=x1][data-theme=dark] .card{border-color:#262629}
+-:root[data-pal=x1] input,:root[data-pal=x1] select,:root[data-pal=x1] textarea{border-radius:14px}
++/* X1 family: the X1 app's look. Near-black, pill buttons, gradient primary (--g1 to --g2).
++   x1 = gold (default X1), x1v = lavender, x1m = mint */
++:root[data-pal=x1][data-theme=dark]{--bg:#0b0b0c;--card:#151516;--ink:#ededee;--muted:#8e8e94;--line:#2a2a2d;--soft:#2a2418;--accent:#d6b278;--accent-ink:#1a1408;--g1:#e6c792;--g2:#b8904e;--ok:#4ade80;--warn:#f0806a;--dl:#d6b278;--ul:#e8875f;--glow:rgba(214,178,120,.10)}
++:root[data-pal=x1][data-theme=light]{--bg:#f7f3ea;--card:#fffdf8;--ink:#1e1b16;--muted:#857b6a;--line:#e9e0cd;--soft:#f3e8d2;--accent:#b8904e;--accent-ink:#1a1408;--g1:#e6c792;--g2:#b8904e;--ok:#2f9e5b;--warn:#c2410c;--dl:#b8904e;--ul:#d96c45}
++:root[data-pal=x1v][data-theme=dark]{--bg:#0e0e11;--card:#17171b;--ink:#efedf7;--muted:#9592a6;--line:#2c2a38;--soft:#241f3a;--accent:#a68bfa;--accent-ink:#140b2e;--g1:#c4b0ff;--g2:#7d5cf0;--ok:#4ade80;--warn:#f87197;--dl:#a68bfa;--ul:#f0a35e;--glow:rgba(166,139,250,.14)}
++:root[data-pal=x1v][data-theme=light]{--bg:#f6f4fd;--card:#fff;--ink:#1b1830;--muted:#7a7593;--line:#e6e1f5;--soft:#efeaff;--accent:#7d5cf0;--accent-ink:#fff;--g1:#a68bfa;--g2:#6a45e6;--ok:#16a34a;--warn:#db2777;--dl:#7d5cf0;--ul:#e07a2e}
++:root[data-pal=x1m][data-theme=dark]{--bg:#0f1112;--card:#161a1a;--ink:#e9f3f1;--muted:#8a9d99;--line:#24302e;--soft:#14302b;--accent:#3ccfb4;--accent-ink:#03201a;--g1:#5fe3c9;--g2:#22ab93;--ok:#4ade80;--warn:#f87171;--dl:#3ccfb4;--ul:#f0b35e;--glow:rgba(60,207,180,.16)}
++:root[data-pal=x1m][data-theme=light]{--bg:#f1f8f6;--card:#fff;--ink:#11201d;--muted:#6a7f7a;--line:#dceae6;--soft:#e0f5f0;--accent:#0f9e86;--accent-ink:#fff;--g1:#2fc9ad;--g2:#0b8a74;--ok:#0f9e86;--warn:#d9480f;--dl:#0f9e86;--ul:#e07a2e}
++:root[data-pal^=x1]{--radius:22px;--bgfx:none;--shadow:none}
++:root[data-pal^=x1] .btn{border-radius:999px}
++:root[data-pal^=x1] .btn.primary,:root[data-pal^=x1] nav button.active{background:linear-gradient(135deg,var(--g1),var(--g2));color:var(--accent-ink);border-color:transparent}
++:root[data-pal^=x1][data-theme=dark] .btn.primary,:root[data-pal^=x1][data-theme=dark] nav button.active{box-shadow:0 0 18px var(--glow)}
++:root[data-pal^=x1][data-theme=dark] .card{border-color:color-mix(in srgb,var(--accent) 10%,var(--line))}
++:root[data-pal^=x1] input,:root[data-pal^=x1] select,:root[data-pal^=x1] textarea{border-radius:14px}
++:root[data-pal^=x1] nav button:not(.badge)::after{display:none}
++:root[data-pal^=x1] nav button.active{padding-inline:1.1rem}
+diff --git a/web/theme.js b/web/theme.js
+index 32d1610..875cc5f 100644
+--- a/web/theme.js
++++ b/web/theme.js
+@@ -2,8 +2,7 @@
+ // Loaded in <head> so the first paint already has the right colours. Kept in this browser only.
+ "use strict";
+ var XO_PALS = [
+-  ["classic", "#2f6f5e"], ["x1", "#d6b278"], ["violet", "#8b5cf6"], ["emerald", "#10b981"],
+-  ["gold", "#d4a03a"], ["ocean", "#38bdf8"], ["rose", "#f43f5e"]
++  ["classic", "#2f6f5e"], ["x1", "#d6b278"], ["x1v", "#a68bfa"], ["x1m", "#3ccfb4"]
+ ];
+ var xoTheme = (function () {
+   var d = document.documentElement, mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+@@ -15,6 +14,9 @@ var xoTheme = (function () {
+     acc: get("xo_acc", ""),
+     hc: get("xo_hc", "") === "1"
+   };
++  // palettes dropped in 0.28.2 (and an own accent colour) fall back to classic
++  if (!XO_PALS.some(function (p) { return p[0] === cur.pal; })) { cur.pal = "classic"; put("xo_pal", ""); }
++  if (cur.acc) { cur.acc = ""; put("xo_acc", ""); }
+   if (cur.mode !== "light" && cur.mode !== "dark" && cur.mode !== "black") cur.mode = "auto";
+   var listeners = [];
+   function dark() { return cur.mode === "dark" || cur.mode === "black" || (cur.mode === "auto" && !!(mq && mq.matches)); }

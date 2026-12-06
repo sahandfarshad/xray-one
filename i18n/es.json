@@ -525,15 +525,8 @@
  "panel.thM_light": "Claro",
  "panel.thM_dark": "Oscuro",
  "panel.thM_black": "Negro",
- "panel.thAcc": "Color propio",
- "panel.thReset": "Restablecer",
  "panel.thHc": "Alto contraste",
  "panel.thP_classic": "Clásico",
- "panel.thP_violet": "Violeta",
- "panel.thP_emerald": "Esmeralda",
- "panel.thP_gold": "Oro",
- "panel.thP_ocean": "Océano",
- "panel.thP_rose": "Rosa",
  "panel.gTunTitle": "Servidores intermedios",
  "panel.gOpen": "Abrir",
  "panel.gWarpOn": "Activo",
@@ -546,5 +539,7 @@
  "panel.ibTab_adv": "Avanzado",
  "panel.sysFolder": "Sistema",
  "panel.sysFolderQ": "Entradas que necesita el propio panel (API de Xray, túneles, comprobación de WARP). El panel las crea y mantiene; no las uses para clientes.",
- "panel.thP_x1": "X1"
+ "panel.thP_x1": "X1",
+ "panel.thP_x1v": "X1 Violet",
+ "panel.thP_x1m": "X1 Mint"
 }
