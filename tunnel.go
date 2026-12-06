@@ -483,6 +483,63 @@ func (a *App) ensureTunnelSettings(root *OMap) error {
 }
 
 // targetOf returns where traffic for a tunneled inbound goes on this server.
+// closeTunneled makes a tunneled inbound reachable only through its tunnel:
+// it listens on 127.0.0.1 (the tunnel hands traffic over on this server), so
+// the direct link to this server's IP stops working. When the inbound has no
+// tunnel any more, its old listen address comes back.
+func (a *App) closeTunneled(root *OMap, tmap map[string][]TunnelUse) {
+	s := a.store
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for i, v := range asArr(root.Get("inbounds")) {
+		ib := asMap(v)
+		if ib == nil || isSystemTag(asStr(ib.Get("tag"))) {
+			continue
+		}
+		id := inboundID(ib, i)
+		listen := asStr(ib.Get("listen"))
+		if strings.HasPrefix(listen, "/") || strings.HasPrefix(listen, "@") {
+			continue // unix socket
+		}
+		if _, p := targetOf(ib); len(tmap[id]) > 0 && p > 0 {
+			if listen != "127.0.0.1" {
+				if s.TunnelListen == nil {
+					s.TunnelListen = map[string]string{}
+				}
+				s.TunnelListen[id] = listen
+				ib.Set("listen", "127.0.0.1")
+				changed = true
+			}
+			continue
+		}
+		if prev, ok := s.TunnelListen[id]; ok && len(tmap[id]) == 0 {
+			if listen == "127.0.0.1" {
+				if prev == "" {
+					ib.Delete("listen")
+				} else {
+					ib.Set("listen", prev)
+				}
+			}
+			delete(s.TunnelListen, id)
+			changed = true
+		}
+	}
+	if changed {
+		_ = s.saveLocked()
+	}
+}
+
+// tunneledIn reports whether an inbound goes through a middle server.
+func tunneledIn(relays []Relay) bool {
+	for _, r := range relays {
+		if r.Tunnel != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func targetOf(ib *OMap) (host string, port int) {
 	port, _ = strconv.Atoi(linkPort(ib))
 	host = asStr(ib.Get("listen"))
@@ -499,6 +556,7 @@ func targetOf(ib *OMap) (host string, port int) {
 // that only lets tunnel traffic reach the tunneled inbounds and the panel.
 func (a *App) applyTunnelConfig(root *OMap) error {
 	servers, set, tmap := a.store.TunnelsCopy()
+	a.closeTunneled(root, tmap)
 	// remove when unused
 	if len(servers) == 0 {
 		var keep []any
@@ -908,6 +966,9 @@ func (a *App) fwdFor(root *OMap, id string) []fwdPort {
 func (a *App) relaysFor(id string) []Relay {
 	rl := a.store.RelaysOf(id)
 	servers, _, tmap := a.store.TunnelsCopy()
+	if len(tmap[id]) > 0 {
+		rl = nil // it listens only for its tunnel; relays to this server's port can't reach it
+	}
 	for _, u := range tmap[id] {
 		for _, s := range servers {
 			if s.ID != u.Server {

@@ -72,6 +72,9 @@ type Store struct {
 	TunnelCfg TunnelSettings         `json:"tunnelCfg"`
 	TunnelUse map[string][]TunnelUse `json:"tunnelUse,omitempty"`
 	TunnelMap map[string][]string    `json:"tunnelMap,omitempty"` // v0.4.0, migrated
+	// TunnelListen: the listen address a tunneled inbound had before it was
+	// closed to the outside (127.0.0.1); put back when its tunnel goes.
+	TunnelListen map[string]string `json:"tunnelListen,omitempty"`
 	// anti-sanction entry (sni.go)
 	Sni SniSettings `json:"sni,omitempty"`
 	// WARP exit for chosen sites (warp.go)

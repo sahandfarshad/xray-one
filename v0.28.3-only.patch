@@ -1,0 +1,233 @@
+diff --git a/README.md b/README.md
+index cc15df2..59acb3e 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.28.3
++
++- A tunneled inbound is tunnel-only: it listens on 127.0.0.1 on the main server, so the direct link to the main server's IP no longer works and is no longer shown (panel, QR, subscription). Manual relay addresses for that inbound are left out too, since they reach the main server's port directly. When the inbound's tunnel is removed, its old listen address comes back. For a direct inbound, add a new one on another port.
++
+ ## v0.28.2
+ 
+ - Colours trimmed to Classic and the X1 family: X1 (gold), X1 Violet and X1 Mint (from the X1 app's WireGuard and VPN screens). Modes stay: auto, light, dark, true black. The own-accent picker is gone; a browser that had a removed colour goes back to Classic.
+diff --git a/main.go b/main.go
+index a779c6b..b9230a6 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.28.2"
++var version = "0.28.3"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/state.go b/state.go
+index d520ad6..863cf0e 100644
+--- a/state.go
++++ b/state.go
+@@ -72,6 +72,9 @@ type Store struct {
+ 	TunnelCfg TunnelSettings         `json:"tunnelCfg"`
+ 	TunnelUse map[string][]TunnelUse `json:"tunnelUse,omitempty"`
+ 	TunnelMap map[string][]string    `json:"tunnelMap,omitempty"` // v0.4.0, migrated
++	// TunnelListen: the listen address a tunneled inbound had before it was
++	// closed to the outside (127.0.0.1); put back when its tunnel goes.
++	TunnelListen map[string]string `json:"tunnelListen,omitempty"`
+ 	// anti-sanction entry (sni.go)
+ 	Sni SniSettings `json:"sni,omitempty"`
+ 	// WARP exit for chosen sites (warp.go)
+diff --git a/tunnel.go b/tunnel.go
+index 4e1fbc8..8438fce 100644
+--- a/tunnel.go
++++ b/tunnel.go
+@@ -483,6 +483,63 @@ func (a *App) ensureTunnelSettings(root *OMap) error {
+ }
+ 
+ // targetOf returns where traffic for a tunneled inbound goes on this server.
++// closeTunneled makes a tunneled inbound reachable only through its tunnel:
++// it listens on 127.0.0.1 (the tunnel hands traffic over on this server), so
++// the direct link to this server's IP stops working. When the inbound has no
++// tunnel any more, its old listen address comes back.
++func (a *App) closeTunneled(root *OMap, tmap map[string][]TunnelUse) {
++	s := a.store
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	changed := false
++	for i, v := range asArr(root.Get("inbounds")) {
++		ib := asMap(v)
++		if ib == nil || isSystemTag(asStr(ib.Get("tag"))) {
++			continue
++		}
++		id := inboundID(ib, i)
++		listen := asStr(ib.Get("listen"))
++		if strings.HasPrefix(listen, "/") || strings.HasPrefix(listen, "@") {
++			continue // unix socket
++		}
++		if _, p := targetOf(ib); len(tmap[id]) > 0 && p > 0 {
++			if listen != "127.0.0.1" {
++				if s.TunnelListen == nil {
++					s.TunnelListen = map[string]string{}
++				}
++				s.TunnelListen[id] = listen
++				ib.Set("listen", "127.0.0.1")
++				changed = true
++			}
++			continue
++		}
++		if prev, ok := s.TunnelListen[id]; ok && len(tmap[id]) == 0 {
++			if listen == "127.0.0.1" {
++				if prev == "" {
++					ib.Delete("listen")
++				} else {
++					ib.Set("listen", prev)
++				}
++			}
++			delete(s.TunnelListen, id)
++			changed = true
++		}
++	}
++	if changed {
++		_ = s.saveLocked()
++	}
++}
++
++// tunneledIn reports whether an inbound goes through a middle server.
++func tunneledIn(relays []Relay) bool {
++	for _, r := range relays {
++		if r.Tunnel != "" {
++			return true
++		}
++	}
++	return false
++}
++
+ func targetOf(ib *OMap) (host string, port int) {
+ 	port, _ = strconv.Atoi(linkPort(ib))
+ 	host = asStr(ib.Get("listen"))
+@@ -499,6 +556,7 @@ func targetOf(ib *OMap) (host string, port int) {
+ // that only lets tunnel traffic reach the tunneled inbounds and the panel.
+ func (a *App) applyTunnelConfig(root *OMap) error {
+ 	servers, set, tmap := a.store.TunnelsCopy()
++	a.closeTunneled(root, tmap)
+ 	// remove when unused
+ 	if len(servers) == 0 {
+ 		var keep []any
+@@ -908,6 +966,9 @@ func (a *App) fwdFor(root *OMap, id string) []fwdPort {
+ func (a *App) relaysFor(id string) []Relay {
+ 	rl := a.store.RelaysOf(id)
+ 	servers, _, tmap := a.store.TunnelsCopy()
++	if len(tmap[id]) > 0 {
++		rl = nil // it listens only for its tunnel; relays to this server's port can't reach it
++	}
+ 	for _, u := range tmap[id] {
+ 		for _, s := range servers {
+ 			if s.ID != u.Server {
+diff --git a/tunnel_close_test.go b/tunnel_close_test.go
+new file mode 100644
+index 0000000..e017bfe
+--- /dev/null
++++ b/tunnel_close_test.go
+@@ -0,0 +1,34 @@
++package main
++
++import "testing"
++
++func TestCloseTunneled(t *testing.T) {
++	a := &App{store: &Store{dir: t.TempDir()}}
++	root := NewOMap()
++	root.Set("inbounds", []any{
++		om("tag", "a", "port", 443, "protocol", "vless"),
++		om("tag", "b", "listen", "0.0.0.0", "port", 8443, "protocol", "vless"),
++		om("tag", "c", "listen", "127.0.0.1", "port", 9000, "protocol", "vless"),
++	})
++	use := map[string][]TunnelUse{"a": {{Server: "m"}}, "b": {{Server: "m"}}, "c": {{Server: "m"}}}
++	a.closeTunneled(root, use)
++	ibs := asArr(root.Get("inbounds"))
++	for i, want := range []string{"127.0.0.1", "127.0.0.1", "127.0.0.1"} {
++		if got := asStr(asMap(ibs[i]).Get("listen")); got != want {
++			t.Fatalf("inbound %d listen %q, want %q", i, got, want)
++		}
++	}
++	a.closeTunneled(root, map[string][]TunnelUse{})
++	if asMap(ibs[0]).Get("listen") != nil {
++		t.Fatalf("a: listen not removed: %v", asMap(ibs[0]).Get("listen"))
++	}
++	if got := asStr(asMap(ibs[1]).Get("listen")); got != "0.0.0.0" {
++		t.Fatalf("b: listen %q", got)
++	}
++	if got := asStr(asMap(ibs[2]).Get("listen")); got != "127.0.0.1" {
++		t.Fatalf("c: listen %q (was local by choice)", got)
++	}
++	if len(a.store.TunnelListen) != 0 {
++		t.Fatalf("leftover %v", a.store.TunnelListen)
++	}
++}
+diff --git a/web.go b/web.go
+index 5bafd3e..c96ca19 100644
+--- a/web.go
++++ b/web.go
+@@ -333,6 +333,12 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
+ 		iv.Relays = relays
+ 		iv.Tunnels = a.tunnelStatus(iv.ID, ib)
+ 		iv.Single = singleUserSS(ib, host, Relay{})
++		for _, r := range relays {
++			if r.Tunnel != "" {
++				iv.Single = singleUserSS(ib, host, r)
++				break
++			}
++		}
+ 		cls := clientsOf(ib)
+ 		if isSystemTag(iv.Tag) {
+ 			iv.Managed, cls = false, nil
+@@ -350,6 +356,9 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
+ 				seen[email] = true
+ 			}
+ 			link, rl := ClientLinks(ib, c, host, relays)
++			if tunneledIn(relays) && len(rl) > 0 {
++				link, rl = rl[0], rl[1:] // no direct link: it only works through the tunnel
++			}
+ 			iv.Clients = append(iv.Clients, ClientView{Email: email, Secret: clientSecret(iv.Protocol, c),
+ 				Flow: asStr(c.Get("flow")), Link: link, Relays: rl, Meta: meta})
+ 		}
+@@ -1002,10 +1011,8 @@ func (a *App) Enforce() {
+ // subLinks: a tunneled inbound is served only through its middle servers
+ // (and alt addresses); the direct link is left out of subscriptions.
+ func subLinks(direct string, relayLinks []string, relays []Relay) []string {
+-	for _, r := range relays {
+-		if r.Tunnel != "" {
+-			return relayLinks
+-		}
++	if tunneledIn(relays) {
++		return relayLinks
+ 	}
+ 	return append([]string{direct}, relayLinks...)
+ }
+diff --git a/web/index.html b/web/index.html
+index ce1d30e..05a2d05 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -6,8 +6,8 @@
+ <meta name="theme-color" content="#f6f5f2">
+ <title>XRay One</title>
+ <link rel="icon" type="image/svg+xml" href="icon.svg">
+-<script src="theme.js?v=0.28.2"></script>
+-<link rel="stylesheet" href="style.css?v=0.28.2">
++<script src="theme.js?v=0.28.3"></script>
++<link rel="stylesheet" href="style.css?v=0.28.3">
+ </head>
+ <body>
+ <div id="login" class="login hidden">
+@@ -215,7 +215,7 @@
+ <div id="modal" class="modal hidden"><div class="card modal-card" id="modalBody"></div></div>
+ <div id="toast" class="toast hidden"></div>
+ <script src="langpick.js?v=0.14.0"></script>
+-<script src="i18n.js?v=0.28.2"></script>
+-<script src="app.js?v=0.28.2"></script>
++<script src="i18n.js?v=0.28.3"></script>
++<script src="app.js?v=0.28.3"></script>
+ </body>
+ </html>
