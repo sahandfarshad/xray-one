@@ -539,5 +539,11 @@
  "panel.gWarpOn": "ንጡፍ",
  "panel.gWarpOff": "ጠፊኡ",
  "panel.gWarpDom": "{n} ዶሜናት",
- "panel.subTheme": "ሕብሪ ገጽ ምዝገባ"
+ "panel.subTheme": "ሕብሪ ገጽ ምዝገባ",
+ "panel.ibTab_basic": "መሰረታዊ",
+ "panel.ibTab_stream": "መጓዓዝያ",
+ "panel.ibTab_security": "ውሕስና",
+ "panel.ibTab_adv": "ዝማዕበለ",
+ "panel.sysFolder": "ስርዓት",
+ "panel.sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።"
 }

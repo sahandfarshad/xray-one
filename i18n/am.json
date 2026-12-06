@@ -539,5 +539,11 @@
  "panel.gWarpOn": "ንቁ",
  "panel.gWarpOff": "ጠፍቷል",
  "panel.gWarpDom": "{n} ዶሜኖች",
- "panel.subTheme": "የምዝገባ ገጽ ቀለም"
+ "panel.subTheme": "የምዝገባ ገጽ ቀለም",
+ "panel.ibTab_basic": "መሰረታዊ",
+ "panel.ibTab_stream": "ማጓጓዣ",
+ "panel.ibTab_security": "ደህንነት",
+ "panel.ibTab_adv": "የላቀ",
+ "panel.sysFolder": "ሲስተም",
+ "panel.sysFolderQ": "ፓነሉ ራሱ የሚያስፈልጉት ኢንባውንዶች (Xray API፣ ቱነሎች፣ WARP ፍተሻ)። ፓነሉ ይፈጥራቸዋል ይጠብቃቸዋል፤ ለደንበኞች አይጠቀሙባቸው።"
 }

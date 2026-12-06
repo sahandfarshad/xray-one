@@ -539,5 +539,11 @@
  "panel.gWarpOn": "فعال",
  "panel.gWarpOff": "بند",
  "panel.gWarpDom": "{n} ڈومین",
- "panel.subTheme": "سبسکرپشن صفحے کا رنگ"
+ "panel.subTheme": "سبسکرپشن صفحے کا رنگ",
+ "panel.ibTab_basic": "بنیادی",
+ "panel.ibTab_stream": "ٹرانسپورٹ",
+ "panel.ibTab_security": "سیکیورٹی",
+ "panel.ibTab_adv": "ایڈوانسڈ",
+ "panel.sysFolder": "سسٹم",
+ "panel.sysFolderQ": "وہ اِن باؤنڈز جو پینل کو خود چاہییں (Xray API، ٹنل، WARP چیک)۔ پینل خود بناتا اور سنبھالتا ہے؛ کلائنٹس کے لیے استعمال نہ کریں۔"
 }

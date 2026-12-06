@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -246,6 +247,12 @@ func (s *ConfigStore) Mutate(fn func(root *OMap) error) error {
 	if err := testConfig(core); err != nil {
 		_ = restoreConfig(core.ConfigPath, orig)
 		return fmt.Errorf("xray rejected the new config, nothing changed: %v", err)
+	}
+	// only inbounds changed: apply them live, the rest keep their connections
+	if err := hotInbounds(core, orig, root); err == nil {
+		return nil
+	} else if _, ok := planHotInbounds(orig, root); ok {
+		log.Printf("live inbound change failed, restarting xray: %v", err)
 	}
 	return restartOrRollback(core, orig)
 }
@@ -595,6 +602,7 @@ func ensureOutbounds(root *OMap) {
 
 type NewInbound struct {
 	Folder      string       `json:"folder,omitempty"` // panel folder to put it in (not part of Xray)
+	Nonce       string       `json:"nonce,omitempty"`  // one per form: a resent add returns the first result
 	Protocol    string       `json:"protocol"`
 	Port        int          `json:"port"`
 	Tag         string       `json:"tag"`

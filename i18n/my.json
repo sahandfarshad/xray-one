@@ -539,5 +539,11 @@
  "panel.gWarpOn": "ဖွင့်ထား",
  "panel.gWarpOff": "ပိတ်ထား",
  "panel.gWarpDom": "ဒိုမိန်း {n} ခု",
- "panel.subTheme": "စာရင်းသွင်းစာမျက်နှာ အရောင်"
+ "panel.subTheme": "စာရင်းသွင်းစာမျက်နှာ အရောင်",
+ "panel.ibTab_basic": "အခြေခံ",
+ "panel.ibTab_stream": "ပို့ဆောင်မှု",
+ "panel.ibTab_security": "လုံခြုံရေး",
+ "panel.ibTab_adv": "အဆင့်မြင့်",
+ "panel.sysFolder": "စနစ်",
+ "panel.sysFolderQ": "Panel ကိုယ်တိုင်လိုအပ်သော inbound များ (Xray API၊ tunnel၊ WARP စစ်ဆေးမှု)။ Panel က ဖန်တီးထိန်းသိမ်းသည်; client များအတွက် မသုံးပါနှင့်။"
 }

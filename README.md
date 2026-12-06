@@ -14,6 +14,14 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.28.0
+
+- Adding, editing or removing an inbound no longer restarts Xray when nothing else in the config changes: the panel applies it live through the Xray API (api rmi / api adi). Other inbounds keep their connections. Anything else (routing, outbounds, API) still restarts as before, and a failed live change falls back to a restart.
+- An add sent twice (the browser resending after a dropped connection) creates one inbound instead of a second one or a "port is busy" error; the busy error now names the inbound that holds the port.
+- Add/edit inbound form in tabs: Basics, Transport, Security, Advanced (tabs with nothing to set are hidden). Port accepts Persian digits.
+- System inbounds (API, tunnels, WARP check) sit in their own "System" folder.
+- Explanations moved behind a "?" next to each title.
+
 ## v0.27.0
 
 - Panel themes: the ◐ button opens a picker with 6 colours (Classic, Violet, Emerald, Gold, Ocean, Rose), Auto/Light/Dark/Black (OLED) mode, your own accent colour and high contrast. Saved in this browser only.

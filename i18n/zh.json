@@ -539,5 +539,11 @@
  "panel.gWarpOn": "已启用",
  "panel.gWarpOff": "已关闭",
  "panel.gWarpDom": "{n} 个域名",
- "panel.subTheme": "订阅页面颜色"
+ "panel.subTheme": "订阅页面颜色",
+ "panel.ibTab_basic": "基本",
+ "panel.ibTab_stream": "传输",
+ "panel.ibTab_security": "安全",
+ "panel.ibTab_adv": "高级",
+ "panel.sysFolder": "系统",
+ "panel.sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。"
 }

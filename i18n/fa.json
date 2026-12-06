@@ -83,7 +83,7 @@
  "panel.themeT": "تم",
  "panel.backups": "بکاپ‌ها",
  "panel.restore": "بازگردانی",
- "panel.rawConfig": "کانفیگ خام (فقط خواندنی)",
+ "panel.rawConfig": "فایل کانفیگ ایکس‌ری (فقط نمایش)",
  "panel.show": "نمایش",
  "panel.saved": "ذخیره شد",
  "panel.done": "انجام شد",
@@ -539,5 +539,11 @@
  "panel.gWarpOn": "فعال",
  "panel.gWarpOff": "خاموش",
  "panel.gWarpDom": "{n} دامنه",
- "panel.subTheme": "رنگ صفحهٔ اشتراک"
+ "panel.subTheme": "رنگ صفحهٔ اشتراک",
+ "panel.ibTab_basic": "پایه",
+ "panel.ibTab_stream": "انتقال",
+ "panel.ibTab_security": "امنیت",
+ "panel.ibTab_adv": "پیشرفته",
+ "panel.sysFolder": "سیستم",
+ "panel.sysFolderQ": "اینباندهایی که خود پنل لازم دارد (API ایکس‌ری، تانل‌ها، بررسی WARP). پنل خودش آن‌ها را می‌سازد و نگه می‌دارد؛ برای کاربرها استفاده نشوند."
 }

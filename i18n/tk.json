@@ -539,5 +539,11 @@
  "panel.gWarpOn": "Işjeň",
  "panel.gWarpOff": "Öçük",
  "panel.gWarpDom": "{n} domen",
- "panel.subTheme": "Abuna sahypasynyň reňki"
+ "panel.subTheme": "Abuna sahypasynyň reňki",
+ "panel.ibTab_basic": "Esasy",
+ "panel.ibTab_stream": "Geçiriş",
+ "panel.ibTab_security": "Howpsuzlyk",
+ "panel.ibTab_adv": "Giňişleýin",
+ "panel.sysFolder": "Ulgam",
+ "panel.sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň."
 }

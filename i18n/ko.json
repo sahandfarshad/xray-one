@@ -539,5 +539,11 @@
  "panel.gWarpOn": "활성",
  "panel.gWarpOff": "꺼짐",
  "panel.gWarpDom": "도메인 {n}개",
- "panel.subTheme": "구독 페이지 색상"
+ "panel.subTheme": "구독 페이지 색상",
+ "panel.ibTab_basic": "기본",
+ "panel.ibTab_stream": "전송",
+ "panel.ibTab_security": "보안",
+ "panel.ibTab_adv": "고급",
+ "panel.sysFolder": "시스템",
+ "panel.sysFolderQ": "패널 자체에 필요한 인바운드(Xray API, 터널, WARP 확인). 패널이 직접 만들고 관리하므로 클라이언트용으로 쓰지 마세요."
 }

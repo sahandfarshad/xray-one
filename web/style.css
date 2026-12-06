@@ -426,3 +426,14 @@ body{background:var(--bg) var(--bgfx) fixed;transition:background-color .25s,col
 .throw label{flex-direction:row;align-items:center;gap:.4rem;color:var(--ink);font-size:.85rem}
 .throw input[type=checkbox]{width:auto}
 @media (max-width:640px){.thpop{position:fixed;top:auto;bottom:70px;inset-inline:12px;width:auto}}
+
+/* v0.28.0: "?" next to titles, add-inbound tabs */
+.hq{display:inline-flex;margin-inline-start:.4rem;vertical-align:middle;font-weight:400}
+h2 .hq .qm::after,h3 .hq .qm::after{font-size:.8rem}
+.ibtabs{display:flex;gap:.2rem;border-bottom:1px solid var(--line);margin:.4rem 0 .2rem;overflow-x:auto}
+.ibtabs button{border:0;background:transparent;color:var(--muted);padding:.5rem .8rem;cursor:pointer;font:inherit;position:relative;white-space:nowrap}
+.ibtabs button:hover{color:var(--ink)}
+.ibtabs button.on{color:var(--accent);font-weight:650}
+.ibtabs button.on::after{content:"";position:absolute;inset-inline:.6rem;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
+.ibpane{min-height:120px;align-content:start}
+.fhead.sys{opacity:.85}

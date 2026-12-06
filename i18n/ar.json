@@ -539,5 +539,11 @@
  "panel.gWarpOn": "نشط",
  "panel.gWarpOff": "متوقف",
  "panel.gWarpDom": "{n} نطاق",
- "panel.subTheme": "لون صفحة الاشتراك"
+ "panel.subTheme": "لون صفحة الاشتراك",
+ "panel.ibTab_basic": "أساسي",
+ "panel.ibTab_stream": "النقل",
+ "panel.ibTab_security": "الأمان",
+ "panel.ibTab_adv": "متقدم",
+ "panel.sysFolder": "النظام",
+ "panel.sysFolderQ": "إدخالات يحتاجها اللوحة نفسها (واجهة Xray، الأنفاق، فحص WARP). تنشئها اللوحة وتحافظ عليها؛ لا تستخدمها للعملاء."
 }

@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#f6f5f2">
 <title>XRay One</title>
 <link rel="icon" type="image/svg+xml" href="icon.svg">
-<script src="theme.js?v=0.27.0"></script>
-<link rel="stylesheet" href="style.css?v=0.27.0">
+<script src="theme.js?v=0.28.0"></script>
+<link rel="stylesheet" href="style.css?v=0.28.0">
 </head>
 <body>
 <div id="login" class="login hidden">
@@ -124,7 +124,7 @@
         <h2 data-t="usersTab"></h2>
         <div class="actions"><button id="addClFolderBtn" class="btn" data-t="newFolder"></button><button id="addUserBtn" class="btn primary" data-t="addUser"></button></div>
       </div>
-      <p class="muted" data-t="usersHint"></p>
+      <p data-hint="usersHint"></p>
       <div id="userList" class="stack"></div>
     </section>
 
@@ -142,11 +142,11 @@
 
     <section id="view-unblock" class="view hidden">
       <div class="row-between head"><h2><span data-t="sniTitle"></span> <span data-qm="qSni"></span></h2></div>
-      <p class="muted" data-t="sniIntro"></p>
+      <p data-hint="sniIntro"></p>
       <div class="card sec"><h3><span class="snum">1</span><span data-t="sniS1"></span></h3><form id="sniForm" class="tports snif"></form></div>
-      <div class="card sec"><h3><span class="snum">2</span><span data-t="sniS2"></span></h3><p class="muted small" data-t="sniS2h"></p><div id="sniEntries"></div></div>
-      <div class="card sec"><h3><span class="snum">3</span><span data-t="sniS3"></span></h3><p class="muted small" data-t="sniS3h"></p><div id="sniActive"></div></div>
-      <div class="card sec"><div class="row-between"><h3><span class="snum">4</span><span data-t="sniS4"></span></h3><span class="inrow"><input id="sniFind" type="search" placeholder="🔍" dir="ltr" style="max-width:11rem"><label class="chk"><input type="checkbox" id="sniOnlyNew" checked> <span data-t="sniOnlyNew"></span></label></span></div><p class="muted small" data-t="sniS4h"></p><div id="sniSeen"></div></div>
+      <div class="card sec"><h3><span class="snum">2</span><span data-t="sniS2"></span></h3><p data-hint="sniS2h"></p><div id="sniEntries"></div></div>
+      <div class="card sec"><h3><span class="snum">3</span><span data-t="sniS3"></span></h3><p data-hint="sniS3h"></p><div id="sniActive"></div></div>
+      <div class="card sec"><div class="row-between"><h3><span class="snum">4</span><span data-t="sniS4"></span></h3><span class="inrow"><input id="sniFind" type="search" placeholder="🔍" dir="ltr" style="max-width:11rem"><label class="chk"><input type="checkbox" id="sniOnlyNew" checked> <span data-t="sniOnlyNew"></span></label></span></div><p data-hint="sniS4h"></p><div id="sniSeen"></div></div>
     </section>
 
     <section id="view-settings" class="view hidden">
@@ -159,15 +159,15 @@
           <p class="muted small" id="subAutoBox"></p>
           <label><span data-t="subListen"></span><input name="subListen" dir="ltr" placeholder=":2053"></label>
           <label class="inrow"><input type="checkbox" id="subCFOnly"> <span data-t="subCFOnly"></span></label>
-          <p class="muted small" data-t="subListenHint"></p>
+          <p data-hint="subListenHint"></p>
           <label><span data-t="subTheme"></span><select name="subTheme" id="subTheme"></select></label>
           <button class="btn primary" data-t="save"></button>
         </form>
-        <p class="muted" data-t="sslHint"></p>
+        <p data-hint="sslHint"></p>
       </div>
       <div class="card">
         <h3 data-t="warpT"></h3>
-        <p class="muted" data-t="warpH"></p>
+        <p data-hint="warpH"></p>
         <form id="warpForm" class="form">
           <label class="inrow"><input type="checkbox" id="warpOn"> <span data-t="warpOn"></span></label>
           <div><span data-t="warpIns"></span><div id="warpIns" class="inrow" style="flex-wrap:wrap;gap:.3rem .9rem"></div></div>
@@ -180,7 +180,7 @@
       </div>
       <div class="card">
         <label class="inrow"><input type="checkbox" id="liveOpt"> <span data-t="liveOptT"></span></label>
-        <p class="muted" data-t="liveOptH"></p>
+        <p data-hint="liveOptH"></p>
       </div>
       <div class="card">
         <h3><span data-t="backups"></span> <span data-qm="qBackups"></span></h3>
@@ -188,7 +188,7 @@
       </div>
       <div class="card">
         <h3 data-t="snapTitle"></h3>
-        <p class="muted" data-t="snapHint"></p>
+        <p data-hint="snapHint"></p>
         <div class="row-between" style="justify-content:flex-start"><button id="snapDl" class="btn" type="button" data-t="snapDl"></button> <label class="btn ghost" for="snapFile" data-t="snapUp"></label><input id="snapFile" type="file" accept=".json,application/json" class="hidden"></div>
         <details class="small-details"><summary data-t="snapHowT"></summary>
           <ol class="howto">
@@ -197,12 +197,12 @@
             <li data-t="snapHow3"></li>
             <li data-t="snapHow4"></li>
           </ol>
-          <p class="muted" data-t="snapHowNote"></p>
+          <p data-hint="snapHowNote"></p>
         </details>
       </div>
       <div class="card">
         <div class="row-between"><h3 data-t="debugT"></h3><a id="debugDl" class="btn small" href="api/debug" download data-t="debugDl"></a></div>
-        <p class="muted" data-t="debugH"></p>
+        <p data-hint="debugH"></p>
       </div>
       <div class="card">
         <div class="row-between"><h3><span data-t="rawConfig"></span> <span data-qm="qRaw"></span></h3><button id="loadRaw" class="btn small" data-t="show"></button></div>
@@ -215,7 +215,7 @@
 <div id="modal" class="modal hidden"><div class="card modal-card" id="modalBody"></div></div>
 <div id="toast" class="toast hidden"></div>
 <script src="langpick.js?v=0.14.0"></script>
-<script src="i18n.js?v=0.27.0"></script>
-<script src="app.js?v=0.27.0"></script>
+<script src="i18n.js?v=0.28.0"></script>
+<script src="app.js?v=0.28.0"></script>
 </body>
 </html>

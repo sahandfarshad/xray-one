@@ -46,6 +46,19 @@ function fmtBytes(n) {
 
 // a "?" that shows a short explanation on hover or tap
 document.addEventListener("click", (e) => { const q = e.target.closest(".qm"); if (q) { e.preventDefault(); q.focus(); } });
+// explanations live behind a "?" next to the card's title: an element
+// <p data-hint="key"> becomes that "?" (MutationObserver, so modals and
+// re-rendered cards get it too)
+function hintify(root) {
+  if (!root || !root.querySelectorAll) return;
+  const els = root.matches && root.matches("[data-hint]") ? [root] : [...root.querySelectorAll("[data-hint]")];
+  els.forEach((el) => {
+    const k = el.dataset.hint, box = el.closest(".card, #modalBody, .view"), h = box && box.querySelector(box.matches(".view") ? "h2" : "h3");
+    const q = document.createElement("span"); q.className = "hq"; q.dataset.qm = k; q.innerHTML = qm(k);
+    if (h) { if (!h.querySelector(`[data-qm="${k}"]`)) h.appendChild(q); el.remove(); } else el.replaceWith(q);
+  });
+}
+new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && hintify(n)))).observe(document.documentElement, { childList: true, subtree: true });
 function qm(key) { return `<span class="qm" tabindex="0" role="note" aria-label="${esc(t(key))}" data-tip="${esc(t(key))}">?</span>`; }
 
 // ---------- login ----------
@@ -472,7 +485,9 @@ function renderInbounds() {
       ${ib.singleLink ? `<div class="clients"><p class="muted">${t("singleUser")} ${qm("qSingle")}</p>${copyRow(ib.singleLink)}</div>` : ""}
       ${clients}</div>`;
   };
-  list.innerHTML = folderTree("in", state.folders || [], ibs.map((ib, idx) => ({ folder: ib.system ? "" : ib.folder, html: card(ib, idx) })));
+  // system inbounds (API, tunnel, WARP probe) always sit in their own folder, closed by default
+  const sysF = ibs.some((ib) => ib.system) ? [{ id: "__sys", name: t("sysFolder"), sys: true }] : [];
+  list.innerHTML = folderTree("in", (state.folders || []).concat(sysF), ibs.map((ib, idx) => ({ folder: ib.system ? "__sys" : ib.folder, html: card(ib, idx) })));
   syncSelBoxes();
 }
 
@@ -484,9 +499,9 @@ function folderTree(kind, folders, items) {
     const inside = items.filter((x) => x.folder === f.id);
     const open = openFolders.has(kind + ":" + f.id);
     return `<div class="folder${open ? " open" : ""}">
-      <div class="fhead" data-ftoggle="${esc(kind + ":" + f.id)}">
-        ${kind === "in" ? `<input type="checkbox" data-fsel="${esc(f.id)}" title="${t("selectAll")}">` : ""}<span class="fic">${open ? "📂" : "📁"}</span><b dir="auto">${esc(f.name)}</b><span class="pill gray" dir="ltr">${inside.length}</span>
-        <span class="actions"><button class="btn small" data-fact="rename" data-kind="${kind}" data-id="${esc(f.id)}" title="${t("renameFolder")}">✎</button><button class="btn small danger" data-fact="del" data-kind="${kind}" data-id="${esc(f.id)}" title="${t("delFolder")}">✕</button></span>
+      <div class="fhead${f.sys ? " sys" : ""}" data-ftoggle="${esc(kind + ":" + f.id)}">
+        ${kind === "in" && !f.sys ? `<input type="checkbox" data-fsel="${esc(f.id)}" title="${t("selectAll")}">` : ""}<span class="fic">${f.sys ? "⚙️" : open ? "📂" : "📁"}</span><b dir="auto">${esc(f.name)}</b><span class="pill gray" dir="ltr">${inside.length}</span>
+        ${f.sys ? qm("sysFolderQ") : ""}<span class="actions${f.sys ? " hidden" : ""}"><button class="btn small" data-fact="rename" data-kind="${kind}" data-id="${esc(f.id)}" title="${t("renameFolder")}">✎</button><button class="btn small danger" data-fact="del" data-kind="${kind}" data-id="${esc(f.id)}" title="${t("delFolder")}">✕</button></span>
       </div>
       ${open ? `<div class="fbody stack">${inside.map((x) => x.html).join("") || `<p class="muted">${t("folderEmpty")}</p>`}</div>` : ""}
     </div>`;
@@ -576,16 +591,25 @@ async function openInboundForm(ed) {
   const [fp, certs] = await Promise.all([ed ? { port: ed.form.port } : api("GET", "api/freeport"), api("GET", "api/certs")]);
   const certOpts = (certs || []).map((c, i) => `<option value="${i}">${esc(c.domain)} · ${esc(c.source)}</option>`).join("");
   openModal(`<h3>${ed ? t("editInbound") + ` · <span class="mono">${esc(ed.id)}</span>` : t("addInbound")}</h3>
-  <form id="ibForm" class="form">
+  <div class="ibtabs" id="ibTabs">${["basic", "stream", "security", "adv"].map((k, i) => `<button type="button" data-tab="${k}"${i ? "" : ' class="on"'}>${t("ibTab_" + k)}</button>`).join("")}</div>
+  <form id="ibForm">
+   <div class="form ibpane" data-pane="basic">
     <label>${t("protocol")}<select name="protocol"><option>vless</option><option>vmess</option><option>trojan</option><option value="shadowsocks">shadowsocks 2022</option><option value="hysteria">hysteria2</option><option>socks</option><option>http</option><option>wireguard</option></select></label>
-    <label>${t("port")}<input name="port" type="number" min="1" max="65535" value="${fp.port || ""}" required></label>
-    <label>${t("network")}<select name="network"><option>tcp</option><option>ws</option><option>grpc</option><option>xhttp</option><option>httpupgrade</option><option>kcp</option></select></label>
-    <label>${t("security")}<select name="security"><option>reality</option><option>tls</option><option>none</option></select></label>
+    <label>${t("port")}<input name="port" inputmode="numeric" dir="ltr" value="${fp.port || ""}" required></label>
     <label>${t("tag")}<input name="tag"></label>
     <label>${t("folder")}<select name="folder">${folderOpts(state.folders, ed ? ((state.inbounds.find((x) => x.id === ed.id) || {}).folder || "") : "")}</select></label>
+   </div>
+   <div class="form ibpane hidden" data-pane="stream">
+    <label data-show="net">${t("network")}<select name="network"><option>tcp</option><option>ws</option><option>grpc</option><option>xhttp</option><option>httpupgrade</option><option>kcp</option></select></label>
     <label data-show="path">${t("path")}<input name="path" placeholder="/"></label>
     <label data-show="grpc">${t("serviceName")}<input name="serviceName"></label>
+   </div>
+   <div class="form ibpane hidden" data-pane="security">
+    <label data-show="net">${t("security")}<select name="security"><option>reality</option><option>tls</option><option>none</option></select></label>
     <label data-show="tls">${t("serverName")}<input name="serverName" placeholder="www.microsoft.com"></label>
+    ${certs.length ? `<label data-show="tls">${t("pickCert")}<select name="certPick"><option value="">—</option>${certOpts}</select></label>` : ""}
+    <label data-show="tls">${t("certFile")}<input name="certFile" placeholder="/etc/letsencrypt/live/…/fullchain.pem"></label>
+    <label data-show="tls">${t("keyFile")}<input name="keyFile" placeholder="/etc/letsencrypt/live/…/privkey.pem"></label>
     <div data-show="reality" class="rgrid">
       <label class="rck"><input type="checkbox" name="r_show"> Show</label>
       <label>Xver<input name="r_xver" type="number" min="0" max="2" value="0"></label>
@@ -601,6 +625,8 @@ async function openInboundForm(ed) {
       <label class="wide">Private Key<input name="r_priv" dir="ltr" class="mono"></label>
       <div class="actions wide"><button type="button" class="btn small primary" id="rKeys">${t("rNewKeys")}</button><button type="button" class="btn small danger" id="rClear">${t("rClear")}</button></div>
     </div>
+   </div>
+   <div class="form ibpane hidden" data-pane="adv">
     <div data-show="proto" class="rgrid">
       <label class="wide" data-show="venc">Decryption <small class="muted">(server)</small><input name="pv_dec" dir="ltr" class="mono" value="none"></label>
       <label class="wide" data-show="venc">Encryption <small class="muted">(client links)</small><input name="pv_enc" readonly dir="ltr" class="mono" value="none"></label>
@@ -610,12 +636,10 @@ async function openInboundForm(ed) {
       <label class="wide" data-show="vision">Vision testseed<span class="inrow">${[0, 1, 2, 3].map((i) => `<input name="pv_ts${i}" type="number" min="0" max="65535" value="${[900, 500, 900, 256][i]}">`).join("")}</span><small class="muted">xtls-rprx-vision</small></label>
       <div class="wide" data-show="fb"><div class="row-between"><b>Fallbacks</b><button type="button" class="btn small" id="fbAdd">+ Fallback</button></div><div id="fbList" class="stack"></div></div>
     </div>
-    ${certs.length ? `<label data-show="tls">${t("pickCert")}<select name="certPick"><option value="">—</option>${certOpts}</select></label>` : ""}
-    <label data-show="tls">${t("certFile")}<input name="certFile" placeholder="/etc/letsencrypt/live/…/fullchain.pem"></label>
-    <label data-show="tls">${t("keyFile")}<input name="keyFile" placeholder="/etc/letsencrypt/live/…/privkey.pem"></label>
+   </div>
   </form>
   <p id="ibErr" class="err"></p>
-  ${ed ? `<p class="muted">${t("editIbNote")}</p>` : ""}
+  ${ed ? `<p data-hint="editIbNote"></p>` : ""}
   <div class="actions"><button class="btn primary" id="ibCreate">${ed ? t("save") : t("create")}</button><button class="btn" data-close>${t("cancel")}</button></div>`, true);
   const f = $("#ibForm");
   $("#ibScan").onclick = () => openRealityScan((r) => { f.r_target.value = r.target; f.r_sni.value = r.sni; }, true);
@@ -676,13 +700,26 @@ async function openInboundForm(ed) {
     const net = f.network.value, sec = f.security.value, proto = f.protocol.value;
     const wg = proto === "wireguard", fixed = wg || proto === "socks" || proto === "http";
     f.network.disabled = fixed; f.security.disabled = fixed;
-    const show = { path: !fixed && ["ws", "xhttp", "httpupgrade"].includes(net), grpc: !fixed && net === "grpc", sni: !fixed && sec !== "none", reality: !fixed && sec === "reality", tls: !fixed && sec === "tls", venc: proto === "vless", proto: ["vless", "trojan"].includes(proto),
+    const show = { net: !fixed, path: !fixed && ["ws", "xhttp", "httpupgrade"].includes(net), grpc: !fixed && net === "grpc", sni: !fixed && sec !== "none", reality: !fixed && sec === "reality", tls: !fixed && sec === "tls", venc: proto === "vless", proto: ["vless", "trojan"].includes(proto),
       vision: proto === "vless" && net === "tcp" && (sec !== "none" || (f.pv_dec.value.trim() || "none") !== "none"),
       fb: ["vless", "trojan"].includes(proto) && net === "tcp" && (proto === "trojan" || (f.pv_dec.value.trim() || "none") === "none") };
     f.querySelectorAll("[data-show]").forEach((l) => l.classList.toggle("hidden", !show[l.dataset.show]));
     [...f.security.options].forEach((o) => (o.disabled = o.value === "reality" && !["vless", "trojan"].includes(proto)));
     if (f.security.selectedOptions[0].disabled) f.security.value = "tls";
+    // a tab with nothing to set for this protocol is hidden
+    let cur = "";
+    f.querySelectorAll(".ibpane").forEach((p) => {
+      const has = p.dataset.pane === "basic" || [...p.children].some((c) => !c.classList.contains("hidden"));
+      const tb = $(`#ibTabs [data-tab="${p.dataset.pane}"]`); tb.classList.toggle("hidden", !has);
+      if (!p.classList.contains("hidden")) cur = has ? p.dataset.pane : "basic";
+    });
+    ibTab(cur || "basic");
   };
+  const ibTab = (k) => {
+    f.querySelectorAll(".ibpane").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== k));
+    $("#ibTabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.tab === k));
+  };
+  $("#ibTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) ibTab(b.dataset.tab); };
   f.addEventListener("change", (e) => {
     if (e.target.name === "certPick" && e.target.value !== "") {
       const c = certs[+e.target.value];
@@ -691,8 +728,12 @@ async function openInboundForm(ed) {
     sync();
   });
   sync();
+  const nonce = rhex(8); // the same add sent twice (a retry after a dropped connection) creates one inbound
   $("#ibCreate").onclick = async () => {
-    const d = Object.fromEntries(new FormData(f)); d.port = +d.port; delete d.certPick;
+    const btn = $("#ibCreate"); if (btn.disabled) return;
+    const d = Object.fromEntries(new FormData(f)); try { d.port = portNum(d.port); } catch (e) { d.port = 0; } delete d.certPick;
+    if (!d.port) { $("#ibErr").textContent = t("tpBadNum"); ibTab("basic"); return; }
+    btn.disabled = true;
     const list = (v) => (v || "").split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
     const sidList = (v) => { const a = (v || "").split(",").map((x) => x.trim()); const out = a.filter(Boolean); if (a.length > 1 && a.some((x) => !x)) out.push(""); return out; };
     if (d.security === "reality") d.reality = { show: !!f.r_show.checked, xver: +d.r_xver || 0, fingerprint: d.r_fp, target: (d.r_target || "").trim(),
@@ -710,9 +751,9 @@ async function openInboundForm(ed) {
         const folder = d.folder || ""; delete d.folder;
         await api("POST", "api/inbounds/edit", { ...d, id: ed.id });
         if (folder !== ((state.inbounds.find((x) => x.id === ed.id) || {}).folder || "")) await api("POST", "api/folders/move", { kind: "in", folder, ids: [ed.id] });
-      } else await api("POST", "api/inbounds", d);
+      } else await api("POST", "api/inbounds", { ...d, nonce });
       closeModal(); toast(ed ? t("saved") : t("done")); refreshInbounds();
-    } catch (e) { $("#ibErr").textContent = e.message; }
+    } catch (e) { $("#ibErr").textContent = e.message; } finally { btn.disabled = false; }
   };
 }
 
@@ -762,7 +803,7 @@ async function wgFill(box, token) {
   if (!box || !token) return;
   const links = await api("GET", "api/wg?token=" + encodeURIComponent(token)).catch(() => []);
   if (!links || !links.length) return;
-  box.innerHTML = `<label>${t("wgTitle")}</label><p class="muted small">${t("wgHint")}</p>` + links.map((l) => {
+  box.innerHTML = `<label>${t("wgTitle")}</label><p data-hint="wgHint"></p>` + links.map((l) => {
     const w = wgConf(l);
     return `<div class="wgrow"><span class="mono">${esc(w.name)}</span><span class="actions"><button type="button" class="btn small primary" data-wgdl="${esc(l)}">${t("wgFile")}</button><button type="button" class="btn small" data-wgqr="${esc(l)}">QR</button></span><img class="qr hidden" alt="QR"></div>`;
   }).join("");
@@ -839,8 +880,8 @@ function openRelay(ids) {
   const sample = ib && ib.clients && ib.clients[0] ? ib.clients[0].link : (ib && ib.singleLink) || "";
   openModal(`<h3>${t("addRelay")}</h3>
   <p class="muted">${esc(ids.join(" · "))}</p>
-  <p class="muted">${t("relayHint")}</p>
-  <p class="muted small">${t("relayEx")}</p>
+  <p data-hint="relayHint"></p>
+  <p data-hint="relayEx"></p>
   <form id="rlForm" class="form">
     <label>${t("relayAddr")}<input name="address" required placeholder="cdn.example.com"></label>
     <label>${t("relayPort")}<input name="port" type="number" min="1" max="65535"></label>
@@ -869,7 +910,7 @@ $("#tunSelBtn").onclick = guard(async () => {
   const d = await api("GET", "api/tunnels");
   if (!d.servers.length) { toast(d.ready ? t("tnNoSrv") : t("tnNeedSSL")); return; }
   openModal(`<h3>${t("tbTitle")} (${ids.length})</h3>
-  <p class="muted">${t("tbHint")}</p>
+  <p data-hint="tbHint"></p>
   <div class="stack" id="tbList">${d.servers.map((s, i) => {
     const busy = ids.filter((id) => { const ib = state.inbounds.find((x) => x.id === id); return ib && (s.busy || []).includes(+ib.port) && !s.inbounds.includes(id); });
     return `<label class="pitem"><input type="radio" name="tbsrv" value="${esc(s.id)}" ${i === 0 ? "checked" : ""}><span class="dot${s.online ? "" : " bad"}"></span><b>${esc(s.name)}</b><small class="mono">${esc(s.publicIP || s.host || "")}</small>${busy.length ? `<small class="err">${esc(busy.join(", "))}: ${t("stBusy")}</small>` : ""}</label>`;
@@ -1061,7 +1102,7 @@ $("#quickBtn").onclick = guard(async () => {
     return `<label class="pitem ${dis ? "off" : ""}"><input type="checkbox" value="${p.id}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}>${esc(p.label)}<small>${esc(tag)}</small></label>`;
   };
   openModal(`<h3>${t("quickTitle")}</h3>
-    <p class="muted">${t("quickHint")}</p>
+    <p data-hint="quickHint"></p>
     <div class="actions"><button class="btn small" id="qAll">${t("all")}</button><button class="btn small" id="qNone">${t("none")}</button></div>
     <div class="presets" id="qList">${groups.map(([g, title]) => `<div class="pgroup"><h4><label class="gall"><input type="checkbox" data-gall> ${esc(title)}</label></h4><div class="pgrid">${r.presets.filter((p) => p.group === g).map(item).join("")}</div></div>`).join("")}</div>
     <form id="qForm" class="form" style="grid-template-columns:2fr 1fr 1fr">
@@ -1213,6 +1254,7 @@ $("#loadRaw").onclick = guard(async () => {
   const pre = $("#rawConfig"); pre.textContent = await api("GET", "api/config"); pre.classList.remove("hidden");
 });
 
+hintify(document.body);
 applyLang();
 boot();
 setInterval(async () => {
@@ -1292,13 +1334,13 @@ function renderTunnels() {
     <label>${t("tpRt")}<input name="rport" inputmode="numeric" dir="ltr" value="${d.rport || ""}" placeholder="${t("tpAuto")}"></label>
     <label><span>${t("tpRtT")} ${qm("qRtT")}</span><input name="rtarget" dir="ltr" value="${esc(d.rtarget || "")}" placeholder="www.microsoft.com:443"></label>
     <button class="btn" type="button" data-rc="scan">${t("rsScan")}</button><button class="btn" type="button" data-rc="check">${t("rcCheck")}</button>
-    <button class="btn" type="submit">${t("tpSave")}</button><small class="muted">${t("tpHint")}</small>`;
+    <button class="btn" type="submit">${t("tpSave")}</button><small data-hint="tpHint"></small>`;
   else if (!d.ready) tp.innerHTML = "";
   const dp = $("#dtPorts");
   if (d.ready && d.servers.length && document.activeElement?.form !== dp) dp.innerHTML = `
     <b class="dthead">${t("udpTitle")}</b>
     <label>${t("udpHost")}<input name="wghost" dir="ltr" value="${esc(d.wghost || "")}" placeholder="${t("tpAuto")}"></label>
-    <button class="btn" type="submit">${t("dtSave")}</button><small class="muted">${t("udpHint")}</small>`;
+    <button class="btn" type="submit">${t("dtSave")}</button><small data-hint="udpHint"></small>`;
   else if (!d.ready || !d.servers.length) dp.innerHTML = "";
   if (!d.servers.length) { $("#tunnelList").innerHTML = `<div class="card empty">${t("tnNoSrv")}</div>`; return; }
   const now = Date.now() / 1000;
@@ -1320,14 +1362,14 @@ function renderTunnels() {
           <button class="btn small danger" data-tn="del" data-i="${i}">${t("del")}</button>
         </div>
       </div>
-      ${s.lastSeen ? "" : `<p class="muted small">${t("mStartHint")}</p>`}
+      ${s.lastSeen ? "" : `<p data-hint="mStartHint"></p>`}
       ${methodCards(s, i)}
       ${revBlock(s, i)}
       ${s.methodErr ? `<p class="err">${esc(t("mBack").replace("{x}", s.methodErr))}</p>` : ""}
       ${tnTestRes[s.id] ? `<p class="${tnTestRes[s.id].ok ? "okmsg" : "err"}">${esc(tnTestRes[s.id].text)}</p>` : ""}
       ${s.lastFail ? `<p class="muted small">${t("tnLastFail")}: ${esc(s.failAt ? ago(Math.max(0, Math.round(now - s.failAt))) + " " + t("tnAgo") : "")} · ${t("tnFails").replace("{n}", s.fails || 0)} · <span class="mono">${esc(s.lastFail)}</span></p>` : ""}
       ${s.xrayErr ? `<p class="err">${t("tnXrayErr")}: ${esc(s.xrayErr)}</p>` : ""}
-      ${s.command ? `<div class="clients"><p class="muted">${t("tnQuick")}</p>${copyRow(s.command)}</div>` : ""}
+      ${s.command ? `<div class="clients"><p data-hint="tnQuick"></p>${copyRow(s.command)}</div>` : ""}
       <details class="muted small-details"><summary>${t("tnRemove").replace(/[:：]$/, "")}</summary>${copyRow(s.remove)}</details>
     </div>`;
   }).join("");
@@ -1396,7 +1438,7 @@ function renderSni() {
     <label class="wide">${t("sniDoms")}<textarea name="domains" spellcheck="false">${esc((d.domains || []).join("\n"))}</textarea></label>
     <div class="snipre"><span class="muted small">${t("sniPre")}</span>${Object.keys(sniPresets).map((k) => `<button class="btn small" type="button" data-sp="${esc(k)}">${esc(k)}</button>`).join("")}</div>
     <label>${t("sniHours")}<input name="hours" inputmode="numeric" dir="ltr" value="${d.hours || 24}"></label>
-    <button class="btn primary" type="submit">${t("sniSave")}</button><small class="muted">${t("sniHint")}</small>`;
+    <button class="btn primary" type="submit">${t("sniSave")}</button><small data-hint="sniHint"></small>`;
   const noDom = !(d.domains || []).length;
   const row = (key, name, ip, on, st) => `<div class="snirow"><label class="chk"><input type="checkbox" data-sent="${esc(key)}"${on ? " checked" : ""}${noDom && !on ? " disabled" : ""}> <b>${esc(name)}</b></label><span class="mono" dir="ltr">${esc(ip || "—")}</span>${st}</div>`;
   let mst = "";
@@ -1677,7 +1719,7 @@ function openDeploy(s) {
   openModal(`<h3>${t("tnDeploy")} · ${esc(s.name)}</h3>
   <p class="muted mono">${esc(s.sshUser)}@${esc(s.host)}:${s.sshPort}</p>
   <form id="dpForm" class="form">
-    ${s.keyInstalled ? `<p class="muted">${t("tnPassKey")}</p>` : ""}
+    ${s.keyInstalled ? `<p data-hint="tnPassKey"></p>` : ""}
     <label>${t("tnPass")}<input name="password" type="password" autocomplete="off"></label>
   </form>
   <p id="dpErr" class="err"></p><pre id="dpLog" class="log hidden"></pre>
@@ -1740,7 +1782,7 @@ $("#addTunnelBtn").onclick = () => {
 };
 // the one-time install command of a middle server, ready to copy
 function openJoin(s) {
-  openModal(`<h3>${t("tnCmdTitle")} · ${esc(s.name)}</h3><p class="muted">${t("tnQuick")}</p>${copyRow(s.command)}<div class="actions"><button class="btn" data-close>${t("close")}</button></div>`, true);
+  openModal(`<h3>${t("tnCmdTitle")} · ${esc(s.name)}</h3><p data-hint="tnQuick"></p>${copyRow(s.command)}<div class="actions"><button class="btn" data-close>${t("close")}</button></div>`, true);
 }
 // a free port on a middle server: not busy there, not used by another
 // tunneled inbound, from the range it suggests when it serves several main servers
@@ -1794,7 +1836,7 @@ setInterval(() => { if (state.view === "tunnels" && !tnTyping() && !$("#app").cl
 function openRealityScan(use) {
   const box = document.createElement("div");
   box.className = "rsOverlay";
-  box.innerHTML = `<div class="card rsCard"><h3>${t("rsTitle")}</h3><p class="muted">${t("rsHint")}</p>
+  box.innerHTML = `<div class="card rsCard"><h3>${t("rsTitle")}</h3><p data-hint="rsHint"></p>
     <div class="inrow"><input id="rsQ" placeholder="${t("rsPh")}" dir="ltr"><button class="btn primary" id="rsGo">${t("rsScan")}</button></div>
     <p id="rsMsg" class="muted"></p>
     <div class="rsWrap"><table class="rsTable"><thead><tr><th>Target</th><th>${t("rsStatus")}</th><th>TLS</th><th>ALPN</th><th>Key</th><th>${t("rsCert")}</th><th>${t("rsLatency")}</th><th></th></tr></thead><tbody id="rsBody"></tbody></table></div>

@@ -539,5 +539,11 @@
  "panel.gWarpOn": "Etkin",
  "panel.gWarpOff": "Kapalı",
  "panel.gWarpDom": "{n} alan adı",
- "panel.subTheme": "Abonelik sayfası rengi"
+ "panel.subTheme": "Abonelik sayfası rengi",
+ "panel.ibTab_basic": "Temel",
+ "panel.ibTab_stream": "Taşıma",
+ "panel.ibTab_security": "Güvenlik",
+ "panel.ibTab_adv": "Gelişmiş",
+ "panel.sysFolder": "Sistem",
+ "panel.sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın."
 }

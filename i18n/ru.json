@@ -539,5 +539,11 @@
  "panel.gWarpOn": "Включён",
  "panel.gWarpOff": "Выключен",
  "panel.gWarpDom": "доменов: {n}",
- "panel.subTheme": "Цвет страницы подписки"
+ "panel.subTheme": "Цвет страницы подписки",
+ "panel.ibTab_basic": "Основное",
+ "panel.ibTab_stream": "Транспорт",
+ "panel.ibTab_security": "Безопасность",
+ "panel.ibTab_adv": "Дополнительно",
+ "panel.sysFolder": "Система",
+ "panel.sysFolderQ": "Подключения, нужные самой панели (API Xray, туннели, проверка WARP). Панель создаёт и поддерживает их сама; не используйте их для клиентов."
 }

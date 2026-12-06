@@ -539,5 +539,11 @@
  "panel.gWarpOn": "Đang bật",
  "panel.gWarpOff": "Tắt",
  "panel.gWarpDom": "{n} tên miền",
- "panel.subTheme": "Màu trang đăng ký"
+ "panel.subTheme": "Màu trang đăng ký",
+ "panel.ibTab_basic": "Cơ bản",
+ "panel.ibTab_stream": "Truyền tải",
+ "panel.ibTab_security": "Bảo mật",
+ "panel.ibTab_adv": "Nâng cao",
+ "panel.sysFolder": "Hệ thống",
+ "panel.sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng."
 }

@@ -374,15 +374,108 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
 	writeJSONResp(w, 200, map[string]any{"inbounds": out, "core": core, "host": host, "folders": inF})
 }
 
+// recent add-inbound nonces, so a request the browser resends after a
+// dropped connection does not create a second inbound or fail as "busy"
+type addRec struct {
+	id   string
+	at   time.Time
+	done chan struct{}
+}
+
+var (
+	addMu    sync.Mutex
+	addNonce = map[string]*addRec{}
+)
+
+// addBegin: first=true means go ahead (call addEnd after); otherwise id is
+// what the first request created ("" if it failed).
+func addBegin(n string) (first bool, id string) {
+	if n == "" {
+		return true, ""
+	}
+	addMu.Lock()
+	for k, v := range addNonce {
+		if time.Since(v.at) > 10*time.Minute {
+			delete(addNonce, k)
+		}
+	}
+	rec := addNonce[n]
+	if rec == nil {
+		addNonce[n] = &addRec{at: time.Now(), done: make(chan struct{})}
+		addMu.Unlock()
+		return true, ""
+	}
+	addMu.Unlock()
+	select {
+	case <-rec.done:
+	case <-time.After(45 * time.Second):
+	}
+	addMu.Lock()
+	defer addMu.Unlock()
+	return false, rec.id
+}
+
+func addEnd(n, id string) {
+	if n == "" {
+		return
+	}
+	addMu.Lock()
+	defer addMu.Unlock()
+	if rec := addNonce[n]; rec != nil {
+		rec.id = id
+		select {
+		case <-rec.done:
+		default:
+			close(rec.done)
+		}
+		if id == "" {
+			delete(addNonce, n) // failed: a new try may go ahead
+		}
+	}
+}
+
+// inboundOnPort names the inbound in the config that listens on port, if any.
+func (a *App) inboundOnPort(port int) string {
+	root, _, err := a.cfg.Load()
+	if err != nil {
+		return ""
+	}
+	for _, v := range asArr(root.Get("inbounds")) {
+		ib := asMap(v)
+		if fmt.Sprint(ib.Get("port")) == strconv.Itoa(port) {
+			return asStr(ib.Get("tag"))
+		}
+	}
+	return ""
+}
+
 func (a *App) handleAddInbound(w http.ResponseWriter, r *http.Request) {
 	var n NewInbound
 	if err := json.NewDecoder(r.Body).Decode(&n); err != nil {
 		fail(w, 400, err)
 		return
 	}
+	first, prev := addBegin(n.Nonce)
+	if !first {
+		if prev == "" {
+			fail(w, 409, errors.New("the same request is still running or failed; try again"))
+			return
+		}
+		writeJSONResp(w, 200, map[string]any{"ok": true, "id": prev}) // the browser sent the same add again
+		return
+	}
 	newID := ""
+	defer func() { addEnd(n.Nonce, newID) }()
+	if n.Port < 1 || n.Port > 65535 {
+		fail(w, 400, errors.New("port must be 1-65535"))
+		return
+	}
 	if !portFree(n.Port) {
-		fail(w, 400, fmt.Errorf("port %d is already in use on this server", n.Port))
+		if tag := a.inboundOnPort(n.Port); tag != "" {
+			fail(w, 400, fmt.Errorf("port %d is already used by inbound %s", n.Port, tag))
+		} else {
+			fail(w, 400, fmt.Errorf("port %d is already in use on this server", n.Port))
+		}
 		return
 	}
 	err := a.cfg.Mutate(func(root *OMap) error {
@@ -396,6 +489,7 @@ func (a *App) handleAddInbound(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
+		newID = ""
 		fail(w, 400, err)
 		return
 	}

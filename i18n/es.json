@@ -539,5 +539,11 @@
  "panel.gWarpOn": "Activo",
  "panel.gWarpOff": "Apagado",
  "panel.gWarpDom": "{n} dominios",
- "panel.subTheme": "Color de la página de suscripción"
+ "panel.subTheme": "Color de la página de suscripción",
+ "panel.ibTab_basic": "Básico",
+ "panel.ibTab_stream": "Transporte",
+ "panel.ibTab_security": "Seguridad",
+ "panel.ibTab_adv": "Avanzado",
+ "panel.sysFolder": "Sistema",
+ "panel.sysFolderQ": "Entradas que necesita el propio panel (API de Xray, túneles, comprobación de WARP). El panel las crea y mantiene; no las uses para clientes."
 }

@@ -83,7 +83,7 @@
  "panel.themeT": "Theme",
  "panel.backups": "Backups",
  "panel.restore": "Restore",
- "panel.rawConfig": "Raw config (read-only)",
+ "panel.rawConfig": "Xray config file (view only)",
  "panel.show": "Show",
  "panel.saved": "Saved",
  "panel.done": "Done",
@@ -539,5 +539,11 @@
  "panel.gWarpOn": "Active",
  "panel.gWarpOff": "Off",
  "panel.gWarpDom": "{n} domains",
- "panel.subTheme": "Subscription page colour"
+ "panel.subTheme": "Subscription page colour",
+ "panel.ibTab_basic": "Basics",
+ "panel.ibTab_stream": "Transport",
+ "panel.ibTab_security": "Security",
+ "panel.ibTab_adv": "Advanced",
+ "panel.sysFolder": "System",
+ "panel.sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients."
 }

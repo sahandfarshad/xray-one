@@ -1,0 +1,1363 @@
+diff --git a/README.md b/README.md
+index e9744b6..60bcf53 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,14 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.28.0
++
++- Adding, editing or removing an inbound no longer restarts Xray when nothing else in the config changes: the panel applies it live through the Xray API (api rmi / api adi). Other inbounds keep their connections. Anything else (routing, outbounds, API) still restarts as before, and a failed live change falls back to a restart.
++- An add sent twice (the browser resending after a dropped connection) creates one inbound instead of a second one or a "port is busy" error; the busy error now names the inbound that holds the port.
++- Add/edit inbound form in tabs: Basics, Transport, Security, Advanced (tabs with nothing to set are hidden). Port accepts Persian digits.
++- System inbounds (API, tunnels, WARP check) sit in their own "System" folder.
++- Explanations moved behind a "?" next to each title.
++
+ ## v0.27.0
+ 
+ - Panel themes: the ◐ button opens a picker with 6 colours (Classic, Violet, Emerald, Gold, Ocean, Rose), Auto/Light/Dark/Black (OLED) mode, your own accent colour and high contrast. Saved in this browser only.
+diff --git a/hotapply.go b/hotapply.go
+new file mode 100644
+index 0000000..53c8a3b
+--- /dev/null
++++ b/hotapply.go
+@@ -0,0 +1,132 @@
++package main
++
++import (
++	"bytes"
++	"errors"
++	"fmt"
++	"os"
++	"time"
++)
++
++// Hot apply: when a change touches only inbounds (add, edit, remove; the
++// routing, outbounds and everything else stay byte-for-byte the same), apply
++// it through Xray's API (api rmi / api adi) instead of restarting Xray.
++// Restarting drops every connection on the server, including the admin's
++// own when the panel is reached through one of these inbounds; the browser
++// then may send the same request again ("port is busy" right after adding).
++// With the API only the inbounds that changed are touched.
++
++const hotMaxOps = 12 // more changes than this: a restart is simpler
++
++type hotPlan struct {
++	remove []string // tags to take down (removed or changed)
++	add    []any    // inbounds to bring up (added or changed), in config order
++}
++
++// planHotInbounds compares the old file with the new config. ok=false means
++// something other than inbounds changed (or the change can't be done live).
++func planHotInbounds(orig []byte, next *OMap) (hotPlan, bool) {
++	var p hotPlan
++	ov, err := ParseOrdered(orig)
++	if err != nil {
++		return p, false
++	}
++	old := asMap(ov)
++	if old == nil || next == nil {
++		return p, false
++	}
++	// every top-level part except inbounds must be identical
++	seen := map[string]bool{}
++	for _, keys := range [][]string{old.keys, next.keys} {
++		for _, k := range keys {
++			if k == "inbounds" || seen[k] {
++				continue
++			}
++			seen[k] = true
++			if !bytes.Equal(EncodeIndent(old.Get(k)), EncodeIndent(next.Get(k))) {
++				return p, false
++			}
++		}
++	}
++	index := func(arr []any) (map[string][]byte, []string, bool) {
++		m := map[string][]byte{}
++		var order []string
++		for _, v := range arr {
++			ib := asMap(v)
++			tag := asStr(ib.Get("tag"))
++			if ib == nil || tag == "" {
++				return nil, nil, false
++			}
++			if _, dup := m[tag]; dup {
++				return nil, nil, false
++			}
++			m[tag] = EncodeIndent(ib)
++			order = append(order, tag)
++		}
++		return m, order, true
++	}
++	om1, _, ok1 := index(asArr(old.Get("inbounds")))
++	nm, norder, ok2 := index(asArr(next.Get("inbounds")))
++	if !ok1 || !ok2 {
++		return p, false
++	}
++	api := apiTag(next)
++	ops := 0
++	for tag, enc := range om1 {
++		if n, ok := nm[tag]; !ok || !bytes.Equal(n, enc) {
++			if tag == api {
++				return p, false // the API's own inbound: only a restart can change it
++			}
++			p.remove = append(p.remove, tag)
++			ops++
++		}
++	}
++	byTag := map[string]any{}
++	for _, v := range asArr(next.Get("inbounds")) {
++		byTag[asStr(asMap(v).Get("tag"))] = v
++	}
++	for _, tag := range norder {
++		if o, ok := om1[tag]; !ok || !bytes.Equal(o, nm[tag]) {
++			if tag == api {
++				return p, false
++			}
++			p.add = append(p.add, byTag[tag])
++			ops++
++		}
++	}
++	if ops == 0 || ops > hotMaxOps {
++		return p, false
++	}
++	return p, true
++}
++
++// hotInbounds runs the plan against the running Xray. Any error: the caller
++// restarts Xray, which loads the (already written) file and so ends in the
++// right state anyway.
++func hotInbounds(core Core, orig []byte, next *OMap) error {
++	if core.Bin == "" || core.APIAddr == "" || !serviceActive(core) {
++		return errors.New("xray API not available")
++	}
++	p, ok := planHotInbounds(orig, next)
++	if !ok {
++		return errors.New("not an inbound-only change")
++	}
++	for _, tag := range p.remove {
++		if out, err := run(10*time.Second, core.Bin, "api", "rmi", "--server="+core.APIAddr, tag); err != nil {
++			return fmt.Errorf("rmi %s: %v: %s", tag, err, trimTo(out, 200))
++		}
++	}
++	if len(p.add) > 0 {
++		f, err := os.CreateTemp("", "xo-inbounds-*.json")
++		if err != nil {
++			return err
++		}
++		defer os.Remove(f.Name())
++		_, _ = f.Write(EncodeIndent(om("inbounds", p.add)))
++		f.Close()
++		if out, err := run(15*time.Second, core.Bin, "api", "adi", "--server="+core.APIAddr, f.Name()); err != nil {
++			return fmt.Errorf("adi: %v: %s", err, trimTo(out, 200))
++		}
++	}
++	return nil
++}
+diff --git a/hotapply_test.go b/hotapply_test.go
+new file mode 100644
+index 0000000..6966480
+--- /dev/null
++++ b/hotapply_test.go
+@@ -0,0 +1,45 @@
++package main
++
++import "testing"
++
++func TestPlanHotInbounds(t *testing.T) {
++	base := `{"api":{"tag":"api"},"inbounds":[{"tag":"api","port":1},{"tag":"a","port":2}],"outbounds":[{"protocol":"freedom"}],"routing":{"rules":[]}}`
++	load := func(s string) *OMap {
++		v, err := ParseOrdered([]byte(s))
++		if err != nil {
++			t.Fatal(err)
++		}
++		return asMap(v)
++	}
++	// add one
++	n := load(base)
++	n.Set("inbounds", append(asArr(n.Get("inbounds")), om("tag", "b", "port", 3)))
++	p, ok := planHotInbounds([]byte(base), n)
++	if !ok || len(p.add) != 1 || len(p.remove) != 0 {
++		t.Fatalf("add: %v %+v", ok, p)
++	}
++	// edit one: remove + add
++	n = load(base)
++	asMap(asArr(n.Get("inbounds"))[1]).Set("port", 9)
++	p, ok = planHotInbounds([]byte(base), n)
++	if !ok || len(p.add) != 1 || len(p.remove) != 1 || p.remove[0] != "a" {
++		t.Fatalf("edit: %v %+v", ok, p)
++	}
++	// routing changed too: restart
++	n = load(base)
++	n.Set("inbounds", append(asArr(n.Get("inbounds")), om("tag", "b", "port", 3)))
++	asMap(n.Get("routing")).Set("rules", []any{om("inboundTag", []any{"b"}, "outboundTag", "x")})
++	if _, ok = planHotInbounds([]byte(base), n); ok {
++		t.Fatal("routing change must restart")
++	}
++	// API inbound changed: restart
++	n = load(base)
++	asMap(asArr(n.Get("inbounds"))[0]).Set("port", 5)
++	if _, ok = planHotInbounds([]byte(base), n); ok {
++		t.Fatal("api inbound change must restart")
++	}
++	// nothing changed
++	if _, ok = planHotInbounds([]byte(base), load(base)); ok {
++		t.Fatal("no change: nothing to do")
++	}
++}
+diff --git a/i18n/am.json b/i18n/am.json
+index 4d72407..3d75965 100644
+--- a/i18n/am.json
++++ b/i18n/am.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "ንቁ",
+  "panel.gWarpOff": "ጠፍቷል",
+  "panel.gWarpDom": "{n} ዶሜኖች",
+- "panel.subTheme": "የምዝገባ ገጽ ቀለም"
++ "panel.subTheme": "የምዝገባ ገጽ ቀለም",
++ "panel.ibTab_basic": "መሰረታዊ",
++ "panel.ibTab_stream": "ማጓጓዣ",
++ "panel.ibTab_security": "ደህንነት",
++ "panel.ibTab_adv": "የላቀ",
++ "panel.sysFolder": "ሲስተም",
++ "panel.sysFolderQ": "ፓነሉ ራሱ የሚያስፈልጉት ኢንባውንዶች (Xray API፣ ቱነሎች፣ WARP ፍተሻ)። ፓነሉ ይፈጥራቸዋል ይጠብቃቸዋል፤ ለደንበኞች አይጠቀሙባቸው።"
+ }
+diff --git a/i18n/ar.json b/i18n/ar.json
+index f940b38..ac52aa9 100644
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "نشط",
+  "panel.gWarpOff": "متوقف",
+  "panel.gWarpDom": "{n} نطاق",
+- "panel.subTheme": "لون صفحة الاشتراك"
++ "panel.subTheme": "لون صفحة الاشتراك",
++ "panel.ibTab_basic": "أساسي",
++ "panel.ibTab_stream": "النقل",
++ "panel.ibTab_security": "الأمان",
++ "panel.ibTab_adv": "متقدم",
++ "panel.sysFolder": "النظام",
++ "panel.sysFolderQ": "إدخالات يحتاجها اللوحة نفسها (واجهة Xray، الأنفاق، فحص WARP). تنشئها اللوحة وتحافظ عليها؛ لا تستخدمها للعملاء."
+ }
+diff --git a/i18n/be.json b/i18n/be.json
+index ca78916..a8b6071 100644
+--- a/i18n/be.json
++++ b/i18n/be.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "Уключаны",
+  "panel.gWarpOff": "Выключаны",
+  "panel.gWarpDom": "даменаў: {n}",
+- "panel.subTheme": "Колер старонкі падпіскі"
++ "panel.subTheme": "Колер старонкі падпіскі",
++ "panel.ibTab_basic": "Асноўнае",
++ "panel.ibTab_stream": "Транспарт",
++ "panel.ibTab_security": "Бяспека",
++ "panel.ibTab_adv": "Дадаткова",
++ "panel.sysFolder": "Сістэма",
++ "panel.sysFolderQ": "Уваходы, патрэбныя самой панэлі (API Xray, тунэлі, праверка WARP). Панэль стварае і падтрымлівае іх сама; не выкарыстоўвайце іх для кліентаў."
+ }
+diff --git a/i18n/en.json b/i18n/en.json
+index 79029bb..9df42f0 100644
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -83,7 +83,7 @@
+  "panel.themeT": "Theme",
+  "panel.backups": "Backups",
+  "panel.restore": "Restore",
+- "panel.rawConfig": "Raw config (read-only)",
++ "panel.rawConfig": "Xray config file (view only)",
+  "panel.show": "Show",
+  "panel.saved": "Saved",
+  "panel.done": "Done",
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "Active",
+  "panel.gWarpOff": "Off",
+  "panel.gWarpDom": "{n} domains",
+- "panel.subTheme": "Subscription page colour"
++ "panel.subTheme": "Subscription page colour",
++ "panel.ibTab_basic": "Basics",
++ "panel.ibTab_stream": "Transport",
++ "panel.ibTab_security": "Security",
++ "panel.ibTab_adv": "Advanced",
++ "panel.sysFolder": "System",
++ "panel.sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients."
+ }
+diff --git a/i18n/es.json b/i18n/es.json
+index 1b6d6e7..af06243 100644
+--- a/i18n/es.json
++++ b/i18n/es.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "Activo",
+  "panel.gWarpOff": "Apagado",
+  "panel.gWarpDom": "{n} dominios",
+- "panel.subTheme": "Color de la página de suscripción"
++ "panel.subTheme": "Color de la página de suscripción",
++ "panel.ibTab_basic": "Básico",
++ "panel.ibTab_stream": "Transporte",
++ "panel.ibTab_security": "Seguridad",
++ "panel.ibTab_adv": "Avanzado",
++ "panel.sysFolder": "Sistema",
++ "panel.sysFolderQ": "Entradas que necesita el propio panel (API de Xray, túneles, comprobación de WARP). El panel las crea y mantiene; no las uses para clientes."
+ }
+diff --git a/i18n/fa.json b/i18n/fa.json
+index 08d8904..c3e3ec3 100644
+--- a/i18n/fa.json
++++ b/i18n/fa.json
+@@ -83,7 +83,7 @@
+  "panel.themeT": "تم",
+  "panel.backups": "بکاپ‌ها",
+  "panel.restore": "بازگردانی",
+- "panel.rawConfig": "کانفیگ خام (فقط خواندنی)",
++ "panel.rawConfig": "فایل کانفیگ ایکس‌ری (فقط نمایش)",
+  "panel.show": "نمایش",
+  "panel.saved": "ذخیره شد",
+  "panel.done": "انجام شد",
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "فعال",
+  "panel.gWarpOff": "خاموش",
+  "panel.gWarpDom": "{n} دامنه",
+- "panel.subTheme": "رنگ صفحهٔ اشتراک"
++ "panel.subTheme": "رنگ صفحهٔ اشتراک",
++ "panel.ibTab_basic": "پایه",
++ "panel.ibTab_stream": "انتقال",
++ "panel.ibTab_security": "امنیت",
++ "panel.ibTab_adv": "پیشرفته",
++ "panel.sysFolder": "سیستم",
++ "panel.sysFolderQ": "اینباندهایی که خود پنل لازم دارد (API ایکس‌ری، تانل‌ها، بررسی WARP). پنل خودش آن‌ها را می‌سازد و نگه می‌دارد؛ برای کاربرها استفاده نشوند."
+ }
+diff --git a/i18n/ko.json b/i18n/ko.json
+index c7be957..f3a1b9c 100644
+--- a/i18n/ko.json
++++ b/i18n/ko.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "활성",
+  "panel.gWarpOff": "꺼짐",
+  "panel.gWarpDom": "도메인 {n}개",
+- "panel.subTheme": "구독 페이지 색상"
++ "panel.subTheme": "구독 페이지 색상",
++ "panel.ibTab_basic": "기본",
++ "panel.ibTab_stream": "전송",
++ "panel.ibTab_security": "보안",
++ "panel.ibTab_adv": "고급",
++ "panel.sysFolder": "시스템",
++ "panel.sysFolderQ": "패널 자체에 필요한 인바운드(Xray API, 터널, WARP 확인). 패널이 직접 만들고 관리하므로 클라이언트용으로 쓰지 마세요."
+ }
+diff --git a/i18n/my.json b/i18n/my.json
+index db462f4..4178f61 100644
+--- a/i18n/my.json
++++ b/i18n/my.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "ဖွင့်ထား",
+  "panel.gWarpOff": "ပိတ်ထား",
+  "panel.gWarpDom": "ဒိုမိန်း {n} ခု",
+- "panel.subTheme": "စာရင်းသွင်းစာမျက်နှာ အရောင်"
++ "panel.subTheme": "စာရင်းသွင်းစာမျက်နှာ အရောင်",
++ "panel.ibTab_basic": "အခြေခံ",
++ "panel.ibTab_stream": "ပို့ဆောင်မှု",
++ "panel.ibTab_security": "လုံခြုံရေး",
++ "panel.ibTab_adv": "အဆင့်မြင့်",
++ "panel.sysFolder": "စနစ်",
++ "panel.sysFolderQ": "Panel ကိုယ်တိုင်လိုအပ်သော inbound များ (Xray API၊ tunnel၊ WARP စစ်ဆေးမှု)။ Panel က ဖန်တီးထိန်းသိမ်းသည်; client များအတွက် မသုံးပါနှင့်။"
+ }
+diff --git a/i18n/ru.json b/i18n/ru.json
+index 7d0dde3..3a375b6 100644
+--- a/i18n/ru.json
++++ b/i18n/ru.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "Включён",
+  "panel.gWarpOff": "Выключен",
+  "panel.gWarpDom": "доменов: {n}",
+- "panel.subTheme": "Цвет страницы подписки"
++ "panel.subTheme": "Цвет страницы подписки",
++ "panel.ibTab_basic": "Основное",
++ "panel.ibTab_stream": "Транспорт",
++ "panel.ibTab_security": "Безопасность",
++ "panel.ibTab_adv": "Дополнительно",
++ "panel.sysFolder": "Система",
++ "panel.sysFolderQ": "Подключения, нужные самой панели (API Xray, туннели, проверка WARP). Панель создаёт и поддерживает их сама; не используйте их для клиентов."
+ }
+diff --git a/i18n/ti.json b/i18n/ti.json
+index bb7b933..aae11bc 100644
+--- a/i18n/ti.json
++++ b/i18n/ti.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "ንጡፍ",
+  "panel.gWarpOff": "ጠፊኡ",
+  "panel.gWarpDom": "{n} ዶሜናት",
+- "panel.subTheme": "ሕብሪ ገጽ ምዝገባ"
++ "panel.subTheme": "ሕብሪ ገጽ ምዝገባ",
++ "panel.ibTab_basic": "መሰረታዊ",
++ "panel.ibTab_stream": "መጓዓዝያ",
++ "panel.ibTab_security": "ውሕስና",
++ "panel.ibTab_adv": "ዝማዕበለ",
++ "panel.sysFolder": "ስርዓት",
++ "panel.sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።"
+ }
+diff --git a/i18n/tk.json b/i18n/tk.json
+index 7f0bf65..55ee221 100644
+--- a/i18n/tk.json
++++ b/i18n/tk.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "Işjeň",
+  "panel.gWarpOff": "Öçük",
+  "panel.gWarpDom": "{n} domen",
+- "panel.subTheme": "Abuna sahypasynyň reňki"
++ "panel.subTheme": "Abuna sahypasynyň reňki",
++ "panel.ibTab_basic": "Esasy",
++ "panel.ibTab_stream": "Geçiriş",
++ "panel.ibTab_security": "Howpsuzlyk",
++ "panel.ibTab_adv": "Giňişleýin",
++ "panel.sysFolder": "Ulgam",
++ "panel.sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň."
+ }
+diff --git a/i18n/tr.json b/i18n/tr.json
+index 60b0f57..3878d46 100644
+--- a/i18n/tr.json
++++ b/i18n/tr.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "Etkin",
+  "panel.gWarpOff": "Kapalı",
+  "panel.gWarpDom": "{n} alan adı",
+- "panel.subTheme": "Abonelik sayfası rengi"
++ "panel.subTheme": "Abonelik sayfası rengi",
++ "panel.ibTab_basic": "Temel",
++ "panel.ibTab_stream": "Taşıma",
++ "panel.ibTab_security": "Güvenlik",
++ "panel.ibTab_adv": "Gelişmiş",
++ "panel.sysFolder": "Sistem",
++ "panel.sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın."
+ }
+diff --git a/i18n/ur.json b/i18n/ur.json
+index 689739c..1ef8933 100644
+--- a/i18n/ur.json
++++ b/i18n/ur.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "فعال",
+  "panel.gWarpOff": "بند",
+  "panel.gWarpDom": "{n} ڈومین",
+- "panel.subTheme": "سبسکرپشن صفحے کا رنگ"
++ "panel.subTheme": "سبسکرپشن صفحے کا رنگ",
++ "panel.ibTab_basic": "بنیادی",
++ "panel.ibTab_stream": "ٹرانسپورٹ",
++ "panel.ibTab_security": "سیکیورٹی",
++ "panel.ibTab_adv": "ایڈوانسڈ",
++ "panel.sysFolder": "سسٹم",
++ "panel.sysFolderQ": "وہ اِن باؤنڈز جو پینل کو خود چاہییں (Xray API، ٹنل، WARP چیک)۔ پینل خود بناتا اور سنبھالتا ہے؛ کلائنٹس کے لیے استعمال نہ کریں۔"
+ }
+diff --git a/i18n/vi.json b/i18n/vi.json
+index 02ec9b9..6933c1c 100644
+--- a/i18n/vi.json
++++ b/i18n/vi.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "Đang bật",
+  "panel.gWarpOff": "Tắt",
+  "panel.gWarpDom": "{n} tên miền",
+- "panel.subTheme": "Màu trang đăng ký"
++ "panel.subTheme": "Màu trang đăng ký",
++ "panel.ibTab_basic": "Cơ bản",
++ "panel.ibTab_stream": "Truyền tải",
++ "panel.ibTab_security": "Bảo mật",
++ "panel.ibTab_adv": "Nâng cao",
++ "panel.sysFolder": "Hệ thống",
++ "panel.sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng."
+ }
+diff --git a/i18n/zh.json b/i18n/zh.json
+index 5fa43eb..d18f701 100644
+--- a/i18n/zh.json
++++ b/i18n/zh.json
+@@ -539,5 +539,11 @@
+  "panel.gWarpOn": "已启用",
+  "panel.gWarpOff": "已关闭",
+  "panel.gWarpDom": "{n} 个域名",
+- "panel.subTheme": "订阅页面颜色"
++ "panel.subTheme": "订阅页面颜色",
++ "panel.ibTab_basic": "基本",
++ "panel.ibTab_stream": "传输",
++ "panel.ibTab_security": "安全",
++ "panel.ibTab_adv": "高级",
++ "panel.sysFolder": "系统",
++ "panel.sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。"
+ }
+diff --git a/main.go b/main.go
+index d3bac3a..5703592 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.27.0"
++var version = "0.28.0"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/web.go b/web.go
+index 43b30cf..5bafd3e 100644
+--- a/web.go
++++ b/web.go
+@@ -374,15 +374,108 @@ func (a *App) handleInbounds(w http.ResponseWriter, r *http.Request) {
+ 	writeJSONResp(w, 200, map[string]any{"inbounds": out, "core": core, "host": host, "folders": inF})
+ }
+ 
++// recent add-inbound nonces, so a request the browser resends after a
++// dropped connection does not create a second inbound or fail as "busy"
++type addRec struct {
++	id   string
++	at   time.Time
++	done chan struct{}
++}
++
++var (
++	addMu    sync.Mutex
++	addNonce = map[string]*addRec{}
++)
++
++// addBegin: first=true means go ahead (call addEnd after); otherwise id is
++// what the first request created ("" if it failed).
++func addBegin(n string) (first bool, id string) {
++	if n == "" {
++		return true, ""
++	}
++	addMu.Lock()
++	for k, v := range addNonce {
++		if time.Since(v.at) > 10*time.Minute {
++			delete(addNonce, k)
++		}
++	}
++	rec := addNonce[n]
++	if rec == nil {
++		addNonce[n] = &addRec{at: time.Now(), done: make(chan struct{})}
++		addMu.Unlock()
++		return true, ""
++	}
++	addMu.Unlock()
++	select {
++	case <-rec.done:
++	case <-time.After(45 * time.Second):
++	}
++	addMu.Lock()
++	defer addMu.Unlock()
++	return false, rec.id
++}
++
++func addEnd(n, id string) {
++	if n == "" {
++		return
++	}
++	addMu.Lock()
++	defer addMu.Unlock()
++	if rec := addNonce[n]; rec != nil {
++		rec.id = id
++		select {
++		case <-rec.done:
++		default:
++			close(rec.done)
++		}
++		if id == "" {
++			delete(addNonce, n) // failed: a new try may go ahead
++		}
++	}
++}
++
++// inboundOnPort names the inbound in the config that listens on port, if any.
++func (a *App) inboundOnPort(port int) string {
++	root, _, err := a.cfg.Load()
++	if err != nil {
++		return ""
++	}
++	for _, v := range asArr(root.Get("inbounds")) {
++		ib := asMap(v)
++		if fmt.Sprint(ib.Get("port")) == strconv.Itoa(port) {
++			return asStr(ib.Get("tag"))
++		}
++	}
++	return ""
++}
++
+ func (a *App) handleAddInbound(w http.ResponseWriter, r *http.Request) {
+ 	var n NewInbound
+ 	if err := json.NewDecoder(r.Body).Decode(&n); err != nil {
+ 		fail(w, 400, err)
+ 		return
+ 	}
++	first, prev := addBegin(n.Nonce)
++	if !first {
++		if prev == "" {
++			fail(w, 409, errors.New("the same request is still running or failed; try again"))
++			return
++		}
++		writeJSONResp(w, 200, map[string]any{"ok": true, "id": prev}) // the browser sent the same add again
++		return
++	}
+ 	newID := ""
++	defer func() { addEnd(n.Nonce, newID) }()
++	if n.Port < 1 || n.Port > 65535 {
++		fail(w, 400, errors.New("port must be 1-65535"))
++		return
++	}
+ 	if !portFree(n.Port) {
+-		fail(w, 400, fmt.Errorf("port %d is already in use on this server", n.Port))
++		if tag := a.inboundOnPort(n.Port); tag != "" {
++			fail(w, 400, fmt.Errorf("port %d is already used by inbound %s", n.Port, tag))
++		} else {
++			fail(w, 400, fmt.Errorf("port %d is already in use on this server", n.Port))
++		}
+ 		return
+ 	}
+ 	err := a.cfg.Mutate(func(root *OMap) error {
+@@ -396,6 +489,7 @@ func (a *App) handleAddInbound(w http.ResponseWriter, r *http.Request) {
+ 		return nil
+ 	})
+ 	if err != nil {
++		newID = ""
+ 		fail(w, 400, err)
+ 		return
+ 	}
+diff --git a/web/app.js b/web/app.js
+index 39c97d4..d0446c6 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -46,6 +46,19 @@ function fmtBytes(n) {
+ 
+ // a "?" that shows a short explanation on hover or tap
+ document.addEventListener("click", (e) => { const q = e.target.closest(".qm"); if (q) { e.preventDefault(); q.focus(); } });
++// explanations live behind a "?" next to the card's title: an element
++// <p data-hint="key"> becomes that "?" (MutationObserver, so modals and
++// re-rendered cards get it too)
++function hintify(root) {
++  if (!root || !root.querySelectorAll) return;
++  const els = root.matches && root.matches("[data-hint]") ? [root] : [...root.querySelectorAll("[data-hint]")];
++  els.forEach((el) => {
++    const k = el.dataset.hint, box = el.closest(".card, #modalBody, .view"), h = box && box.querySelector(box.matches(".view") ? "h2" : "h3");
++    const q = document.createElement("span"); q.className = "hq"; q.dataset.qm = k; q.innerHTML = qm(k);
++    if (h) { if (!h.querySelector(`[data-qm="${k}"]`)) h.appendChild(q); el.remove(); } else el.replaceWith(q);
++  });
++}
++new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => n.nodeType === 1 && hintify(n)))).observe(document.documentElement, { childList: true, subtree: true });
+ function qm(key) { return `<span class="qm" tabindex="0" role="note" aria-label="${esc(t(key))}" data-tip="${esc(t(key))}">?</span>`; }
+ 
+ // ---------- login ----------
+@@ -472,7 +485,9 @@ function renderInbounds() {
+       ${ib.singleLink ? `<div class="clients"><p class="muted">${t("singleUser")} ${qm("qSingle")}</p>${copyRow(ib.singleLink)}</div>` : ""}
+       ${clients}</div>`;
+   };
+-  list.innerHTML = folderTree("in", state.folders || [], ibs.map((ib, idx) => ({ folder: ib.system ? "" : ib.folder, html: card(ib, idx) })));
++  // system inbounds (API, tunnel, WARP probe) always sit in their own folder, closed by default
++  const sysF = ibs.some((ib) => ib.system) ? [{ id: "__sys", name: t("sysFolder"), sys: true }] : [];
++  list.innerHTML = folderTree("in", (state.folders || []).concat(sysF), ibs.map((ib, idx) => ({ folder: ib.system ? "__sys" : ib.folder, html: card(ib, idx) })));
+   syncSelBoxes();
+ }
+ 
+@@ -484,9 +499,9 @@ function folderTree(kind, folders, items) {
+     const inside = items.filter((x) => x.folder === f.id);
+     const open = openFolders.has(kind + ":" + f.id);
+     return `<div class="folder${open ? " open" : ""}">
+-      <div class="fhead" data-ftoggle="${esc(kind + ":" + f.id)}">
+-        ${kind === "in" ? `<input type="checkbox" data-fsel="${esc(f.id)}" title="${t("selectAll")}">` : ""}<span class="fic">${open ? "📂" : "📁"}</span><b dir="auto">${esc(f.name)}</b><span class="pill gray" dir="ltr">${inside.length}</span>
+-        <span class="actions"><button class="btn small" data-fact="rename" data-kind="${kind}" data-id="${esc(f.id)}" title="${t("renameFolder")}">✎</button><button class="btn small danger" data-fact="del" data-kind="${kind}" data-id="${esc(f.id)}" title="${t("delFolder")}">✕</button></span>
++      <div class="fhead${f.sys ? " sys" : ""}" data-ftoggle="${esc(kind + ":" + f.id)}">
++        ${kind === "in" && !f.sys ? `<input type="checkbox" data-fsel="${esc(f.id)}" title="${t("selectAll")}">` : ""}<span class="fic">${f.sys ? "⚙️" : open ? "📂" : "📁"}</span><b dir="auto">${esc(f.name)}</b><span class="pill gray" dir="ltr">${inside.length}</span>
++        ${f.sys ? qm("sysFolderQ") : ""}<span class="actions${f.sys ? " hidden" : ""}"><button class="btn small" data-fact="rename" data-kind="${kind}" data-id="${esc(f.id)}" title="${t("renameFolder")}">✎</button><button class="btn small danger" data-fact="del" data-kind="${kind}" data-id="${esc(f.id)}" title="${t("delFolder")}">✕</button></span>
+       </div>
+       ${open ? `<div class="fbody stack">${inside.map((x) => x.html).join("") || `<p class="muted">${t("folderEmpty")}</p>`}</div>` : ""}
+     </div>`;
+@@ -576,16 +591,25 @@ async function openInboundForm(ed) {
+   const [fp, certs] = await Promise.all([ed ? { port: ed.form.port } : api("GET", "api/freeport"), api("GET", "api/certs")]);
+   const certOpts = (certs || []).map((c, i) => `<option value="${i}">${esc(c.domain)} · ${esc(c.source)}</option>`).join("");
+   openModal(`<h3>${ed ? t("editInbound") + ` · <span class="mono">${esc(ed.id)}</span>` : t("addInbound")}</h3>
+-  <form id="ibForm" class="form">
++  <div class="ibtabs" id="ibTabs">${["basic", "stream", "security", "adv"].map((k, i) => `<button type="button" data-tab="${k}"${i ? "" : ' class="on"'}>${t("ibTab_" + k)}</button>`).join("")}</div>
++  <form id="ibForm">
++   <div class="form ibpane" data-pane="basic">
+     <label>${t("protocol")}<select name="protocol"><option>vless</option><option>vmess</option><option>trojan</option><option value="shadowsocks">shadowsocks 2022</option><option value="hysteria">hysteria2</option><option>socks</option><option>http</option><option>wireguard</option></select></label>
+-    <label>${t("port")}<input name="port" type="number" min="1" max="65535" value="${fp.port || ""}" required></label>
+-    <label>${t("network")}<select name="network"><option>tcp</option><option>ws</option><option>grpc</option><option>xhttp</option><option>httpupgrade</option><option>kcp</option></select></label>
+-    <label>${t("security")}<select name="security"><option>reality</option><option>tls</option><option>none</option></select></label>
++    <label>${t("port")}<input name="port" inputmode="numeric" dir="ltr" value="${fp.port || ""}" required></label>
+     <label>${t("tag")}<input name="tag"></label>
+     <label>${t("folder")}<select name="folder">${folderOpts(state.folders, ed ? ((state.inbounds.find((x) => x.id === ed.id) || {}).folder || "") : "")}</select></label>
++   </div>
++   <div class="form ibpane hidden" data-pane="stream">
++    <label data-show="net">${t("network")}<select name="network"><option>tcp</option><option>ws</option><option>grpc</option><option>xhttp</option><option>httpupgrade</option><option>kcp</option></select></label>
+     <label data-show="path">${t("path")}<input name="path" placeholder="/"></label>
+     <label data-show="grpc">${t("serviceName")}<input name="serviceName"></label>
++   </div>
++   <div class="form ibpane hidden" data-pane="security">
++    <label data-show="net">${t("security")}<select name="security"><option>reality</option><option>tls</option><option>none</option></select></label>
+     <label data-show="tls">${t("serverName")}<input name="serverName" placeholder="www.microsoft.com"></label>
++    ${certs.length ? `<label data-show="tls">${t("pickCert")}<select name="certPick"><option value="">—</option>${certOpts}</select></label>` : ""}
++    <label data-show="tls">${t("certFile")}<input name="certFile" placeholder="/etc/letsencrypt/live/…/fullchain.pem"></label>
++    <label data-show="tls">${t("keyFile")}<input name="keyFile" placeholder="/etc/letsencrypt/live/…/privkey.pem"></label>
+     <div data-show="reality" class="rgrid">
+       <label class="rck"><input type="checkbox" name="r_show"> Show</label>
+       <label>Xver<input name="r_xver" type="number" min="0" max="2" value="0"></label>
+@@ -601,6 +625,8 @@ async function openInboundForm(ed) {
+       <label class="wide">Private Key<input name="r_priv" dir="ltr" class="mono"></label>
+       <div class="actions wide"><button type="button" class="btn small primary" id="rKeys">${t("rNewKeys")}</button><button type="button" class="btn small danger" id="rClear">${t("rClear")}</button></div>
+     </div>
++   </div>
++   <div class="form ibpane hidden" data-pane="adv">
+     <div data-show="proto" class="rgrid">
+       <label class="wide" data-show="venc">Decryption <small class="muted">(server)</small><input name="pv_dec" dir="ltr" class="mono" value="none"></label>
+       <label class="wide" data-show="venc">Encryption <small class="muted">(client links)</small><input name="pv_enc" readonly dir="ltr" class="mono" value="none"></label>
+@@ -610,12 +636,10 @@ async function openInboundForm(ed) {
+       <label class="wide" data-show="vision">Vision testseed<span class="inrow">${[0, 1, 2, 3].map((i) => `<input name="pv_ts${i}" type="number" min="0" max="65535" value="${[900, 500, 900, 256][i]}">`).join("")}</span><small class="muted">xtls-rprx-vision</small></label>
+       <div class="wide" data-show="fb"><div class="row-between"><b>Fallbacks</b><button type="button" class="btn small" id="fbAdd">+ Fallback</button></div><div id="fbList" class="stack"></div></div>
+     </div>
+-    ${certs.length ? `<label data-show="tls">${t("pickCert")}<select name="certPick"><option value="">—</option>${certOpts}</select></label>` : ""}
+-    <label data-show="tls">${t("certFile")}<input name="certFile" placeholder="/etc/letsencrypt/live/…/fullchain.pem"></label>
+-    <label data-show="tls">${t("keyFile")}<input name="keyFile" placeholder="/etc/letsencrypt/live/…/privkey.pem"></label>
++   </div>
+   </form>
+   <p id="ibErr" class="err"></p>
+-  ${ed ? `<p class="muted">${t("editIbNote")}</p>` : ""}
++  ${ed ? `<p data-hint="editIbNote"></p>` : ""}
+   <div class="actions"><button class="btn primary" id="ibCreate">${ed ? t("save") : t("create")}</button><button class="btn" data-close>${t("cancel")}</button></div>`, true);
+   const f = $("#ibForm");
+   $("#ibScan").onclick = () => openRealityScan((r) => { f.r_target.value = r.target; f.r_sni.value = r.sni; }, true);
+@@ -676,13 +700,26 @@ async function openInboundForm(ed) {
+     const net = f.network.value, sec = f.security.value, proto = f.protocol.value;
+     const wg = proto === "wireguard", fixed = wg || proto === "socks" || proto === "http";
+     f.network.disabled = fixed; f.security.disabled = fixed;
+-    const show = { path: !fixed && ["ws", "xhttp", "httpupgrade"].includes(net), grpc: !fixed && net === "grpc", sni: !fixed && sec !== "none", reality: !fixed && sec === "reality", tls: !fixed && sec === "tls", venc: proto === "vless", proto: ["vless", "trojan"].includes(proto),
++    const show = { net: !fixed, path: !fixed && ["ws", "xhttp", "httpupgrade"].includes(net), grpc: !fixed && net === "grpc", sni: !fixed && sec !== "none", reality: !fixed && sec === "reality", tls: !fixed && sec === "tls", venc: proto === "vless", proto: ["vless", "trojan"].includes(proto),
+       vision: proto === "vless" && net === "tcp" && (sec !== "none" || (f.pv_dec.value.trim() || "none") !== "none"),
+       fb: ["vless", "trojan"].includes(proto) && net === "tcp" && (proto === "trojan" || (f.pv_dec.value.trim() || "none") === "none") };
+     f.querySelectorAll("[data-show]").forEach((l) => l.classList.toggle("hidden", !show[l.dataset.show]));
+     [...f.security.options].forEach((o) => (o.disabled = o.value === "reality" && !["vless", "trojan"].includes(proto)));
+     if (f.security.selectedOptions[0].disabled) f.security.value = "tls";
++    // a tab with nothing to set for this protocol is hidden
++    let cur = "";
++    f.querySelectorAll(".ibpane").forEach((p) => {
++      const has = p.dataset.pane === "basic" || [...p.children].some((c) => !c.classList.contains("hidden"));
++      const tb = $(`#ibTabs [data-tab="${p.dataset.pane}"]`); tb.classList.toggle("hidden", !has);
++      if (!p.classList.contains("hidden")) cur = has ? p.dataset.pane : "basic";
++    });
++    ibTab(cur || "basic");
++  };
++  const ibTab = (k) => {
++    f.querySelectorAll(".ibpane").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== k));
++    $("#ibTabs").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.tab === k));
+   };
++  $("#ibTabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) ibTab(b.dataset.tab); };
+   f.addEventListener("change", (e) => {
+     if (e.target.name === "certPick" && e.target.value !== "") {
+       const c = certs[+e.target.value];
+@@ -691,8 +728,12 @@ async function openInboundForm(ed) {
+     sync();
+   });
+   sync();
++  const nonce = rhex(8); // the same add sent twice (a retry after a dropped connection) creates one inbound
+   $("#ibCreate").onclick = async () => {
+-    const d = Object.fromEntries(new FormData(f)); d.port = +d.port; delete d.certPick;
++    const btn = $("#ibCreate"); if (btn.disabled) return;
++    const d = Object.fromEntries(new FormData(f)); try { d.port = portNum(d.port); } catch (e) { d.port = 0; } delete d.certPick;
++    if (!d.port) { $("#ibErr").textContent = t("tpBadNum"); ibTab("basic"); return; }
++    btn.disabled = true;
+     const list = (v) => (v || "").split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+     const sidList = (v) => { const a = (v || "").split(",").map((x) => x.trim()); const out = a.filter(Boolean); if (a.length > 1 && a.some((x) => !x)) out.push(""); return out; };
+     if (d.security === "reality") d.reality = { show: !!f.r_show.checked, xver: +d.r_xver || 0, fingerprint: d.r_fp, target: (d.r_target || "").trim(),
+@@ -710,9 +751,9 @@ async function openInboundForm(ed) {
+         const folder = d.folder || ""; delete d.folder;
+         await api("POST", "api/inbounds/edit", { ...d, id: ed.id });
+         if (folder !== ((state.inbounds.find((x) => x.id === ed.id) || {}).folder || "")) await api("POST", "api/folders/move", { kind: "in", folder, ids: [ed.id] });
+-      } else await api("POST", "api/inbounds", d);
++      } else await api("POST", "api/inbounds", { ...d, nonce });
+       closeModal(); toast(ed ? t("saved") : t("done")); refreshInbounds();
+-    } catch (e) { $("#ibErr").textContent = e.message; }
++    } catch (e) { $("#ibErr").textContent = e.message; } finally { btn.disabled = false; }
+   };
+ }
+ 
+@@ -762,7 +803,7 @@ async function wgFill(box, token) {
+   if (!box || !token) return;
+   const links = await api("GET", "api/wg?token=" + encodeURIComponent(token)).catch(() => []);
+   if (!links || !links.length) return;
+-  box.innerHTML = `<label>${t("wgTitle")}</label><p class="muted small">${t("wgHint")}</p>` + links.map((l) => {
++  box.innerHTML = `<label>${t("wgTitle")}</label><p data-hint="wgHint"></p>` + links.map((l) => {
+     const w = wgConf(l);
+     return `<div class="wgrow"><span class="mono">${esc(w.name)}</span><span class="actions"><button type="button" class="btn small primary" data-wgdl="${esc(l)}">${t("wgFile")}</button><button type="button" class="btn small" data-wgqr="${esc(l)}">QR</button></span><img class="qr hidden" alt="QR"></div>`;
+   }).join("");
+@@ -839,8 +880,8 @@ function openRelay(ids) {
+   const sample = ib && ib.clients && ib.clients[0] ? ib.clients[0].link : (ib && ib.singleLink) || "";
+   openModal(`<h3>${t("addRelay")}</h3>
+   <p class="muted">${esc(ids.join(" · "))}</p>
+-  <p class="muted">${t("relayHint")}</p>
+-  <p class="muted small">${t("relayEx")}</p>
++  <p data-hint="relayHint"></p>
++  <p data-hint="relayEx"></p>
+   <form id="rlForm" class="form">
+     <label>${t("relayAddr")}<input name="address" required placeholder="cdn.example.com"></label>
+     <label>${t("relayPort")}<input name="port" type="number" min="1" max="65535"></label>
+@@ -869,7 +910,7 @@ $("#tunSelBtn").onclick = guard(async () => {
+   const d = await api("GET", "api/tunnels");
+   if (!d.servers.length) { toast(d.ready ? t("tnNoSrv") : t("tnNeedSSL")); return; }
+   openModal(`<h3>${t("tbTitle")} (${ids.length})</h3>
+-  <p class="muted">${t("tbHint")}</p>
++  <p data-hint="tbHint"></p>
+   <div class="stack" id="tbList">${d.servers.map((s, i) => {
+     const busy = ids.filter((id) => { const ib = state.inbounds.find((x) => x.id === id); return ib && (s.busy || []).includes(+ib.port) && !s.inbounds.includes(id); });
+     return `<label class="pitem"><input type="radio" name="tbsrv" value="${esc(s.id)}" ${i === 0 ? "checked" : ""}><span class="dot${s.online ? "" : " bad"}"></span><b>${esc(s.name)}</b><small class="mono">${esc(s.publicIP || s.host || "")}</small>${busy.length ? `<small class="err">${esc(busy.join(", "))}: ${t("stBusy")}</small>` : ""}</label>`;
+@@ -1061,7 +1102,7 @@ $("#quickBtn").onclick = guard(async () => {
+     return `<label class="pitem ${dis ? "off" : ""}"><input type="checkbox" value="${p.id}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}>${esc(p.label)}<small>${esc(tag)}</small></label>`;
+   };
+   openModal(`<h3>${t("quickTitle")}</h3>
+-    <p class="muted">${t("quickHint")}</p>
++    <p data-hint="quickHint"></p>
+     <div class="actions"><button class="btn small" id="qAll">${t("all")}</button><button class="btn small" id="qNone">${t("none")}</button></div>
+     <div class="presets" id="qList">${groups.map(([g, title]) => `<div class="pgroup"><h4><label class="gall"><input type="checkbox" data-gall> ${esc(title)}</label></h4><div class="pgrid">${r.presets.filter((p) => p.group === g).map(item).join("")}</div></div>`).join("")}</div>
+     <form id="qForm" class="form" style="grid-template-columns:2fr 1fr 1fr">
+@@ -1213,6 +1254,7 @@ $("#loadRaw").onclick = guard(async () => {
+   const pre = $("#rawConfig"); pre.textContent = await api("GET", "api/config"); pre.classList.remove("hidden");
+ });
+ 
++hintify(document.body);
+ applyLang();
+ boot();
+ setInterval(async () => {
+@@ -1292,13 +1334,13 @@ function renderTunnels() {
+     <label>${t("tpRt")}<input name="rport" inputmode="numeric" dir="ltr" value="${d.rport || ""}" placeholder="${t("tpAuto")}"></label>
+     <label><span>${t("tpRtT")} ${qm("qRtT")}</span><input name="rtarget" dir="ltr" value="${esc(d.rtarget || "")}" placeholder="www.microsoft.com:443"></label>
+     <button class="btn" type="button" data-rc="scan">${t("rsScan")}</button><button class="btn" type="button" data-rc="check">${t("rcCheck")}</button>
+-    <button class="btn" type="submit">${t("tpSave")}</button><small class="muted">${t("tpHint")}</small>`;
++    <button class="btn" type="submit">${t("tpSave")}</button><small data-hint="tpHint"></small>`;
+   else if (!d.ready) tp.innerHTML = "";
+   const dp = $("#dtPorts");
+   if (d.ready && d.servers.length && document.activeElement?.form !== dp) dp.innerHTML = `
+     <b class="dthead">${t("udpTitle")}</b>
+     <label>${t("udpHost")}<input name="wghost" dir="ltr" value="${esc(d.wghost || "")}" placeholder="${t("tpAuto")}"></label>
+-    <button class="btn" type="submit">${t("dtSave")}</button><small class="muted">${t("udpHint")}</small>`;
++    <button class="btn" type="submit">${t("dtSave")}</button><small data-hint="udpHint"></small>`;
+   else if (!d.ready || !d.servers.length) dp.innerHTML = "";
+   if (!d.servers.length) { $("#tunnelList").innerHTML = `<div class="card empty">${t("tnNoSrv")}</div>`; return; }
+   const now = Date.now() / 1000;
+@@ -1320,14 +1362,14 @@ function renderTunnels() {
+           <button class="btn small danger" data-tn="del" data-i="${i}">${t("del")}</button>
+         </div>
+       </div>
+-      ${s.lastSeen ? "" : `<p class="muted small">${t("mStartHint")}</p>`}
++      ${s.lastSeen ? "" : `<p data-hint="mStartHint"></p>`}
+       ${methodCards(s, i)}
+       ${revBlock(s, i)}
+       ${s.methodErr ? `<p class="err">${esc(t("mBack").replace("{x}", s.methodErr))}</p>` : ""}
+       ${tnTestRes[s.id] ? `<p class="${tnTestRes[s.id].ok ? "okmsg" : "err"}">${esc(tnTestRes[s.id].text)}</p>` : ""}
+       ${s.lastFail ? `<p class="muted small">${t("tnLastFail")}: ${esc(s.failAt ? ago(Math.max(0, Math.round(now - s.failAt))) + " " + t("tnAgo") : "")} · ${t("tnFails").replace("{n}", s.fails || 0)} · <span class="mono">${esc(s.lastFail)}</span></p>` : ""}
+       ${s.xrayErr ? `<p class="err">${t("tnXrayErr")}: ${esc(s.xrayErr)}</p>` : ""}
+-      ${s.command ? `<div class="clients"><p class="muted">${t("tnQuick")}</p>${copyRow(s.command)}</div>` : ""}
++      ${s.command ? `<div class="clients"><p data-hint="tnQuick"></p>${copyRow(s.command)}</div>` : ""}
+       <details class="muted small-details"><summary>${t("tnRemove").replace(/[:：]$/, "")}</summary>${copyRow(s.remove)}</details>
+     </div>`;
+   }).join("");
+@@ -1396,7 +1438,7 @@ function renderSni() {
+     <label class="wide">${t("sniDoms")}<textarea name="domains" spellcheck="false">${esc((d.domains || []).join("\n"))}</textarea></label>
+     <div class="snipre"><span class="muted small">${t("sniPre")}</span>${Object.keys(sniPresets).map((k) => `<button class="btn small" type="button" data-sp="${esc(k)}">${esc(k)}</button>`).join("")}</div>
+     <label>${t("sniHours")}<input name="hours" inputmode="numeric" dir="ltr" value="${d.hours || 24}"></label>
+-    <button class="btn primary" type="submit">${t("sniSave")}</button><small class="muted">${t("sniHint")}</small>`;
++    <button class="btn primary" type="submit">${t("sniSave")}</button><small data-hint="sniHint"></small>`;
+   const noDom = !(d.domains || []).length;
+   const row = (key, name, ip, on, st) => `<div class="snirow"><label class="chk"><input type="checkbox" data-sent="${esc(key)}"${on ? " checked" : ""}${noDom && !on ? " disabled" : ""}> <b>${esc(name)}</b></label><span class="mono" dir="ltr">${esc(ip || "—")}</span>${st}</div>`;
+   let mst = "";
+@@ -1677,7 +1719,7 @@ function openDeploy(s) {
+   openModal(`<h3>${t("tnDeploy")} · ${esc(s.name)}</h3>
+   <p class="muted mono">${esc(s.sshUser)}@${esc(s.host)}:${s.sshPort}</p>
+   <form id="dpForm" class="form">
+-    ${s.keyInstalled ? `<p class="muted">${t("tnPassKey")}</p>` : ""}
++    ${s.keyInstalled ? `<p data-hint="tnPassKey"></p>` : ""}
+     <label>${t("tnPass")}<input name="password" type="password" autocomplete="off"></label>
+   </form>
+   <p id="dpErr" class="err"></p><pre id="dpLog" class="log hidden"></pre>
+@@ -1740,7 +1782,7 @@ $("#addTunnelBtn").onclick = () => {
+ };
+ // the one-time install command of a middle server, ready to copy
+ function openJoin(s) {
+-  openModal(`<h3>${t("tnCmdTitle")} · ${esc(s.name)}</h3><p class="muted">${t("tnQuick")}</p>${copyRow(s.command)}<div class="actions"><button class="btn" data-close>${t("close")}</button></div>`, true);
++  openModal(`<h3>${t("tnCmdTitle")} · ${esc(s.name)}</h3><p data-hint="tnQuick"></p>${copyRow(s.command)}<div class="actions"><button class="btn" data-close>${t("close")}</button></div>`, true);
+ }
+ // a free port on a middle server: not busy there, not used by another
+ // tunneled inbound, from the range it suggests when it serves several main servers
+@@ -1794,7 +1836,7 @@ setInterval(() => { if (state.view === "tunnels" && !tnTyping() && !$("#app").cl
+ function openRealityScan(use) {
+   const box = document.createElement("div");
+   box.className = "rsOverlay";
+-  box.innerHTML = `<div class="card rsCard"><h3>${t("rsTitle")}</h3><p class="muted">${t("rsHint")}</p>
++  box.innerHTML = `<div class="card rsCard"><h3>${t("rsTitle")}</h3><p data-hint="rsHint"></p>
+     <div class="inrow"><input id="rsQ" placeholder="${t("rsPh")}" dir="ltr"><button class="btn primary" id="rsGo">${t("rsScan")}</button></div>
+     <p id="rsMsg" class="muted"></p>
+     <div class="rsWrap"><table class="rsTable"><thead><tr><th>Target</th><th>${t("rsStatus")}</th><th>TLS</th><th>ALPN</th><th>Key</th><th>${t("rsCert")}</th><th>${t("rsLatency")}</th><th></th></tr></thead><tbody id="rsBody"></tbody></table></div>
+diff --git a/web/i18n.js b/web/i18n.js
+index 3c8d93e..fc6d600 100644
+--- a/web/i18n.js
++++ b/web/i18n.js
+@@ -118,6 +118,10 @@ const T = {
+ "hintMissing": "በዚህ ሰርቨር ላይ ኮር አልተገኘም። በይፋዊው የXTLS ስክሪፕት ይጫናል፤ መደበኛ መንገዶችና አገልግሎቱ እንዳሉ ይቆያሉ።",
+ "hintOk": "ማዘመን ፋይሉን ብቻ ይቀይራል፤ ኮንፊግዎ አይነካም።",
+ "ibCount": "ኢንባውንዶች",
++"ibTab_adv": "የላቀ",
++"ibTab_basic": "መሰረታዊ",
++"ibTab_security": "ደህንነት",
++"ibTab_stream": "ማጓጓዣ",
+ "inbounds": "ኢንባውንዶች",
+ "install": "Xray ጫን",
+ "jobFail": "አልተሳካም",
+@@ -386,6 +390,8 @@ const T = {
+ "subListen": "ለምዝገባ ብቻ ወደብ (በCloudflare ፕሮክሲ ንዑስ ጎራ፤ ባዶ = ጠፍቷል)",
+ "subListenHint": "ይህ ወደብ በፓነሉ ሰርተፊኬት /sub/ ብቻ ያቀርባል። ፕሮክሲ የተደረገ (ብርቱካናማ) Cloudflare ንዑስ ጎራ ወደዚህ ሰርቨር ያመልክቱ፣ SSL ሁነታ Full፣ Cloudflare የሚደግፈውን ወደብ ይጠቀሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። የመካከለኛ ሰርቨር መስታወት በSSH ምናሌው (አማራጭ 6) ይዘጋጃል።",
+ "subTheme": "የምዝገባ ገጽ ቀለም",
++"sysFolder": "ሲስተም",
++"sysFolderQ": "ፓነሉ ራሱ የሚያስፈልጉት ኢንባውንዶች (Xray API፣ ቱነሎች፣ WARP ፍተሻ)። ፓነሉ ይፈጥራቸዋል ይጠብቃቸዋል፤ ለደንበኞች አይጠቀሙባቸው።",
+ "system": "ሲስተም",
+ "tag": "መለያ (አማራጭ)",
+ "tbAdd": "ቱነል",
+@@ -617,6 +623,10 @@ const T = {
+ "hintMissing": "لم يُعثر على نواة على هذا الخادم. تُثبَّت باستخدام سكربت XTLS الرسمي مع الحفاظ على المسارات والخدمة القياسية.",
+ "hintOk": "التحديث يستبدل الملف التنفيذي فقط؛ ولا يمسّ إعداداتك.",
+ "ibCount": "إدخالات",
++"ibTab_adv": "متقدم",
++"ibTab_basic": "أساسي",
++"ibTab_security": "الأمان",
++"ibTab_stream": "النقل",
+ "inbounds": "الإدخالات",
+ "install": "تثبيت Xray",
+ "jobFail": "فشل",
+@@ -885,6 +895,8 @@ const T = {
+ "subListen": "منفذ مخصص للاشتراك فقط (لنطاق فرعي عبر وكيل Cloudflare؛ فارغ = معطل)",
+ "subListenHint": "هذا المنفذ يقدّم /sub/ فقط بشهادة اللوحة. وجّه نطاقًا فرعيًا عبر وكيل Cloudflare (برتقالي) إلى هذا الخادم، ووضع SSL على Full، واستخدم منفذًا يدعمه Cloudflare: 443، 2053، 2083، 2087، 2096، 8443. مرآة الخادم الوسيط تُضبط من قائمة SSH الخاصة به (الخيار 6).",
+ "subTheme": "لون صفحة الاشتراك",
++"sysFolder": "النظام",
++"sysFolderQ": "إدخالات يحتاجها اللوحة نفسها (واجهة Xray، الأنفاق، فحص WARP). تنشئها اللوحة وتحافظ عليها؛ لا تستخدمها للعملاء.",
+ "system": "النظام",
+ "tag": "الوسم (اختياري)",
+ "tbAdd": "نفق",
+@@ -1116,6 +1128,10 @@ const T = {
+ "hintMissing": "На гэтым серверы ядро не знойдзена. Яно ўсталюецца афіцыйным скрыптам XTLS са стандартнымі шляхамі і службай.",
+ "hintOk": "Абнаўленне замяняе толькі выканальны файл; ваша канфігурацыя не змяняецца.",
+ "ibCount": "уваходаў",
++"ibTab_adv": "Дадаткова",
++"ibTab_basic": "Асноўнае",
++"ibTab_security": "Бяспека",
++"ibTab_stream": "Транспарт",
+ "inbounds": "Уваходы",
+ "install": "Усталяваць Xray",
+ "jobFail": "Памылка",
+@@ -1384,6 +1400,8 @@ const T = {
+ "subListen": "Порт толькі для падпіскі (для паддамена праз проксі Cloudflare; пуста = выкл.)",
+ "subListenHint": "Гэты порт аддае толькі /sub/ з сертыфікатам панэлі. Накіруйце праксіраваны (аранжавы) паддамен Cloudflare на гэты сервер, рэжым SSL Full, порт з падтрымліваемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Люстэрка на прамежкавым серверы наладжваецца ў яго SSH-меню (пункт 6).",
+ "subTheme": "Колер старонкі падпіскі",
++"sysFolder": "Сістэма",
++"sysFolderQ": "Уваходы, патрэбныя самой панэлі (API Xray, тунэлі, праверка WARP). Панэль стварае і падтрымлівае іх сама; не выкарыстоўвайце іх для кліентаў.",
+ "system": "сістэмны",
+ "tag": "Тэг (неабавязкова)",
+ "tbAdd": "Тунэль",
+@@ -1615,6 +1633,10 @@ const T = {
+ "hintMissing": "No core found on this server. It installs with the official XTLS script, keeping standard paths and service.",
+ "hintOk": "Updating only swaps the binary; your config is untouched.",
+ "ibCount": "inbounds",
++"ibTab_adv": "Advanced",
++"ibTab_basic": "Basics",
++"ibTab_security": "Security",
++"ibTab_stream": "Transport",
+ "inbounds": "Inbounds",
+ "install": "Install Xray",
+ "jobFail": "Failed",
+@@ -1733,7 +1755,7 @@ const T = {
+ "rCommas": "comma separated",
+ "rNew": "Regenerate",
+ "rNewKeys": "New keys",
+-"rawConfig": "Raw config (read-only)",
++"rawConfig": "Xray config file (view only)",
+ "rcCheck": "Check",
+ "rcHere": "This server",
+ "rcNoAns": "no answer",
+@@ -1883,6 +1905,8 @@ const T = {
+ "subListen": "Subscription-only listener port (for a Cloudflare proxied subdomain; empty = off)",
+ "subListenHint": "This port serves only /sub/ with the panel's certificate. Point a proxied (orange) Cloudflare subdomain to this server, SSL mode Full, and use a port Cloudflare proxies: 443, 2053, 2083, 2087, 2096, 8443. A middle server's own mirror is set in its SSH menu (option 6).",
+ "subTheme": "Subscription page colour",
++"sysFolder": "System",
++"sysFolderQ": "Inbounds the panel itself needs (Xray API, tunnels, WARP check). Created and kept by the panel; don't use them for clients.",
+ "system": "system",
+ "tag": "Tag (optional)",
+ "tbAdd": "Tunnel",
+@@ -2114,6 +2138,10 @@ const T = {
+ "hintMissing": "No se encontró ningún núcleo en este servidor. Se instala con el script oficial de XTLS, manteniendo las rutas y el servicio estándar.",
+ "hintOk": "La actualización solo reemplaza el binario; su configuración no se modifica.",
+ "ibCount": "entradas",
++"ibTab_adv": "Avanzado",
++"ibTab_basic": "Básico",
++"ibTab_security": "Seguridad",
++"ibTab_stream": "Transporte",
+ "inbounds": "Entradas",
+ "install": "Instalar Xray",
+ "jobFail": "Falló",
+@@ -2382,6 +2410,8 @@ const T = {
+ "subListen": "Puerto solo para suscripciones (para un subdominio con proxy de Cloudflare; vacío = apagado)",
+ "subListenHint": "Este puerto sirve solo /sub/ con el certificado del panel. Apunta un subdominio de Cloudflare con proxy (naranja) a este servidor, modo SSL Full, y usa un puerto que Cloudflare admite: 443, 2053, 2083, 2087, 2096, 8443. El espejo de un servidor intermedio se configura en su menú SSH (opción 6).",
+ "subTheme": "Color de la página de suscripción",
++"sysFolder": "Sistema",
++"sysFolderQ": "Entradas que necesita el propio panel (API de Xray, túneles, comprobación de WARP). El panel las crea y mantiene; no las uses para clientes.",
+ "system": "sistema",
+ "tag": "Etiqueta (opcional)",
+ "tbAdd": "Tunelizar",
+@@ -2613,6 +2643,10 @@ const T = {
+ "hintMissing": "هسته روی این سرور پیدا نشد. با اسکریپت رسمی XTLS نصب می‌شود؛ مسیرها و سرویس استاندارد می‌مانند.",
+ "hintOk": "آپدیت فقط باینری را عوض می‌کند و کانفیگ دست نمی‌خورد.",
+ "ibCount": "اینباند",
++"ibTab_adv": "پیشرفته",
++"ibTab_basic": "پایه",
++"ibTab_security": "امنیت",
++"ibTab_stream": "انتقال",
+ "inbounds": "اینباندها",
+ "install": "نصب XRay",
+ "jobFail": "خطا خورد",
+@@ -2731,7 +2765,7 @@ const T = {
+ "rCommas": "با کاما جدا کنید",
+ "rNew": "ساخت دوباره",
+ "rNewKeys": "کلید جدید",
+-"rawConfig": "کانفیگ خام (فقط خواندنی)",
++"rawConfig": "فایل کانفیگ ایکس‌ری (فقط نمایش)",
+ "rcCheck": "بررسی",
+ "rcHere": "این سرور",
+ "rcNoAns": "جوابی نیامد",
+@@ -2881,6 +2915,8 @@ const T = {
+ "subListen": "پورت شنونده‌ی فقط اشتراک (برای ساب‌دامنه‌ی پروکسی‌شده‌ی Cloudflare؛ خالی = خاموش)",
+ "subListenHint": "این پورت فقط /sub/ را با گواهی پنل سرو می‌کند. یک ساب‌دامنه‌ی Cloudflare با ابر نارنجی به این سرور بدهید، حالت SSL روی Full، و پورتی که Cloudflare پشتیبانی می‌کند: 443، 2053، 2083، 2087، 2096، 8443. آینه‌ی خود سرور واسط از منوی SSH آن (گزینه‌ی 6) تنظیم می‌شود.",
+ "subTheme": "رنگ صفحهٔ اشتراک",
++"sysFolder": "سیستم",
++"sysFolderQ": "اینباندهایی که خود پنل لازم دارد (API ایکس‌ری، تانل‌ها، بررسی WARP). پنل خودش آن‌ها را می‌سازد و نگه می‌دارد؛ برای کاربرها استفاده نشوند.",
+ "system": "سیستمی",
+ "tag": "تگ (اختیاری)",
+ "tbAdd": "تانل کن",
+@@ -3112,6 +3148,10 @@ const T = {
+ "hintMissing": "이 서버에서 코어를 찾을 수 없습니다. 공식 XTLS 스크립트로 설치되며 표준 경로와 서비스가 유지됩니다.",
+ "hintOk": "업데이트는 바이너리만 교체하며 설정은 변경되지 않습니다.",
+ "ibCount": "인바운드",
++"ibTab_adv": "고급",
++"ibTab_basic": "기본",
++"ibTab_security": "보안",
++"ibTab_stream": "전송",
+ "inbounds": "인바운드",
+ "install": "Xray 설치",
+ "jobFail": "실패",
+@@ -3380,6 +3420,8 @@ const T = {
+ "subListen": "구독 전용 리스너 포트 (Cloudflare 프록시 서브도메인용; 비우면 끔)",
+ "subListenHint": "이 포트는 패널 인증서로 /sub/만 제공합니다. 프록시(주황색) Cloudflare 서브도메인을 이 서버로 지정하고, SSL 모드 Full, Cloudflare가 지원하는 포트를 사용하세요: 443, 2053, 2083, 2087, 2096, 8443. 중계 서버 자체 미러는 그 서버의 SSH 메뉴(옵션 6)에서 설정합니다.",
+ "subTheme": "구독 페이지 색상",
++"sysFolder": "시스템",
++"sysFolderQ": "패널 자체에 필요한 인바운드(Xray API, 터널, WARP 확인). 패널이 직접 만들고 관리하므로 클라이언트용으로 쓰지 마세요.",
+ "system": "시스템",
+ "tag": "태그(선택)",
+ "tbAdd": "터널",
+@@ -3611,6 +3653,10 @@ const T = {
+ "hintMissing": "ဤဆာဗာတွင် core မတွေ့ပါ။ တရားဝင် XTLS script ဖြင့် ထည့်သွင်းမည်ဖြစ်ပြီး ပုံမှန် လမ်းကြောင်းများနှင့် service ကို ထိန်းသိမ်းထားမည်။",
+ "hintOk": "အပ်ဒိတ်လုပ်ခြင်းသည် binary ကိုသာ အစားထိုးသည်၊ သင့် config ကို မထိပါ။",
+ "ibCount": "inbound",
++"ibTab_adv": "အဆင့်မြင့်",
++"ibTab_basic": "အခြေခံ",
++"ibTab_security": "လုံခြုံရေး",
++"ibTab_stream": "ပို့ဆောင်မှု",
+ "inbounds": "Inbound များ",
+ "install": "Xray ထည့်သွင်းရန်",
+ "jobFail": "မအောင်မြင်ပါ",
+@@ -3879,6 +3925,8 @@ const T = {
+ "subListen": "Subscription သီးသန့် port (Cloudflare proxy subdomain အတွက်; အလွတ် = ပိတ်)",
+ "subListenHint": "ဤ port သည် panel ၏ certificate ဖြင့် /sub/ ကိုသာ ပေးသည်။ Proxy (လိမ္မော်ရောင်) Cloudflare subdomain ကို ဤဆာဗာသို့ ညွှန်ပါ၊ SSL mode Full၊ Cloudflare ပံ့ပိုးသော port ကို သုံးပါ: 443, 2053, 2083, 2087, 2096, 8443။ အလယ်ဆာဗာ၏ ကိုယ်ပိုင် mirror ကို ၎င်း၏ SSH menu (option 6) တွင် သတ်မှတ်သည်။",
+ "subTheme": "စာရင်းသွင်းစာမျက်နှာ အရောင်",
++"sysFolder": "စနစ်",
++"sysFolderQ": "Panel ကိုယ်တိုင်လိုအပ်သော inbound များ (Xray API၊ tunnel၊ WARP စစ်ဆေးမှု)။ Panel က ဖန်တီးထိန်းသိမ်းသည်; client များအတွက် မသုံးပါနှင့်။",
+ "system": "စနစ်",
+ "tag": "Tag (မထည့်လည်းရ)",
+ "tbAdd": "Tunnel",
+@@ -4110,6 +4158,10 @@ const T = {
+ "hintMissing": "Ядро на этом сервере не найдено. Оно устанавливается официальным скриптом XTLS со стандартными путями и службой.",
+ "hintOk": "Обновление заменяет только исполняемый файл; конфигурация не меняется.",
+ "ibCount": "подключений",
++"ibTab_adv": "Дополнительно",
++"ibTab_basic": "Основное",
++"ibTab_security": "Безопасность",
++"ibTab_stream": "Транспорт",
+ "inbounds": "Подключения",
+ "install": "Установить Xray",
+ "jobFail": "Ошибка",
+@@ -4378,6 +4430,8 @@ const T = {
+ "subListen": "Порт только для подписки (для поддомена через прокси Cloudflare; пусто = выкл.)",
+ "subListenHint": "Этот порт отдаёт только /sub/ с сертификатом панели. Направьте проксируемый (оранжевый) поддомен Cloudflare на этот сервер, режим SSL Full, порт из поддерживаемых Cloudflare: 443, 2053, 2083, 2087, 2096, 8443. Зеркало на промежуточном сервере настраивается в его SSH-меню (пункт 6).",
+ "subTheme": "Цвет страницы подписки",
++"sysFolder": "Система",
++"sysFolderQ": "Подключения, нужные самой панели (API Xray, туннели, проверка WARP). Панель создаёт и поддерживает их сама; не используйте их для клиентов.",
+ "system": "системное",
+ "tag": "Тег (необязательно)",
+ "tbAdd": "Туннель",
+@@ -4609,6 +4663,10 @@ const T = {
+ "hintMissing": "ኣብዚ ሰርቨር ኮር ኣይተረኽበን። ብወግዓዊ ስክሪፕት XTLS ይጽዓን፣ መደበኛ መንገድታትን ኣገልግሎትን ብዘለዎ።",
+ "hintOk": "ምሕዳስ ነቲ ባይናሪ ጥራይ ይቕይሮ፤ ኮንፊግካ ኣይንካእን።",
+ "ibCount": "ኢንባውንድታት",
++"ibTab_adv": "ዝማዕበለ",
++"ibTab_basic": "መሰረታዊ",
++"ibTab_security": "ውሕስና",
++"ibTab_stream": "መጓዓዝያ",
+ "inbounds": "ኢንባውንድታት",
+ "install": "Xray ጽዓን",
+ "jobFail": "ኣይሰለጠን",
+@@ -4877,6 +4935,8 @@ const T = {
+ "subListen": "ንምዝገባ ጥራይ ወደብ (ንCloudflare ፕሮክሲ ንኡስ ዶሜን፤ ባዶ = ጠፊኡ)",
+ "subListenHint": "እዚ ወደብ ብሰርቲፊኬት ፓነል /sub/ ጥራይ የቕርብ። ፕሮክሲ ዝተገብረ (ብርቱኳናዊ) Cloudflare ንኡስ ዶሜን ናብዚ ሰርቨር ኣመልክቱ፣ SSL ኩነታት Full፣ Cloudflare ዝድግፎ ወደብ ተጠቐሙ፦ 443፣ 2053፣ 2083፣ 2087፣ 2096፣ 8443። መስተዋት ማእከላይ ሰርቨር ካብ ናይ SSH ዝርዝሩ (ምርጫ 6) ይዳሎ።",
+ "subTheme": "ሕብሪ ገጽ ምዝገባ",
++"sysFolder": "ስርዓት",
++"sysFolderQ": "እቲ ፓነል ባዕሉ ዘድልዮ ኢንባውንድታት (Xray API፣ ቶነላት፣ ምርመራ WARP)። ፓነል ባዕሉ ይፈጥሮምን ይሕልዎምን፤ ንዓማዊል ኣይትጠቐመሎም።",
+ "system": "ስርዓት",
+ "tag": "ታግ (ኣማራጺ)",
+ "tbAdd": "ቶነል",
+@@ -5108,6 +5168,10 @@ const T = {
+ "hintMissing": "Bu serwerde ýadro tapylmady. Ol resmi XTLS skripti bilen, adaty ýollary we hyzmaty saklap gurnalýar.",
+ "hintOk": "Täzelemek diňe ýerine ýetirilýän faýly çalyşýar; sazlamalaryňyz üýtgemeýär.",
+ "ibCount": "giriş",
++"ibTab_adv": "Giňişleýin",
++"ibTab_basic": "Esasy",
++"ibTab_security": "Howpsuzlyk",
++"ibTab_stream": "Geçiriş",
+ "inbounds": "Girişler",
+ "install": "Xray gur",
+ "jobFail": "Şowsuz",
+@@ -5376,6 +5440,8 @@ const T = {
+ "subListen": "Diňe abuna üçin port (Cloudflare proksili subdomen üçin; boş = öçük)",
+ "subListenHint": "Bu port paneliň sertifikaty bilen diňe /sub/ berýär. Proksili (mämişi) Cloudflare subdomenini bu serwere gönükdiriň, SSL tertibi Full, Cloudflare goldaýan port ulanyň: 443, 2053, 2083, 2087, 2096, 8443. Aralyk serweriň öz aýnasy onuň SSH menýusyndan (6-njy saýlaw) sazlanýar.",
+ "subTheme": "Abuna sahypasynyň reňki",
++"sysFolder": "Ulgam",
++"sysFolderQ": "Paneliň özüne gerek girişler (Xray API, tuneller, WARP barlagy). Panel özi döredýär we saklaýar; müşderiler üçin ulanmaň.",
+ "system": "ulgam",
+ "tag": "Teg (hökmany däl)",
+ "tbAdd": "Tunel",
+@@ -5607,6 +5673,10 @@ const T = {
+ "hintMissing": "Bu sunucuda çekirdek bulunamadı. Resmî XTLS betiğiyle, standart yollar ve servis korunarak kurulur.",
+ "hintOk": "Güncelleme yalnızca çalıştırılabilir dosyayı değiştirir; yapılandırmanıza dokunulmaz.",
+ "ibCount": "gelen bağlantı",
++"ibTab_adv": "Gelişmiş",
++"ibTab_basic": "Temel",
++"ibTab_security": "Güvenlik",
++"ibTab_stream": "Taşıma",
+ "inbounds": "Gelen bağlantılar",
+ "install": "Xray'i kur",
+ "jobFail": "Başarısız",
+@@ -5875,6 +5945,8 @@ const T = {
+ "subListen": "Yalnızca abonelik dinleyici portu (Cloudflare proxy alt alan adı için; boş = kapalı)",
+ "subListenHint": "Bu port panelin sertifikasıyla yalnızca /sub/ sunar. Proxy'li (turuncu) bir Cloudflare alt alan adını bu sunucuya yönlendirin, SSL modu Full, Cloudflare'in desteklediği bir port kullanın: 443, 2053, 2083, 2087, 2096, 8443. Ara sunucunun kendi aynası SSH menüsünden (seçenek 6) ayarlanır.",
+ "subTheme": "Abonelik sayfası rengi",
++"sysFolder": "Sistem",
++"sysFolderQ": "Panelin kendisinin ihtiyaç duyduğu girişler (Xray API, tüneller, WARP kontrolü). Panel oluşturur ve korur; istemciler için kullanmayın.",
+ "system": "sistem",
+ "tag": "Etiket (isteğe bağlı)",
+ "tbAdd": "Tünelle",
+@@ -6106,6 +6178,10 @@ const T = {
+ "hintMissing": "اس سرور پر کوئی کور نہیں ملا۔ یہ XTLS کی آفیشل اسکرپٹ سے انسٹال ہوتا ہے، معیاری پاتھ اور سروس برقرار رہتے ہیں۔",
+ "hintOk": "اپڈیٹ صرف بائنری بدلتی ہے؛ آپ کی کنفیگ میں کوئی تبدیلی نہیں ہوتی۔",
+ "ibCount": "اِن باؤنڈز",
++"ibTab_adv": "ایڈوانسڈ",
++"ibTab_basic": "بنیادی",
++"ibTab_security": "سیکیورٹی",
++"ibTab_stream": "ٹرانسپورٹ",
+ "inbounds": "اِن باؤنڈز",
+ "install": "Xray انسٹال کریں",
+ "jobFail": "ناکام",
+@@ -6374,6 +6450,8 @@ const T = {
+ "subListen": "صرف سبسکرپشن کا پورٹ (Cloudflare پراکسی سب ڈومین کے لیے؛ خالی = بند)",
+ "subListenHint": "یہ پورٹ پینل کے سرٹیفکیٹ کے ساتھ صرف /sub/ دیتا ہے۔ Cloudflare کا پراکسی (نارنجی) سب ڈومین اس سرور کی طرف کریں، SSL موڈ Full، اور Cloudflare کا معاون پورٹ استعمال کریں: 443، 2053، 2083، 2087، 2096، 8443۔ درمیانی سرور کا اپنا آئینہ اس کے SSH مینو (آپشن 6) سے سیٹ ہوتا ہے۔",
+ "subTheme": "سبسکرپشن صفحے کا رنگ",
++"sysFolder": "سسٹم",
++"sysFolderQ": "وہ اِن باؤنڈز جو پینل کو خود چاہییں (Xray API، ٹنل، WARP چیک)۔ پینل خود بناتا اور سنبھالتا ہے؛ کلائنٹس کے لیے استعمال نہ کریں۔",
+ "system": "سسٹم",
+ "tag": "ٹیگ (اختیاری)",
+ "tbAdd": "ٹنل",
+@@ -6605,6 +6683,10 @@ const T = {
+ "hintMissing": "Không tìm thấy lõi trên máy chủ này. Lõi sẽ được cài bằng script chính thức của XTLS, giữ nguyên đường dẫn và dịch vụ chuẩn.",
+ "hintOk": "Cập nhật chỉ thay tệp thực thi; cấu hình của bạn được giữ nguyên.",
+ "ibCount": "inbound",
++"ibTab_adv": "Nâng cao",
++"ibTab_basic": "Cơ bản",
++"ibTab_security": "Bảo mật",
++"ibTab_stream": "Truyền tải",
+ "inbounds": "Inbound",
+ "install": "Cài đặt Xray",
+ "jobFail": "Thất bại",
+@@ -6873,6 +6955,8 @@ const T = {
+ "subListen": "Cổng chỉ dành cho đăng ký (cho tên miền phụ qua proxy Cloudflare; trống = tắt)",
+ "subListenHint": "Cổng này chỉ phục vụ /sub/ bằng chứng chỉ của bảng điều khiển. Trỏ một tên miền phụ Cloudflare có proxy (màu cam) về máy chủ này, chế độ SSL Full, dùng cổng Cloudflare hỗ trợ: 443, 2053, 2083, 2087, 2096, 8443. Bản sao trên máy chủ trung gian được đặt trong menu SSH của nó (tùy chọn 6).",
+ "subTheme": "Màu trang đăng ký",
++"sysFolder": "Hệ thống",
++"sysFolderQ": "Các inbound mà chính bảng điều khiển cần (Xray API, đường hầm, kiểm tra WARP). Bảng điều khiển tự tạo và giữ chúng; đừng dùng cho khách hàng.",
+ "system": "hệ thống",
+ "tag": "Tag (tùy chọn)",
+ "tbAdd": "Tạo đường hầm",
+@@ -7104,6 +7188,10 @@ const T = {
+ "hintMissing": "此服务器上未找到核心。将使用 XTLS 官方脚本安装，保留标准路径和服务。",
+ "hintOk": "更新只替换程序文件，不会改动您的配置。",
+ "ibCount": "个入站",
++"ibTab_adv": "高级",
++"ibTab_basic": "基本",
++"ibTab_security": "安全",
++"ibTab_stream": "传输",
+ "inbounds": "入站",
+ "install": "安装 Xray",
+ "jobFail": "失败",
+@@ -7372,6 +7460,8 @@ const T = {
+ "subListen": "仅订阅监听端口（用于 Cloudflare 代理子域名；留空 = 关闭）",
+ "subListenHint": "此端口只用面板证书提供 /sub/。将开启代理（橙色云）的 Cloudflare 子域名指向此服务器，SSL 模式选 Full，并使用 Cloudflare 支持的端口：443、2053、2083、2087、2096、8443。中转服务器自己的镜像在其 SSH 菜单（选项 6）中设置。",
+ "subTheme": "订阅页面颜色",
++"sysFolder": "系统",
++"sysFolderQ": "面板自身需要的入站（Xray API、隧道、WARP 检测）。由面板创建和维护；不要用于客户端。",
+ "system": "系统",
+ "tag": "标签（可选）",
+ "tbAdd": "隧道",
+diff --git a/web/index.html b/web/index.html
+index ed34ed5..0043de2 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -6,8 +6,8 @@
+ <meta name="theme-color" content="#f6f5f2">
+ <title>XRay One</title>
+ <link rel="icon" type="image/svg+xml" href="icon.svg">
+-<script src="theme.js?v=0.27.0"></script>
+-<link rel="stylesheet" href="style.css?v=0.27.0">
++<script src="theme.js?v=0.28.0"></script>
++<link rel="stylesheet" href="style.css?v=0.28.0">
+ </head>
+ <body>
+ <div id="login" class="login hidden">
+@@ -124,7 +124,7 @@
+         <h2 data-t="usersTab"></h2>
+         <div class="actions"><button id="addClFolderBtn" class="btn" data-t="newFolder"></button><button id="addUserBtn" class="btn primary" data-t="addUser"></button></div>
+       </div>
+-      <p class="muted" data-t="usersHint"></p>
++      <p data-hint="usersHint"></p>
+       <div id="userList" class="stack"></div>
+     </section>
+ 
+@@ -142,11 +142,11 @@
+ 
+     <section id="view-unblock" class="view hidden">
+       <div class="row-between head"><h2><span data-t="sniTitle"></span> <span data-qm="qSni"></span></h2></div>
+-      <p class="muted" data-t="sniIntro"></p>
++      <p data-hint="sniIntro"></p>
+       <div class="card sec"><h3><span class="snum">1</span><span data-t="sniS1"></span></h3><form id="sniForm" class="tports snif"></form></div>
+-      <div class="card sec"><h3><span class="snum">2</span><span data-t="sniS2"></span></h3><p class="muted small" data-t="sniS2h"></p><div id="sniEntries"></div></div>
+-      <div class="card sec"><h3><span class="snum">3</span><span data-t="sniS3"></span></h3><p class="muted small" data-t="sniS3h"></p><div id="sniActive"></div></div>
+-      <div class="card sec"><div class="row-between"><h3><span class="snum">4</span><span data-t="sniS4"></span></h3><span class="inrow"><input id="sniFind" type="search" placeholder="🔍" dir="ltr" style="max-width:11rem"><label class="chk"><input type="checkbox" id="sniOnlyNew" checked> <span data-t="sniOnlyNew"></span></label></span></div><p class="muted small" data-t="sniS4h"></p><div id="sniSeen"></div></div>
++      <div class="card sec"><h3><span class="snum">2</span><span data-t="sniS2"></span></h3><p data-hint="sniS2h"></p><div id="sniEntries"></div></div>
++      <div class="card sec"><h3><span class="snum">3</span><span data-t="sniS3"></span></h3><p data-hint="sniS3h"></p><div id="sniActive"></div></div>
++      <div class="card sec"><div class="row-between"><h3><span class="snum">4</span><span data-t="sniS4"></span></h3><span class="inrow"><input id="sniFind" type="search" placeholder="🔍" dir="ltr" style="max-width:11rem"><label class="chk"><input type="checkbox" id="sniOnlyNew" checked> <span data-t="sniOnlyNew"></span></label></span></div><p data-hint="sniS4h"></p><div id="sniSeen"></div></div>
+     </section>
+ 
+     <section id="view-settings" class="view hidden">
+@@ -159,15 +159,15 @@
+           <p class="muted small" id="subAutoBox"></p>
+           <label><span data-t="subListen"></span><input name="subListen" dir="ltr" placeholder=":2053"></label>
+           <label class="inrow"><input type="checkbox" id="subCFOnly"> <span data-t="subCFOnly"></span></label>
+-          <p class="muted small" data-t="subListenHint"></p>
++          <p data-hint="subListenHint"></p>
+           <label><span data-t="subTheme"></span><select name="subTheme" id="subTheme"></select></label>
+           <button class="btn primary" data-t="save"></button>
+         </form>
+-        <p class="muted" data-t="sslHint"></p>
++        <p data-hint="sslHint"></p>
+       </div>
+       <div class="card">
+         <h3 data-t="warpT"></h3>
+-        <p class="muted" data-t="warpH"></p>
++        <p data-hint="warpH"></p>
+         <form id="warpForm" class="form">
+           <label class="inrow"><input type="checkbox" id="warpOn"> <span data-t="warpOn"></span></label>
+           <div><span data-t="warpIns"></span><div id="warpIns" class="inrow" style="flex-wrap:wrap;gap:.3rem .9rem"></div></div>
+@@ -180,7 +180,7 @@
+       </div>
+       <div class="card">
+         <label class="inrow"><input type="checkbox" id="liveOpt"> <span data-t="liveOptT"></span></label>
+-        <p class="muted" data-t="liveOptH"></p>
++        <p data-hint="liveOptH"></p>
+       </div>
+       <div class="card">
+         <h3><span data-t="backups"></span> <span data-qm="qBackups"></span></h3>
+@@ -188,7 +188,7 @@
+       </div>
+       <div class="card">
+         <h3 data-t="snapTitle"></h3>
+-        <p class="muted" data-t="snapHint"></p>
++        <p data-hint="snapHint"></p>
+         <div class="row-between" style="justify-content:flex-start"><button id="snapDl" class="btn" type="button" data-t="snapDl"></button> <label class="btn ghost" for="snapFile" data-t="snapUp"></label><input id="snapFile" type="file" accept=".json,application/json" class="hidden"></div>
+         <details class="small-details"><summary data-t="snapHowT"></summary>
+           <ol class="howto">
+@@ -197,12 +197,12 @@
+             <li data-t="snapHow3"></li>
+             <li data-t="snapHow4"></li>
+           </ol>
+-          <p class="muted" data-t="snapHowNote"></p>
++          <p data-hint="snapHowNote"></p>
+         </details>
+       </div>
+       <div class="card">
+         <div class="row-between"><h3 data-t="debugT"></h3><a id="debugDl" class="btn small" href="api/debug" download data-t="debugDl"></a></div>
+-        <p class="muted" data-t="debugH"></p>
++        <p data-hint="debugH"></p>
+       </div>
+       <div class="card">
+         <div class="row-between"><h3><span data-t="rawConfig"></span> <span data-qm="qRaw"></span></h3><button id="loadRaw" class="btn small" data-t="show"></button></div>
+@@ -215,7 +215,7 @@
+ <div id="modal" class="modal hidden"><div class="card modal-card" id="modalBody"></div></div>
+ <div id="toast" class="toast hidden"></div>
+ <script src="langpick.js?v=0.14.0"></script>
+-<script src="i18n.js?v=0.27.0"></script>
+-<script src="app.js?v=0.27.0"></script>
++<script src="i18n.js?v=0.28.0"></script>
++<script src="app.js?v=0.28.0"></script>
+ </body>
+ </html>
+diff --git a/web/style.css b/web/style.css
+index ea87de1..5922493 100644
+--- a/web/style.css
++++ b/web/style.css
+@@ -426,3 +426,14 @@ body{background:var(--bg) var(--bgfx) fixed;transition:background-color .25s,col
+ .throw label{flex-direction:row;align-items:center;gap:.4rem;color:var(--ink);font-size:.85rem}
+ .throw input[type=checkbox]{width:auto}
+ @media (max-width:640px){.thpop{position:fixed;top:auto;bottom:70px;inset-inline:12px;width:auto}}
++
++/* v0.28.0: "?" next to titles, add-inbound tabs */
++.hq{display:inline-flex;margin-inline-start:.4rem;vertical-align:middle;font-weight:400}
++h2 .hq .qm::after,h3 .hq .qm::after{font-size:.8rem}
++.ibtabs{display:flex;gap:.2rem;border-bottom:1px solid var(--line);margin:.4rem 0 .2rem;overflow-x:auto}
++.ibtabs button{border:0;background:transparent;color:var(--muted);padding:.5rem .8rem;cursor:pointer;font:inherit;position:relative;white-space:nowrap}
++.ibtabs button:hover{color:var(--ink)}
++.ibtabs button.on{color:var(--accent);font-weight:650}
++.ibtabs button.on::after{content:"";position:absolute;inset-inline:.6rem;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
++.ibpane{min-height:120px;align-content:start}
++.fhead.sys{opacity:.85}
+diff --git a/xray.go b/xray.go
+index d2e85e9..4ea7bb8 100644
+--- a/xray.go
++++ b/xray.go
+@@ -11,6 +11,7 @@ import (
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
++	"log"
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
+@@ -247,6 +248,12 @@ func (s *ConfigStore) Mutate(fn func(root *OMap) error) error {
+ 		_ = restoreConfig(core.ConfigPath, orig)
+ 		return fmt.Errorf("xray rejected the new config, nothing changed: %v", err)
+ 	}
++	// only inbounds changed: apply them live, the rest keep their connections
++	if err := hotInbounds(core, orig, root); err == nil {
++		return nil
++	} else if _, ok := planHotInbounds(orig, root); ok {
++		log.Printf("live inbound change failed, restarting xray: %v", err)
++	}
+ 	return restartOrRollback(core, orig)
+ }
+ 
+@@ -595,6 +602,7 @@ func ensureOutbounds(root *OMap) {
+ 
+ type NewInbound struct {
+ 	Folder      string       `json:"folder,omitempty"` // panel folder to put it in (not part of Xray)
++	Nonce       string       `json:"nonce,omitempty"`  // one per form: a resent add returns the first result
+ 	Protocol    string       `json:"protocol"`
+ 	Port        int          `json:"port"`
+ 	Tag         string       `json:"tag"`

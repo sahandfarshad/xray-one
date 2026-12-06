@@ -539,5 +539,11 @@
  "panel.gWarpOn": "Уключаны",
  "panel.gWarpOff": "Выключаны",
  "panel.gWarpDom": "даменаў: {n}",
- "panel.subTheme": "Колер старонкі падпіскі"
+ "panel.subTheme": "Колер старонкі падпіскі",
+ "panel.ibTab_basic": "Асноўнае",
+ "panel.ibTab_stream": "Транспарт",
+ "panel.ibTab_security": "Бяспека",
+ "panel.ibTab_adv": "Дадаткова",
+ "panel.sysFolder": "Сістэма",
+ "panel.sysFolderQ": "Уваходы, патрэбныя самой панэлі (API Xray, тунэлі, праверка WARP). Панэль стварае і падтрымлівае іх сама; не выкарыстоўвайце іх для кліентаў."
 }
