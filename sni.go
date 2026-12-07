@@ -190,6 +190,7 @@ type sniService struct {
 	errs    []string
 	seen    map[string]*sniSeen // name -> last asked
 	use     map[string][2]int64 // activation key -> bytes [up, down] not yet counted
+	used    map[string]int64    // signed activations already spent -> forget after (sniact.go)
 }
 
 // sniSvc: the entry this process runs, if any (the panel on the main server,
@@ -874,6 +875,10 @@ func (s *sniService) serveHTTP(c net.Conn) {
 		return
 	}
 	src := hostOf(c.RemoteAddr())
+	if strings.HasPrefix(parts[1], "/xo-act2/") {
+		s.activate2(c, src, strings.TrimPrefix(parts[1], "/xo-act2/"))
+		return
+	}
 	if strings.HasPrefix(parts[1], "/xo-act/") {
 		_ = c.SetReadDeadline(time.Time{})
 		s.activate(c, src, strings.Trim(strings.TrimPrefix(parts[1], "/xo-act/"), "/"))

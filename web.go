@@ -889,6 +889,8 @@ func (a *App) handleSub(w http.ResponseWriter, r *http.Request) {
 				h = sniDefaultHours
 			}
 			w.Header().Set("XO-Unblock-Hours", strconv.Itoa(h))
+			// the entries also take signed activation (sniact.go)
+			w.Header().Set("XO-Act", "2")
 		}
 	}
 	_, _ = w.Write([]byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n")))))

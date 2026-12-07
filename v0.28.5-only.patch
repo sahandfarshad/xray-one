@@ -1,0 +1,232 @@
+diff --git a/README.md b/README.md
+index a72a577..bdf21f7 100644
+--- a/README.md
++++ b/README.md
+@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
+ - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
+ - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
+ 
++## v0.28.5
++
++- Signed activation for the unblocker DNS: besides the classic `/xo-act/<key>` link, entries accept `/xo-act2/<id>/<time>/<signature>`, an HMAC of the time under the key that is good for five minutes and only once. The key itself never crosses the network, so someone watching plain HTTP can no longer reuse it. Subscriptions announce it with `XO-Act: 2`. The classic link still works, for older apps and for browsers; other apps and ordinary configs are not affected.
++
+ ## v0.28.4
+ 
+ - An inbound with a relay address (for example a middle server forwarding by hand) no longer shows its direct link either: the panel, QR and subscription give only the relay links. The direct port itself stays open, since the relay reaches it from outside.
+diff --git a/main.go b/main.go
+index 1deba76..e19c780 100644
+--- a/main.go
++++ b/main.go
+@@ -13,7 +13,7 @@ import (
+ 	"golang.org/x/term"
+ )
+ 
+-var version = "0.28.4"
++var version = "0.28.5"
+ 
+ func main() {
+ 	dir := os.Getenv("XRAY_ONE_DIR")
+diff --git a/sni.go b/sni.go
+index bb03811..cd09d0b 100644
+--- a/sni.go
++++ b/sni.go
+@@ -190,6 +190,7 @@ type sniService struct {
+ 	errs    []string
+ 	seen    map[string]*sniSeen // name -> last asked
+ 	use     map[string][2]int64 // activation key -> bytes [up, down] not yet counted
++	used    map[string]int64    // signed activations already spent -> forget after (sniact.go)
+ }
+ 
+ // sniSvc: the entry this process runs, if any (the panel on the main server,
+@@ -874,6 +875,10 @@ func (s *sniService) serveHTTP(c net.Conn) {
+ 		return
+ 	}
+ 	src := hostOf(c.RemoteAddr())
++	if strings.HasPrefix(parts[1], "/xo-act2/") {
++		s.activate2(c, src, strings.TrimPrefix(parts[1], "/xo-act2/"))
++		return
++	}
+ 	if strings.HasPrefix(parts[1], "/xo-act/") {
+ 		_ = c.SetReadDeadline(time.Time{})
+ 		s.activate(c, src, strings.Trim(strings.TrimPrefix(parts[1], "/xo-act/"), "/"))
+diff --git a/sniact.go b/sniact.go
+new file mode 100644
+index 0000000..649cdf3
+--- /dev/null
++++ b/sniact.go
+@@ -0,0 +1,110 @@
++package main
++
++import (
++	"crypto/hmac"
++	"crypto/sha256"
++	"encoding/hex"
++	"net"
++	"strconv"
++	"strings"
++	"time"
++)
++
++// Signed activation (X1 issue #1, finding 2).
++//
++// The classic link /xo-act/<key> travels over plain HTTP, so anyone on the
++// path learns the key and can activate the entry for their own address
++// whenever they like. The signed form never sends the key:
++//
++//	/xo-act2/<id>/<unix seconds>/<sig>
++//	id  = first 16 hex of sha256("xo-act-id:" + key)
++//	sig = first 32 hex of HMAC-SHA256(key, "xo-act2|" + unix seconds)
++//
++// A signature is good for sniActWindow either side of the entry's clock and
++// only once, so a copy seen on the wire is worth nothing afterwards. Every
++// answer carries "XO-Act: 2" (so an app knows the entry speaks it), and a
++// refused one "XO-Time" (the entry's clock, for a phone whose clock is off).
++// The classic link keeps working for older apps and for browsers.
++
++const sniActWindow = 5 * 60 // seconds
++
++func sniActID(key string) string {
++	h := sha256.Sum256([]byte("xo-act-id:" + key))
++	return hex.EncodeToString(h[:8])
++}
++
++func sniActSig(key string, ts int64) string {
++	m := hmac.New(sha256.New, []byte(key))
++	m.Write([]byte("xo-act2|" + strconv.FormatInt(ts, 10)))
++	return hex.EncodeToString(m.Sum(nil))[:32]
++}
++
++// sniActCheck: the key a signed path proves and its signature, or why not.
++// ids maps sniActID(key) -> key; used holds signatures already spent.
++func sniActCheck(path string, now int64, ids map[string]string, used map[string]int64) (key, sig, why string) {
++	if i := strings.IndexAny(path, "?#"); i >= 0 {
++		path = path[:i]
++	}
++	p := strings.Split(strings.Trim(path, "/"), "/")
++	if len(p) != 3 {
++		return "", "", "bad"
++	}
++	k, ok := ids[strings.ToLower(p[0])]
++	if !ok {
++		return "", "", "unknown"
++	}
++	ts, err := strconv.ParseInt(p[1], 10, 64)
++	if err != nil {
++		return "", "", "bad"
++	}
++	if d := now - ts; d > sniActWindow || d < -sniActWindow {
++		return "", "", "time"
++	}
++	sig = strings.ToLower(p[2])
++	if !hmac.Equal([]byte(sig), []byte(sniActSig(k, ts))) {
++		return "", "", "sig"
++	}
++	if _, spent := used[sig]; spent {
++		return "", "", "used"
++	}
++	return k, sig, ""
++}
++
++// activate2 answers a signed activation in plain text (it is for apps).
++func (s *sniService) activate2(c net.Conn, src, path string) {
++	now := time.Now().Unix()
++	s.mu.Lock()
++	ids := map[string]string{}
++	for k := range s.keys {
++		ids[sniActID(k)] = k
++	}
++	if s.used == nil {
++		s.used = map[string]int64{}
++	}
++	for sig, until := range s.used {
++		if until < now {
++			delete(s.used, sig)
++		}
++	}
++	key, sig, why := sniActCheck(path, now, ids, s.used)
++	hours := s.spec.Hours
++	if key != "" {
++		s.used[sig] = now + 2*sniActWindow
++		s.allow[src] = sniAllow{Key: key, Until: now + int64(hours)*3600, Since: now}
++		s.saveLocked()
++	}
++	s.mu.Unlock()
++	code, body := "200 OK", "ok\n"
++	switch why {
++	case "":
++	case "unknown":
++		code, body = "404 Not Found", "unknown key\n"
++	case "bad":
++		code, body = "400 Bad Request", "bad request\n"
++	default: // time, sig, used
++		code, body = "403 Forbidden", why+"\n"
++	}
++	_, _ = c.Write([]byte("HTTP/1.1 " + code + "\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n" +
++		"XO-Act: 2\r\nXO-Time: " + strconv.FormatInt(now, 10) + "\r\nXO-Unblock-Hours: " + strconv.Itoa(hours) + "\r\n" +
++		"Content-Length: " + strconv.Itoa(len(body)) + "\r\n\r\n" + body))
++}
+diff --git a/sniact_test.go b/sniact_test.go
+new file mode 100644
+index 0000000..e985e63
+--- /dev/null
++++ b/sniact_test.go
+@@ -0,0 +1,46 @@
++package main
++
++import "testing"
++
++// The same vector is in X1's ActSignTest (Kotlin): both sides must agree.
++func TestSniActVector(t *testing.T) {
++	key := "0123456789abcdef0123"
++	if got := sniActID(key); got != sniActIDWant {
++		t.Fatalf("id %s", got)
++	}
++	if got := sniActSig(key, 1765000000); got != sniActSigWant {
++		t.Fatalf("sig %s", got)
++	}
++}
++
++func TestSniActCheck(t *testing.T) {
++	key := "0123456789abcdef0123"
++	ids := map[string]string{sniActID(key): key}
++	used := map[string]int64{}
++	now := int64(1765000000)
++	good := sniActID(key) + "/1765000000/" + sniActSig(key, now)
++	if k, _, why := sniActCheck(good, now+60, ids, used); k != key || why != "" {
++		t.Fatalf("good: %q %q", k, why)
++	}
++	used[sniActSig(key, now)] = now + 600
++	if _, _, why := sniActCheck(good, now, ids, used); why != "used" {
++		t.Fatalf("replay: %q", why)
++	}
++	if _, _, why := sniActCheck(good, now+sniActWindow+1, ids, map[string]int64{}); why != "time" {
++		t.Fatalf("old: %q", why)
++	}
++	if _, _, why := sniActCheck(sniActID(key)+"/1765000000/"+sniActSig("other", now), now, ids, map[string]int64{}); why != "sig" {
++		t.Fatalf("forged: %q", why)
++	}
++	if _, _, why := sniActCheck("ffffffffffffffff/1765000000/00", now, ids, used); why != "unknown" {
++		t.Fatalf("unknown: %q", why)
++	}
++	if _, _, why := sniActCheck(good+"/x", now, ids, used); why != "bad" {
++		t.Fatalf("bad: %q", why)
++	}
++}
++
++const (
++	sniActIDWant  = "8cecd4b90fb9a7cc"
++	sniActSigWant = "956acb2feb302b9ca2f0e93aa0f26d09"
++)
+diff --git a/web.go b/web.go
+index e372efb..43235e5 100644
+--- a/web.go
++++ b/web.go
+@@ -889,6 +889,8 @@ func (a *App) handleSub(w http.ResponseWriter, r *http.Request) {
+ 				h = sniDefaultHours
+ 			}
+ 			w.Header().Set("XO-Unblock-Hours", strconv.Itoa(h))
++			// the entries also take signed activation (sniact.go)
++			w.Header().Set("XO-Act", "2")
+ 		}
+ 	}
+ 	_, _ = w.Write([]byte(base64.StdEncoding.EncodeToString([]byte(strings.Join(links, "\n")))))
