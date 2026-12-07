@@ -14,6 +14,10 @@ A light, minimal panel that sits **beside** a headless Xray core. It never repla
 - Safety: every write is backed up, validated with `xray run -test`, and rolled back if Xray rejects it. Key order and unknown fields are preserved, so hand edits survive. Backups can be restored from the UI.
 - Panel login (bcrypt, lockout), secret base path, SSL from the SSH menu. New inbounds get a free port suggested and checked; TLS inbounds can pick a certificate already on the server. Persian and English UI, light and dark.
 
+## v0.28.6
+
+- Overview: new "Server resources" card with live CPU and RAM. Two rings show the current CPU load and RAM in use (with used / total), and a chart under the same 0-100% scale shows the last three minutes, with a hover readout. It rides the live stream the traffic chart already uses (every 2 s, read from `/proc/stat` and `/proc/meminfo`), so there is no extra request; a ring turns red at 90% or more.
+
 ## v0.28.5
 
 - Signed activation for the unblocker DNS: besides the classic `/xo-act/<key>` link, entries accept `/xo-act2/<id>/<time>/<signature>`, an HMAC of the time under the key that is good for five minutes and only once. The key itself never crosses the network, so someone watching plain HTTP can no longer reuse it. Subscriptions announce it with `XO-Act: 2`. The classic link still works, for older apps and for browsers; other apps and ordinary configs are not affected.

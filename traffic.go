@@ -204,6 +204,7 @@ func (a *App) handleLive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	iface := mainIface()
 	prx, ptx, _ := netCounters(iface)
+	pcb, pct, _ := cpuTimes()
 	pt := time.Now()
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
@@ -230,6 +231,14 @@ func (a *App) handleLive(w http.ResponseWriter, r *http.Request) {
 			}
 			prx, ptx, pt = rx, tx, now
 			msg := map[string]any{"rx": uint64(float64(drx) / sec), "tx": uint64(float64(dtx) / sec)}
+			// server load for the resources chart (cheap: two small /proc reads)
+			if cb, ct, ok := cpuTimes(); ok {
+				msg["cpu"] = cpuPercent(pcb, pct, cb, ct)
+				pcb, pct = cb, ct
+			}
+			if mu, mt, ok := memUsage(); ok {
+				msg["mem"], msg["memT"] = mu, mt
+			}
 			if !a.store.Cfg.LiveOff {
 				if n%30 == 0 {
 					core = DetectCore()

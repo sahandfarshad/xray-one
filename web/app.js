@@ -198,7 +198,7 @@ function liveSync() {
     live.es = new EventSource("api/live");
     live.es.onmessage = (e) => {
       const d = JSON.parse(e.data); live.pts.push(d); if (live.pts.length > 90) live.pts.shift();
-      $("#liveRx").textContent = fmtRate(d.rx); $("#liveTx").textContent = fmtRate(d.tx); drawLive(); drawSpark(); liveDetail(d);
+      $("#liveRx").textContent = fmtRate(d.rx); $("#liveTx").textContent = fmtRate(d.tx); drawLive(); drawSpark(); liveDetail(d); liveRes(d);
     };
   } else if (!liveWanted() && live.es) { live.es.close(); live.es = null; }
 }
@@ -291,7 +291,80 @@ function drawSpark() {
   const col = xoTheme.v("--accent", "#2f6f5e"); x.strokeStyle = col; x.lineWidth = 1.6; x.lineJoin = "round"; x.stroke();
   x.lineTo(W, H); x.lineTo(0, H); x.closePath(); const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, alpha(col, .25)); g.addColorStop(1, alpha(col, 0)); x.fillStyle = g; x.fill();
 }
-addEventListener("resize", () => { if (live.pts.length) { drawLive(); drawSpark(); } });
+addEventListener("resize", () => { if (live.pts.length) { drawLive(); drawSpark(); drawRes(); } });
+// ---------- server resources (CPU / RAM), from the same live stream ----------
+const cCPU = () => xoTheme.v("--cpu", "#3d8bfd"), cRAM = () => xoTheme.v("--ram", "#f0902a");
+const memPct = (p) => (p.memT ? (p.mem / p.memT) * 100 : 0);
+// "1.2 / 7.8 GB": one unit for both, short enough for the ring
+function memPair(u, t) {
+  const [n, d] = t >= 1024 ** 3 ? ["GB", 1024 ** 3] : ["MB", 1024 ** 2];
+  const f = (v) => { v /= d; return v >= 100 ? Math.round(v) : v.toFixed(1); };
+  return `${f(u)} / ${f(t)} ${n}`;
+}
+function liveRes(d) {
+  if (d.cpu == null && d.mem == null) return; // an older server or not Linux: keep the card hidden
+  $("#resCard").classList.remove("hidden");
+  const gauge = (el, pct, sub) => {
+    const v = Math.max(0, Math.min(100, pct || 0));
+    el.querySelector(".val").style.strokeDasharray = `${v} 100`;
+    el.querySelector("b").textContent = (v < 10 ? v.toFixed(1) : Math.round(v)) + "%";
+    el.classList.toggle("hot", v >= 90);
+    if (sub != null) el.querySelector("small").textContent = sub;
+  };
+  if (d.cpu != null) gauge($("#gCpu"), d.cpu);
+  if (d.memT) gauge($("#gRam"), memPct(d), memPair(d.mem, d.memT));
+  drawRes();
+}
+function drawRes() {
+  const c = $("#resChart"), r = devicePixelRatio, W = c.clientWidth, H = c.clientHeight || 150;
+  if (!W) return;
+  const pts = live.pts.filter((p) => p.cpu != null || p.memT);
+  c.width = W * r; c.height = H * r; const x = c.getContext("2d"); x.scale(r, r); x.clearRect(0, 0, W, H);
+  const padL = 40, padR = 40, padT = 8, padB = 8, w = W - padL - padR, h = H - padT - padB;
+  x.font = "11px Vazirmatn, sans-serif"; x.textBaseline = "middle";
+  for (const v of [0, 25, 50, 75, 100]) {
+    const Y = padT + h - (v / 100) * h;
+    x.strokeStyle = "rgba(128,128,128,.16)"; x.lineWidth = 1; x.setLineDash(v ? [3, 4] : []); x.beginPath(); x.moveTo(padL, Y); x.lineTo(padL + w, Y); x.stroke();
+    x.fillStyle = cMut(); x.textAlign = "right"; x.fillText(v + "%", padL - 6, Y); x.textAlign = "left"; x.fillText(v + "%", padL + w + 6, Y);
+  }
+  x.setLineDash([]);
+  const step = w / 89, X = (i) => padL + w - (pts.length - 1 - i) * step, Y = (v) => padT + h - (Math.max(0, Math.min(100, v)) / 100) * h;
+  live.rgeo = { padL, w, step, n: pts.length, pts };
+  const val = { cpu: (p) => p.cpu || 0, ram: memPct };
+  const path = (f) => { x.beginPath(); pts.forEach((p, i) => {
+    if (!i) return x.moveTo(X(i), Y(f(p)));
+    const px = X(i - 1), py = Y(f(pts[i - 1])), cx = (px + X(i)) / 2; x.bezierCurveTo(cx, py, cx, Y(f(p)), X(i), Y(f(p))); }); };
+  const line = (f, col) => {
+    if (!pts.length) return;
+    path(f); x.lineTo(X(pts.length - 1), padT + h); x.lineTo(X(0), padT + h); x.closePath();
+    const g = x.createLinearGradient(0, padT, 0, padT + h); g.addColorStop(0, alpha(col, .24)); g.addColorStop(1, alpha(col, 0));
+    x.fillStyle = g; x.fill();
+    path(f); x.strokeStyle = col; x.lineWidth = 2; x.lineJoin = "round"; x.shadowColor = alpha(col, .45); x.shadowBlur = 8; x.stroke(); x.shadowBlur = 0;
+    const last = pts[pts.length - 1]; x.beginPath(); x.arc(X(pts.length - 1), Y(f(last)), 3, 0, 7); x.fillStyle = col; x.fill();
+  };
+  line(val.ram, cRAM()); line(val.cpu, cCPU());
+  if (live.rhover != null && pts[live.rhover]) {
+    const hx = X(live.rhover); x.strokeStyle = "rgba(128,128,128,.5)"; x.lineWidth = 1; x.beginPath(); x.moveTo(hx, padT); x.lineTo(hx, padT + h); x.stroke();
+    for (const [f, col] of [[val.cpu, cCPU()], [val.ram, cRAM()]]) { x.beginPath(); x.arc(hx, Y(f(pts[live.rhover])), 4, 0, 7); x.fillStyle = col; x.fill(); }
+  }
+}
+(() => {
+  const c = $("#resChart"), tip = $("#resTip");
+  const off = () => { live.rhover = null; tip.classList.add("hidden"); if (live.pts.length) drawRes(); };
+  c.addEventListener("mousemove", (e) => {
+    const g = live.rgeo; if (!g || !g.n) return off();
+    const rc = c.getBoundingClientRect(), mx = e.clientX - rc.left;
+    const i = Math.round(g.n - 1 - (g.padL + g.w - mx) / g.step);
+    if (i < 0 || i >= g.n || mx < g.padL || mx > g.padL + g.w) return off();
+    live.rhover = i; drawRes();
+    const p = g.pts[i], ago = (g.n - 1 - i) * 2;
+    tip.innerHTML = `<span class="cpu">CPU ${(p.cpu || 0).toFixed(1)}%</span> · <span class="ram">RAM ${Math.round(memPct(p))}%${p.memT ? ` (${fmtBytes(p.mem)})` : ""}</span>${ago ? ` <span class="muted">−${ago}s</span>` : ""}`;
+    tip.classList.remove("hidden");
+    const tx = Math.min(Math.max(mx - tip.offsetWidth / 2, 0), rc.width - tip.offsetWidth); tip.style.left = tx + "px";
+  });
+  c.addEventListener("mouseleave", off);
+})();
+xoTheme.onChange(() => { if (live.pts.length) drawRes(); });
 const daily = { month: "", mode: localStorage.getItem("xoDailyMode") || "month" };
 async function loadDaily(shift) {
   if (shift && daily.month) { const [y, m] = daily.month.split("-").map(Number); const d = new Date(y, m - 1 + shift, 1); daily.month = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }

@@ -57,6 +57,17 @@
         <div class="card gwarp" id="gWarp"><div class="row-between"><h3>WARP</h3><button class="glink" type="button" data-go="settings" data-t="gOpen"></button></div><div id="gWarpSt" class="big">—</div><div id="gWarpSub" class="muted small"></div></div>
       </div>
 
+      <div class="card hidden" id="resCard">
+        <h3 data-t="resTitle"></h3>
+        <div class="res">
+          <div class="res-gauges">
+            <div class="gauge cpu" id="gCpu"><svg viewBox="0 0 120 120"><circle class="trk" cx="60" cy="60" r="50"/><circle class="val" cx="60" cy="60" r="50" pathLength="100"/></svg><div class="gv"><b>—</b><span data-t="cpuLbl"></span><small id="gCpuSub"></small></div></div>
+            <div class="gauge ram" id="gRam"><svg viewBox="0 0 120 120"><circle class="trk" cx="60" cy="60" r="50"/><circle class="val" cx="60" cy="60" r="50" pathLength="100"/></svg><div class="gv"><b>—</b><span data-t="ramLbl"></span><small id="gRamSub"></small></div></div>
+          </div>
+          <div class="lchart res-chart"><canvas id="resChart" class="livechart"></canvas><div id="resTip" class="ltip hidden"></div></div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="row-between"><h3 data-t="liveTitle"></h3><span class="live-nums"><span class="dl">↓ <span data-t="dlLbl"></span> <b id="liveRx">—</b></span><span class="ul">↑ <span data-t="ulLbl"></span> <b id="liveTx">—</b></span></span></div>
         <div class="lchart"><canvas id="liveChart" class="livechart"></canvas><div id="liveTip" class="ltip hidden"></div></div>
