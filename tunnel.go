@@ -51,7 +51,7 @@ const (
 
 func isTunnelTag(t string) bool {
 	return t == tunnelTag || t == tunnelTagXH || t == tunnelTagRT || t == tunnelTagWG || t == tunnelTagWGV || t == tunnelTagKCP || t == tunnelTagDR ||
-		t == oldTagWG || t == oldTagKCP || t == tunnelTagGRE || isGraceTag(t)
+		t == oldTagWG || t == oldTagKCP || t == tunnelTagGRE || t == tunnelTagHY || isGraceTag(t)
 }
 
 func validMethod(m string) bool {
@@ -66,6 +66,7 @@ var tunnelMethods = []map[string]any{
 	{"id": tunnelMethodDR, "ready": true, "ver": agentDRVer},
 	{"id": tunnelMethodWG, "ready": true, "udp": true, "ver": agentWGVer},
 	{"id": tunnelMethodKCP, "ready": true, "udp": true, "ver": agentKCPVer},
+	{"id": tunnelMethodHY, "ready": true, "udp": true, "ver": agentHYVer},
 	{"id": tunnelMethodGRE, "ready": true, "carrier": true, "ver": agentCarrierVer},
 	{"id": tunnelMethodFRP, "ready": true, "carrier": true, "ver": agentCarrierVer, "protos": frpProtos},
 	{"id": tunnelMethodBH, "ready": true, "carrier": true, "ver": agentCarrierVer, "protos": bhProtos},
@@ -129,6 +130,8 @@ type TunnelServer struct {
 	RevPortX  int    `json:"revPortX,omitempty"`  // XHTTP+TLS listener
 	RevPath   string `json:"revPath,omitempty"`
 	Via       string `json:"via,omitempty"`      // fallback method the agent found when its own failed
+	ViaWhy    string `json:"viaWhy,omitempty"`   // why the admin's method was left (the last failure before Via)
+	ViaAt     int64  `json:"viaAt,omitempty"`    // since when it runs on Via
 	Search    string `json:"search,omitempty"`   // this server looking for it: "search" or "cool"
 	SearchAt  int64  `json:"searchAt,omitempty"` // until when it rests
 	SearchN   string `json:"searchN,omitempty"`  // "2/3"
@@ -161,6 +164,9 @@ type TunnelServer struct {
 	SniN   int    `json:"sniN,omitempty"`
 	// subscription mirror on this middle server (submirror.go)
 	SubURL string `json:"subURL,omitempty"`
+	// TCP congestion control and queue on the middle server (agent 0.29.0+)
+	CC    string `json:"cc,omitempty"`
+	Qdisc string `json:"qdisc,omitempty"`
 }
 
 // agentHub wakes held heartbeats (long-poll) and lets a manual test wait for
@@ -254,6 +260,10 @@ type TunnelSettings struct {
 	// mKCP method (udpmethods.go)
 	KPort int    `json:"kport,omitempty"`
 	KSeed string `json:"kseed,omitempty"`
+	// Hysteria 2 method (hysteria.go): its UDP port and Salamander key
+	HPort int    `json:"hport,omitempty"`
+	HObfs string `json:"hobfs,omitempty"`
+	HOn   bool   `json:"hOn,omitempty"`
 	// VLESS Encryption on the mKCP inbound (Xray refuses plain VLESS to a
 	// public IP without TLS)
 	KDec string `json:"kdec,omitempty"`
@@ -652,6 +662,11 @@ func (a *App) applyTunnelConfig(root *OMap) error {
 		return err
 	}
 	tr.extra = append(tr.extra, udpIn...)
+	hyIn, err := a.applyHysteria(root, servers, dom, rcf, rkf)
+	if err != nil {
+		return err
+	}
+	tr.extra = append(tr.extra, hyIn...)
 	tr.extra = append(tr.extra, a.applyCarriers(root, servers)...)
 	tr.sni = a.sniTunnelDomains(servers)
 	setSniOutbound(root, len(tr.sni) > 0)
@@ -790,6 +805,8 @@ type joinInfo struct {
 	WPub   string `json:"wpub,omitempty"`
 	WKey   string `json:"wkey,omitempty"`
 	WAddr  string `json:"waddr,omitempty"`
+	HPort  int    `json:"hport,omitempty"` // Hysteria 2
+	HObfs  string `json:"hobfs,omitempty"`
 	// GRE, FRP, Backhaul, SSH: where the carrier delivers VLESS
 	CAddr string `json:"caddr,omitempty"`
 	CPort int    `json:"cport,omitempty"`
@@ -834,6 +851,9 @@ func relayXrayConfig(j joinInfo, fwd []fwdPort, ctl int, rev *revInfo) []byte {
 // methodOutbounds: how a middle server dials this server with j's method, the
 // first outbound tagged tag (WireGuard adds the outbound it dials through).
 func methodOutbounds(j joinInfo, tag string) []any {
+	if j.Method == tunnelMethodHY {
+		return hyOutbound(j, tag)
+	}
 	if isUDPMethod(j.Method) {
 		return udpOutbounds(j, tag)
 	}
@@ -915,6 +935,11 @@ func (a *App) joinWith(s TunnelServer, test bool) joinInfo {
 	case tunnelMethodWG, tunnelMethodKCP, tunnelMethodDR:
 		j.Method = s.Method
 		if !a.udpJoin(&j, s, set, test) {
+			j = joinInfo{V: j.V, ID: j.ID, Join: j.Join, Domain: j.Domain, Port: j.Port, Path: j.Path, UUID: j.UUID, Panel: j.Panel}
+		}
+	case tunnelMethodHY:
+		j.Method = s.Method
+		if !hyJoin(&j, set, j.Domain) {
 			j = joinInfo{V: j.V, ID: j.ID, Join: j.Join, Domain: j.Domain, Port: j.Port, Path: j.Path, UUID: j.UUID, Panel: j.Panel}
 		}
 	case tunnelMethodGRE, tunnelMethodFRP, tunnelMethodBH, tunnelMethodSSH:
@@ -1027,6 +1052,7 @@ func (a *App) handleTunnels(w http.ResponseWriter, r *http.Request) {
 		"wgport": set.WGPort, "wghost": set.WGHost, "kport": set.KPort, "wgOn": set.WGOn, "kOn": set.KOn, "dport": set.DPort, "dOn": set.DOn, "mux": set.Mux,
 		"testVer": agentTestVer, "wgTestVer": agentWGTestVer, "kcpXray": minKCPXray, "wgVer": agentWGVer, "kcpVer": agentKCPVer,
 		"frpport": set.FRPPort, "frpproto": set.FRPProto, "frpgre": set.FRPGre, "frag": set.Frag, "bhport": set.BHPort, "bhproto": set.BHProto, "bhgre": set.BHGre,
+		"hport": set.HPort, "hOn": set.HOn, "hyXray": minHYXray, "cc": a.ccView(),
 		"sshport": set.SSHPort, "carrierVer": agentCarrierVer, "greIP": mainGREIP(set), "sni": a.sniView(), "sniVer": agentSniVer})
 }
 
@@ -1146,6 +1172,8 @@ func startNotReady(m string) string {
 	switch m {
 	case tunnelMethodKCP:
 		return "mKCP is not ready on this server (it needs this server's public address and Xray 26.6.1 or newer); start on another method"
+	case tunnelMethodHY:
+		return "Hysteria 2 is not ready on this server (it needs this server's public address and Xray " + minHYXray + " or newer); start on another method"
 	case tunnelMethodGRE:
 		return "GRE is not ready on this server (it needs this server's public IPv4 address); start on another method"
 	case tunnelMethodDR:
@@ -1500,6 +1528,8 @@ type beatReq struct {
 	SniSeen   []sniSeen            `json:"sniSeen,omitempty"`   // names they asked for lately (0.12.1+)
 	SniUse    map[string][2]int64  `json:"sniUse,omitempty"`    // unblocker bytes per activation key since the last beat, [up, down] (0.14.1+)
 	PortHint  [2]int               `json:"portHint,omitempty"`  // port range suggested for this main server when the middle server serves several (0.17.0+)
+	CC        string               `json:"cc,omitempty"`        // TCP congestion control there (0.29.0+)
+	Qdisc     string               `json:"qdisc,omitempty"`
 }
 
 type beatResp struct {
@@ -1563,7 +1593,22 @@ func (a *App) handleBeat(w http.ResponseWriter, r *http.Request) {
 		if req.Fails > 0 {
 			s.Fails, s.LastFail, s.FailAt = req.Fails, trimTo(req.LastFail, 300), time.Now().Unix()
 		}
+		// the admin's method was left for a fallback: keep why (the last
+		// failure the agent reported) until it runs on its own method again
+		if req.Via != "" && req.Mode != "rev" {
+			if s.Via != req.Via || s.ViaAt == 0 {
+				s.ViaWhy, s.ViaAt = s.LastFail, time.Now().Unix()
+			}
+		} else {
+			s.ViaWhy, s.ViaAt = "", 0
+		}
 		s.Mode, s.Via = req.Mode, req.Via
+		if reCC.MatchString(req.CC) {
+			s.CC = req.CC
+		}
+		if reCC.MatchString(req.Qdisc) {
+			s.Qdisc = req.Qdisc
+		}
 		s.SniErr, s.SniN = trimTo(req.SniErr, 300), req.SniN
 		sniRemoteSet(s.ID, req.SniList, req.SniSeen)
 		countSni = true // counted after the store lock is released (sniCountUse locks it)
@@ -1900,6 +1945,12 @@ func (a *App) handleTunnelMethod(w http.ResponseWriter, r *http.Request) {
 			if b.Method == tunnelMethodKCP {
 				return fmt.Errorf("mKCP needs agent %s and Xray %s or newer on %s (it has Xray %s): run the install command there again", agentKCPVer, minKCPXray, s.Name, orDefault(s.XrayVer, "unknown"))
 			}
+			if b.Method == tunnelMethodHY {
+				return fmt.Errorf("Hysteria 2 needs agent %s and Xray %s or newer on %s (it has Xray %s): run the install command there again", agentHYVer, minHYXray, s.Name, orDefault(s.XrayVer, "unknown"))
+			}
+			if b.Method == tunnelMethodGRE && !s.GREBusy && !versionLess(s.AgentVer, agentCarrierVer) {
+				return fmt.Errorf("GRE now carries VLESS Encryption and needs Xray %s or newer on %s (it has Xray %s): run the install command there again", minKCPXray, s.Name, orDefault(s.XrayVer, "unknown"))
+			}
 			v := agentWGVer
 			if isCarrier(b.Method) {
 				v = agentCarrierVer
@@ -1916,6 +1967,9 @@ func (a *App) handleTunnelMethod(w http.ResponseWriter, r *http.Request) {
 			if b.Method == tunnelMethodSSH && s.SSHHost == "" {
 				return errors.New("the middle server has not sent its SSH key yet: wait a few seconds")
 			}
+		}
+		if b.Method == tunnelMethodHY && !a.store.TunnelCfg.HOn {
+			return fmt.Errorf("Hysteria 2 is not ready on this server: it needs Xray %s or newer here (update Xray in Settings) and the UDP address in the Tunnels tab", minHYXray)
 		}
 		if b.Method == tunnelMethodDR && !a.store.TunnelCfg.DOn {
 			return fmt.Errorf("the direct method is not ready on this server: it needs Xray %s or newer here (update Xray in Settings) and the UDP address in the Tunnels tab", minKCPXray)

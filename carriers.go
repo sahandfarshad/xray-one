@@ -55,7 +55,7 @@ var frpProtos = []string{"tcp", "kcp", "quic", "websocket"}
 var bhProtos = []string{"tcpmux", "tcp", "wsmux", "ws"}
 
 // allMethods: every method of the rotating tunnel, in card order.
-var allMethods = []string{tunnelMethodWS, tunnelMethodXHTTP, tunnelMethodRT, tunnelMethodDR, tunnelMethodWG, tunnelMethodKCP,
+var allMethods = []string{tunnelMethodWS, tunnelMethodXHTTP, tunnelMethodRT, tunnelMethodDR, tunnelMethodWG, tunnelMethodKCP, tunnelMethodHY,
 	tunnelMethodGRE, tunnelMethodFRP, tunnelMethodBH, tunnelMethodSSH}
 
 func isCarrier(m string) bool {
@@ -214,8 +214,12 @@ func (a *App) carrierJoin(j *joinInfo, s TunnelServer, set TunnelSettings) bool 
 		if greNum(s) == 0 || ip == "" || s.PublicIP == "" {
 			return false
 		}
+		if set.KEnc == "" {
+			return false
+		}
 		j.CAddr, j.CPort = greMain, set.WGVPort
 		j.GRemote, j.GAddr = ip, greNet+strconv.Itoa(greNum(s))
+		j.KEnc = set.KEnc // GRE has no encryption: VLESS Encryption inside it
 	case tunnelMethodFRP:
 		if set.FRPPort == 0 {
 			return false
@@ -237,11 +241,17 @@ func (a *App) carrierJoin(j *joinInfo, s TunnelServer, set TunnelSettings) bool 
 	return true
 }
 
-// carrierOutbound: plain VLESS to where the carrier delivers it (never a
-// public address, so Xray allows it without TLS).
+// carrierOutbound: VLESS to where the carrier delivers it (never a public
+// address, so Xray allows it without TLS). Over GRE, which encrypts nothing,
+// it is VLESS Encryption (ML-KEM): an observer of the link sees neither the
+// tunnel's UUID nor the destinations.
 func carrierOutbound(j joinInfo, tag string) []any {
+	enc := "none"
+	if j.Method == tunnelMethodGRE && j.KEnc != "" {
+		enc = j.KEnc
+	}
 	return []any{om("tag", tag, "protocol", "vless",
-		"settings", vlessTo(j.CAddr, j.CPort, om("id", j.UUID, "encryption", "none")),
+		"settings", vlessTo(j.CAddr, j.CPort, om("id", j.UUID, "encryption", enc)),
 		"streamSettings", om("network", "raw", "security", "none"))}
 }
 
@@ -289,7 +299,7 @@ func (a *App) applyCarriers(root *OMap, servers []TunnelServer) []any {
 			need = true
 		}
 	}
-	if !need || !set.WGOn || set.WGVPort == 0 {
+	if !need || !set.WGOn || set.WGVPort == 0 || set.KDec == "" {
 		removeInboundTag(root, tunnelTagGRE)
 		return nil
 	}
@@ -300,7 +310,7 @@ func (a *App) applyCarriers(root *OMap, servers []TunnelServer) []any {
 	}
 	ib := armInbound(root, tunnelTagGRE, set.WGVPort)
 	ib.Set("listen", greMain)
-	ib.Set("settings", om("clients", clients, "decryption", "none"))
+	ib.Set("settings", om("clients", clients, "decryption", set.KDec))
 	ib.Set("streamSettings", om("network", "raw", "security", "none"))
 	return []any{tunnelTagGRE}
 }

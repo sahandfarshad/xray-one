@@ -13,7 +13,7 @@ import (
 	"golang.org/x/term"
 )
 
-var version = "0.28.6"
+var version = "0.29.0"
 
 func main() {
 	dir := os.Getenv("XRAY_ONE_DIR")
@@ -107,6 +107,7 @@ func serve(dir string) {
 	go app.certSyncLoop()
 	go app.revLoop()
 	go app.carrierLoop()
+	go app.udpGuardLoop()
 	go app.sniLoop()
 	go xrayCheckLoop()
 	app.graceLater()

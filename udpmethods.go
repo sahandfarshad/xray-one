@@ -132,8 +132,11 @@ func methodCapable(s TunnelServer, m string) bool {
 		return s.AgentVer != "" && !versionLess(s.AgentVer, agentKCPVer) && s.XrayVer != "" && !versionLess(s.XrayVer, minKCPXray)
 	case tunnelMethodDR:
 		return s.AgentVer != "" && !versionLess(s.AgentVer, agentDRVer) && s.XrayVer != "" && !versionLess(s.XrayVer, minKCPXray)
+	case tunnelMethodHY:
+		return hyCapable(s)
 	case tunnelMethodGRE:
-		return s.AgentVer != "" && !versionLess(s.AgentVer, agentCarrierVer) && !s.GREBusy
+		// GRE carries VLESS Encryption (it has none of its own): Xray 26.6.1+ there
+		return s.AgentVer != "" && !versionLess(s.AgentVer, agentCarrierVer) && !s.GREBusy && s.XrayVer != "" && !versionLess(s.XrayVer, minKCPXray)
 	case tunnelMethodFRP, tunnelMethodBH, tunnelMethodSSH:
 		return s.AgentVer != "" && !versionLess(s.AgentVer, agentCarrierVer)
 	}
@@ -190,6 +193,12 @@ func (a *App) dedPortBad(root *OMap, p int, set TunnelSettings, tag string) stri
 	}
 	if p == set.Port || p == set.XPort || p == set.RPort || p == set.WGVPort {
 		return fmt.Sprintf("port %d is used by another tunnel method", p)
+	}
+	if tag != tunnelTagHY && tag != tunnelTagDR && set.HPort != 0 && p == set.HPort {
+		return fmt.Sprintf("port %d is used by the Hysteria 2 method", p)
+	}
+	if tag == tunnelTagHY && ((set.WGPort != 0 && p == set.WGPort) || (set.KPort != 0 && p == set.KPort)) {
+		return fmt.Sprintf("port %d is used by the WireGuard or mKCP method", p)
 	}
 	if tag == tunnelTagWG && set.KPort != 0 && p == set.KPort {
 		return fmt.Sprintf("port %d is used by the mKCP method", p)
@@ -628,6 +637,7 @@ func (a *App) handleDedSettings(w http.ResponseWriter, r *http.Request) {
 		WGPort int    `json:"wgport"`
 		KPort  int    `json:"kport"`
 		DPort  int    `json:"dport"`
+		HPort  int    `json:"hport"`
 		WGHost string `json:"wghost"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
@@ -640,7 +650,7 @@ func (a *App) handleDedSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	servers, cur, _ := a.store.TunnelsCopy()
-	np, nk, nd, nh := cur.WGPort, cur.KPort, cur.DPort, cur.WGHost
+	np, nk, nd, nh, nhy := cur.WGPort, cur.KPort, cur.DPort, cur.WGHost, cur.HPort
 	if b.WGPort != 0 && b.WGPort != cur.WGPort {
 		if why := a.dedPortBad(root, b.WGPort, cur, tunnelTagWG); why != "" {
 			fail(w, 400, errors.New("WireGuard "+why))
@@ -666,6 +676,15 @@ func (a *App) handleDedSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		nd = b.DPort
 	}
+	if b.HPort != 0 && b.HPort != cur.HPort {
+		c := cur
+		c.WGPort, c.KPort, c.DPort = np, nk, nd
+		if why := a.dedPortBad(root, b.HPort, c, tunnelTagHY); why != "" {
+			fail(w, 400, errors.New("Hysteria 2 "+why))
+			return
+		}
+		nhy = b.HPort
+	}
 	if h := strings.TrimSpace(b.WGHost); h != "" && h != cur.WGHost {
 		if net.ParseIP(h) == nil && !hostRe.MatchString(strings.ToLower(h)) {
 			fail(w, 400, errors.New("the UDP address must be an IP or a domain that points straight at this server"))
@@ -673,17 +692,18 @@ func (a *App) handleDedSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		nh = h
 	}
-	if np == cur.WGPort && nk == cur.KPort && nd == cur.DPort && nh == cur.WGHost {
+	if np == cur.WGPort && nk == cur.KPort && nd == cur.DPort && nh == cur.WGHost && nhy == cur.HPort {
 		writeJSONResp(w, 200, map[string]bool{"ok": true})
 		return
 	}
-	set := func(p, k, d int, h string) {
+	set := func(p, k, d int, h string, hy int) {
 		_ = a.store.EditTunnels(func() error {
 			a.store.TunnelCfg.WGPort, a.store.TunnelCfg.KPort, a.store.TunnelCfg.DPort, a.store.TunnelCfg.WGHost = p, k, d, h
+			a.store.TunnelCfg.HPort = hy
 			return nil
 		})
 	}
-	set(np, nk, nd, nh)
+	set(np, nk, nd, nh, nhy)
 	if len(servers) > 0 {
 		if err := a.cfg.Mutate(func(root *OMap) error {
 			if err := a.ensureTunnelSettings(root); err != nil {
@@ -691,7 +711,7 @@ func (a *App) handleDedSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			return a.applyTunnelConfig(root)
 		}); err != nil {
-			set(cur.WGPort, cur.KPort, cur.DPort, cur.WGHost)
+			set(cur.WGPort, cur.KPort, cur.DPort, cur.WGHost, cur.HPort)
 			fail(w, 400, err)
 			return
 		}

@@ -201,6 +201,9 @@ func (a *App) Routes() http.Handler {
 	mux.HandleFunc("POST /api/backups/restore", a.api(a.handleRestore))
 	mux.HandleFunc("POST /api/settings", a.api(a.handleSettings))
 	mux.HandleFunc("POST /api/settings/live", a.api(a.handleLiveSetting))
+	mux.HandleFunc("GET /api/net/bbr", a.api(a.handleBBR))
+	mux.HandleFunc("POST /api/net/bbr", a.api(a.handleBBR))
+	mux.HandleFunc("GET /api/udpguard", a.api(a.handleUDPGuard))
 	mux.HandleFunc("GET /api/freeport", a.api(func(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, 200, map[string]int{"port": suggestPort()})
 	}))

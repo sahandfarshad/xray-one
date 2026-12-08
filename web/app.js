@@ -1270,6 +1270,7 @@ async function loadSettings() {
   $("#liveOpt").checked = s.liveDetail !== "false";
   loadXray().catch(() => {});
   loadWarp().catch(() => {});
+  loadBBR().catch(() => {});
   const list = await api("GET", "api/backups");
   $("#backupList").innerHTML = list.length ? list.map((n) => `<div class="item"><span title="${esc(n)}">${bkTime(n)}</span><button class="btn small" data-restore="${esc(n)}">${t("restore")}</button></div>`).join("") : `<p class="muted">—</p>`;
 }
@@ -1278,6 +1279,17 @@ $("#settingsForm").addEventListener("submit", guard(async (e) => {
   const d = Object.fromEntries(new FormData(e.target));
   d.subCFOnly = $("#subCFOnly").checked;
   await api("POST", "api/settings", d); toast(t("saved")); await refreshStatus(); refreshInbounds();
+}));
+function showBBR(b) {
+  const st = $("#bbrSt"), btn = $("#bbrOn");
+  st.innerHTML = (b.on ? `<span class="pill ok">BBR ✓</span> ` : `<span class="pill warn">BBR ✕</span> `) + esc(t("bbrNow").replace("{cc}", b.cc || "?").replace("{q}", b.qdisc || "?"));
+  btn.classList.toggle("hidden", b.on || !b.can);
+  if (!b.on && !b.can) st.innerHTML += ` <span class="err">${esc(t("bbrNo"))}</span>`;
+}
+async function loadBBR() { showBBR(await api("GET", "api/net/bbr")); }
+$("#bbrOn").addEventListener("click", guard(async () => {
+  if (!confirm(t("bbrAsk"))) return;
+  showBBR(await api("POST", "api/net/bbr")); toast(t("done"));
 }));
 function showWarp(w) {
   const f = $("#warpForm");
@@ -1343,6 +1355,17 @@ function ago(sec) {
 async function loadTunnels() {
   try { tunnelData = await api("GET", "api/tunnels"); } catch (e) { return; }
   renderTunnels();
+  loadGuard().catch(() => {});
+}
+// dead UDP guard: what it watches and what it closed
+async function loadGuard() {
+  const g = await api("GET", "api/udpguard"), el = $("#ugLine");
+  if (!el) return;
+  if (g.err) { el.innerHTML = `${esc(t("ugTitle"))} · <span class="err">${esc(g.err)}</span>`; return; }
+  const last = (g.last || [])[0];
+  el.textContent = t("ugTitle") + " · " + t("ugLine").replace("{p}", (g.ports || []).length).replace("{n}", g.oneWay || 0).replace("{c}", g.closed || 0)
+    + (last ? " · " + t("ugLast").replace("{p}", last.port).replace("{t}", new Date(last.at * 1000).toLocaleTimeString()) + (last.err ? " (" + last.err + ")" : "") : "");
+  el.title = t("ugHint").replace("{m}", Math.round((g.every || 120) * (g.dead || 3) / 60));
 }
 const tnTestRes = {}; let tnPoll;
 // port fields accept Persian/Arabic digits too; "" keeps the current port
@@ -1410,7 +1433,8 @@ function renderTunnels() {
   if (d.ready && d.servers.length && document.activeElement?.form !== dp) dp.innerHTML = `
     <b class="dthead">${t("udpTitle")}</b>
     <label>${t("udpHost")}<input name="wghost" dir="ltr" value="${esc(d.wghost || "")}" placeholder="${t("tpAuto")}"></label>
-    <button class="btn" type="submit">${t("dtSave")}</button><small data-hint="udpHint"></small>`;
+    <button class="btn" type="submit">${t("dtSave")}</button><small data-hint="udpHint"></small>
+    <p class="muted small" id="ugLine"></p>`;
   else if (!d.ready || !d.servers.length) dp.innerHTML = "";
   if (!d.servers.length) { $("#tunnelList").innerHTML = `<div class="card empty">${t("tnNoSrv")}</div>`; return; }
   const now = Date.now() / 1000;
@@ -1420,10 +1444,11 @@ function renderTunnels() {
     return `<div class="card">
       <div class="ib-head">
         <div class="ib-title"><span class="dot${s.online ? "" : " bad"}"></span><b>${esc(s.name)}</b>
-          <span dir="auto" class="pill gray">${esc(s.method && T.en["m" + cap(s.method)] ? t("m" + cap(s.method)) : s.method || "?")}</span>
+          <span dir="auto" class="pill ${runOf(s) !== s.method ? "warn" : "gray"}">${esc(mName(runOf(s)))}${runOf(s) !== s.method ? " · " + esc(t("mPickedShort").replace("{m}", mName(s.method))) : ""}</span>
           <span dir="auto" class="pill ${s.online ? "" : "warn"}">${s.online ? t("tnOnline") : t("tnOffline")} · ${esc(seen)}</span>
           ${s.publicIP || s.host ? `<span dir="auto" class="pill gray mono">${esc(s.publicIP || s.host)}</span>` : ""}
           ${s.agentVer ? `<span dir="auto" class="pill gray">v${esc(s.agentVer)}</span>` : ""}
+          ${s.cc ? `<span dir="auto" class="pill ${s.cc === "bbr" ? "gray" : "warn"}" title="${esc(t("tnCCHint"))}">TCP: ${esc(s.cc)}</span>` : ""}
           <span dir="auto" class="pill gray">${s.inbounds.length} ${t("ibCount")}</span></div>
         <div class="actions">
           ${s.host ? `<button class="btn small primary" data-tn="deploy" data-i="${i}">${t("tnDeploy")}</button>` : ""}
@@ -1607,7 +1632,11 @@ function versionLess(a, b) {
   return false;
 }
 const cap = (m) => (m === "wss" ? "Wss" : m.charAt(0).toUpperCase() + m.slice(1));
-const methodPort = { wss: "port", xhttp: "xport", reality: "rport", direct: "dport", wg: "wgport", kcp: "kport", frp: "frpport", backhaul: "bhport", ssh: "sshport" };
+const methodPort = { wss: "port", xhttp: "xport", reality: "rport", direct: "dport", wg: "wgport", kcp: "kport", hy2: "hport", frp: "frpport", backhaul: "bhport", ssh: "sshport" };
+const mName = (m) => (m && T.en["m" + cap(m)] ? t("m" + cap(m)) : m || "?");
+// the method a middle server really runs: the admin's, or the fallback its
+// agent found when the admin's did not connect (reverse path: the admin's)
+const runOf = (s) => (s.mode !== "rev" && s.via ? s.via : s.method);
 const carrierKeys = { frp: ["frpproto", "frpgre"], backhaul: ["bhproto", "bhgre"] };
 // why a method cannot run between this server and middle server s ("" = it can)
 function methodBlock(s, m) {
@@ -1615,6 +1644,7 @@ function methodBlock(s, m) {
   if (m === "wg" && !d.wgOn) return t("mNoUdp");
   if (m === "kcp" && !d.kOn) return d.wghost ? t("mNoKcp").replace("{v}", d.kcpXray) : t("mNoUdp");
   if (m === "direct" && !d.dOn) return d.wghost ? t("mNoKcp").replace("{v}", d.kcpXray) : t("mNoUdp");
+  if (m === "hy2" && !d.hOn) return d.wghost ? t("mNoKcp").replace("{v}", d.hyXray) : t("mNoUdp");
   if (m === "gre" && s.greBusy) return t("mGreBusy");
   if (["gre", "frp", "backhaul", "ssh"].includes(m) && !d.wgOn) return t("mNoUdp");
   if (m === "gre" && (!d.greIP || (s.lastSeen && !s.publicIP))) return t("mNoGre");
@@ -1645,9 +1675,10 @@ function methodCards(s, i) {
   const off = s.off || [];
   return `<div class="mcards">${ms.map((m) => {
     const on = s.method === m.id, trying = on && s.prevMethod, why = m.ready ? methodBlock(s, m.id) : "";
+    const run = runOf(s) === m.id, picked = on && !run; // picked by the admin, not connecting
     const can = m.ready && !on && !why;
     const inPool = !off.includes(m.id);
-    const cls = "mcard" + (on ? " on" : "") + (m.ready ? "" : " soon") + (m.ready && !on && !inPool ? " out" : "");
+    const cls = "mcard" + (run ? " on" : "") + (picked ? " picked" : "") + (m.ready ? "" : " soon") + (m.ready && !on && !run && !inPool ? " out" : "");
     return `<div class="${cls}" data-tn="method" data-i="${i}" data-m="${m.id}" ${can ? `role="button" tabindex="0"` : ""}>
       <div class="mhead"><b>${esc(t("m" + cap(m.id)))}</b>${m.id === "gre" ? qm("qGre") : ""}</div><small>${esc(t("m" + cap(m.id) + "D"))}</small>
       ${(() => {
@@ -1661,8 +1692,10 @@ function methodCards(s, i) {
         return `<div class="mbottom">${port}${opts ? `<div class="mopts">${opts}</div>` : ""}`;
       })()}
       ${m.carrier ? carrierState(s, m.id) : ""}
+      ${m.id === "backhaul" ? `<small class="err" dir="auto">⚠ ${esc(t("mNoEnc"))}</small>` : ""}
+      ${picked ? `<small class="err" dir="auto">${esc(t("mPickedWhy").replace("{x}", s.viaWhy || "—"))}</small>` : ""}
       ${why ? `<small class="muted" dir="auto">${esc(why)}</small>` : ""}</div>
-      <div class="mfoot"><em>${on ? (trying ? t("mTrying") : "✓ " + t("mActive")) : m.ready ? "" : t("mSoon")}</em>
+      <div class="mfoot"><em>${trying ? t("mTrying") : run ? "✓ " + t("mActive") : picked ? "⚠ " + t("mPicked") : m.ready ? "" : t("mSoon")}</em>
       ${m.ready && tunnelData.ready && !why ? spButton(s, i, m.id) + spLine(s, m.id) : ""}</div></div>`;
   }).join("")}</div>`;
 }
@@ -1702,9 +1735,9 @@ async function savePort(i, k) {
   if (k === "frpport" || k === "bhport" || k === "sshport") {
     await api("POST", "api/tunnels/csettings", { [k]: n });
     toast(t("done"));
-  } else if (k === "wgport" || k === "kport" || k === "dport") {
-    const m = k === "wgport" ? "wg" : k === "kport" ? "kcp" : "direct";
-    const ask = t(m === "direct" ? "peAskDr" : m === "wg" ? "peAskWg" : "peAskKcp");
+  } else if (k === "wgport" || k === "kport" || k === "dport" || k === "hport") {
+    const m = { wgport: "wg", kport: "kcp", dport: "direct", hport: "hy2" }[k];
+    const ask = m === "hy2" ? t("peAskUsed").replace("{m}", t("mHy2")) : t(m === "direct" ? "peAskDr" : m === "wg" ? "peAskWg" : "peAskKcp");
     if (d.servers.some((x) => x.method === m || x.prevMethod === m) && !confirm(ask.replace("{p}", n))) return;
     await api("POST", "api/tunnels/dtsettings", { [k]: n });
     toast(t("done"));
@@ -1809,7 +1842,7 @@ $("#addTunnelBtn").onclick = () => {
   openModal(`<h3>${t("addTunnel")}</h3>
   <form id="tnForm" class="form">
     <label>${t("tnName")}<input name="name" placeholder="iran-1"></label>
-    <label><span>${t("tnStart")} ${qm("qStart")}</span><select name="method"><option value="wss">Xray WS (WebSocket + TLS)</option><option value="xhttp">Xray XHTTP (HTTP/2 + TLS)</option><option value="reality">Xray REALITY</option><option value="direct">${t("mDirect")} (TCP)</option><option value="wg">WireGuard (UDP)</option><option value="kcp">mKCP (UDP)</option><option value="gre">GRE</option><option value="frp">FRP</option><option value="backhaul">Backhaul</option><option value="ssh">SSH</option></select></label>
+    <label><span>${t("tnStart")} ${qm("qStart")}</span><select name="method"><option value="wss">Xray WS (WebSocket + TLS)</option><option value="xhttp">Xray XHTTP (HTTP/2 + TLS)</option><option value="reality">Xray REALITY</option><option value="direct">${t("mDirect")} (TCP)</option><option value="wg">WireGuard (UDP)</option><option value="kcp">mKCP (UDP)</option><option value="hy2">Hysteria 2 (UDP)</option><option value="gre">GRE</option><option value="frp">FRP</option><option value="backhaul">Backhaul</option><option value="ssh">SSH</option></select></label>
     <label id="tnIPRow" class="hidden"><span>${t("tnPubIP")} ${qm("qPubIP")}</span><input name="ip" placeholder="1.2.3.4" inputmode="decimal"></label>
     <details><summary>${t("tnSshOpt")}</summary>
     <label>${t("tnHost")}<input name="host" placeholder="1.2.3.4"></label>

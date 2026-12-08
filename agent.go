@@ -400,6 +400,7 @@ func agentRun() {
 				Wait: wait, Fails: fails, LastFail: lastFail, PortState: pstate, Rejected: st.Rejected, Pending: st.PendingAt > 0,
 				Mode: mode, Via: st.Via, CertDom: st.CertDomain, CertExp: st.CertExp, CertErr: st.CertErr, CertBusy: certBusy, CertFor: st.CertTried, CState: agentCarrierState(), SSHHost: agentHostPub(), GREBusy: greOther() != 0,
 				XrayVer: xrayVer, PortHint: portHint()}
+			req.CC, req.Qdisc = netCC()
 			if cf, _ := subCertFiles(st.SubDomain); st.SubDomain != "" && certEnd(cf) > time.Now().Unix() {
 				req.SubURL = subMirrorURL(st)
 			}
